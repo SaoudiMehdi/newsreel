@@ -7,10 +7,6 @@ A real-time data pipeline that ingests actor and news data from the **IMDb Alter
 ## Table of Contents
 
 - [Architecture](#architecture)
-  - [Pattern](#pattern)
-  - [Data Flow](#data-flow)
-  - [Architecture Diagram](#architecture-diagram)
-  - [Architectural Improvements](#architectural-improvements)
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
 - [Modules](#modules)
@@ -20,177 +16,42 @@ A real-time data pipeline that ingests actor and news data from the **IMDb Alter
 - [Kafka Topics](#kafka-topics)
 - [Configuration](#configuration)
 - [Setup & Run](#setup--run)
-- [Roadmap](#roadmap)
+- [Known Limitations](#known-limitations)
+- [Documentation](#documentation)
 
 ---
 
 ## Architecture
 
-### Pattern
-
-This project implements a **Kappa Architecture** — a simplification of Lambda Architecture that removes the batch layer and relies exclusively on a real-time stream processing layer.
-
-| Lambda Architecture | Kappa Architecture (this project) |
-|---|---|
-| Batch Layer + Speed Layer + Serving Layer | Speed Layer + Serving Layer only |
-| Reprocesses historical data from a data lake | Replays from Kafka log (limited retention) |
-| Higher complexity | Simpler, fewer moving parts |
-
-The three layers of this pipeline:
+**Pattern: Kappa architecture** — a single streaming path, no batch layer. Reference data is
+bulk-loaded once from CSV; event data flows continuously through Kafka.
 
 | Layer | Technology | Role |
 |---|---|---|
-| **Speed Layer** | Kafka + Spark Streaming | Real-time ingestion and processing |
-| **Serving Layer** | Apache Cassandra | Low-latency reads for downstream consumers |
-| **Source** | IMDb Alternative API (RapidAPI) | External data provider |
-
----
-
-### Data Flow
+| Source | IMDb Alternative API (RapidAPI) | External, request-metered, pull-only |
+| Speed layer | Kafka + Spark Streaming | Ingestion, enrichment |
+| Serving layer | Apache Cassandra | Low-latency point reads by ID |
 
 ```
-IMDb Alternative API
-        │
-        │  HTTP (Unirest)
-        ▼
-┌───────────────────┐
-│   kafka-producer  │
-│                   │
-│  ActorProducer ───┼──► ActorTopic ──────────────────────────┐
-│  NewsProducer  ───┼──► NewsTopic  ──────────────────────┐   │
-│                   │                                     │   │
-└───────────────────┘                                     │   │
-                                                          │   │
-                                              ┌───────────▼───▼────────┐
-                                              │    Apache Kafka        │
-                                              │    (Message Broker)    │
-                                              └───────────┬───┬────────┘
-                                                          │   │
-                                          ┌───────────────▼─┐ └──────────────────┐
-                                          │                 │                    │
-                                 ┌────────▼─────────┐  ┌───▼──────────────────┐ │
-                                 │ NewsStreamConsumer│  │ ActorStreamConsumer  │ │
-                                 │                   │  │                      │ │
-                                 │ Text Processing   │  │  JSON Deserialize    │ │
-                                 │ (Word Frequency / │  │  → Cassandra Insert  │ │
-                                 │  Tag Extraction)  │  │                      │ │
-                                 └────────┬──────────┘  └──────────┬───────────┘ │
-                                          │                        │             │
-                                          └────────────┬───────────┘             │
-                                                       │                         │
-                                              ┌────────▼────────┐                │
-                                              │  Apache Cassandra│                │
-                                              │  imdb_keyspace2  │                │
-                                              │                  │                │
-                                              │  actors          │◄───────────────┘
-                                              │  newsTable       │
-                                              │  movies          │
-                                              │  topRatedMovies  │
-                                              │  actorMovies     │
-                                              └──────────────────┘
+IMDb API ──HTTP──▶ kafka-producer ──▶ ActorTopic ──▶ ActorStreamConsumer ──┐
+                          │                                               ├──▶ Cassandra
+                          └─────────▶ NewsTopic  ──▶ NewsStreamConsumer ──┘
+                                                     (+ tag extraction)
 ```
 
----
+**Why this shape.** The upstream API is metered and pull-only, so a fetched record must never be
+re-fetched to recover from a downstream failure — Kafka makes the fetch a one-time cost and
+decouples the wall-clock scheduler from CPU-bound enrichment. Cassandra's upsert-on-primary-key
+semantics make replays idempotent, which is what lets the pipeline rely on at-least-once
+delivery instead of exactly-once machinery. There is no batch layer because there is no
+re-readable master dataset to recompute from.
 
-### Architecture Diagram
+📖 **Full architecture** — C4 context/container/component views, runtime sequences, delivery
+semantics, failure modes, scaling model, quality attributes and known limitations:
+**[`docs/architecture.md`](docs/architecture.md)**
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        SPEED LAYER                                   │
-│                                                                      │
-│  ┌─────────────┐    ┌──────────────────┐    ┌────────────────────┐  │
-│  │             │    │                  │    │                    │  │
-│  │  IMDb API   │───►│  kafka-producer  │───►│   Apache Kafka     │  │
-│  │  (RapidAPI) │    │                  │    │                    │  │
-│  │             │    │  - ActorProducer │    │  Topics:           │  │
-│  └─────────────┘    │  - NewsProducer  │    │  - ActorTopic      │  │
-│                     │                  │    │  - NewsTopic       │  │
-│                     └──────────────────┘    │                    │  │
-│                                             └────────┬───────────┘  │
-│                                                      │               │
-│                                             ┌────────▼───────────┐  │
-│                                             │  spark-processor   │  │
-│                                             │                    │  │
-│                                             │  ActorStream-      │  │
-│                                             │  Consumer          │  │
-│                                             │                    │  │
-│                                             │  NewsStream-       │  │
-│                                             │  Consumer          │  │
-│                                             │  + Tag Extraction  │  │
-│                                             └────────┬───────────┘  │
-└──────────────────────────────────────────────────────┼──────────────┘
-                                                       │
-┌──────────────────────────────────────────────────────▼──────────────┐
-│                        SERVING LAYER                                 │
-│                                                                      │
-│                    ┌─────────────────────┐                          │
-│                    │   Apache Cassandra  │                          │
-│                    │   imdb_keyspace2    │                          │
-│                    └─────────────────────┘                          │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
----
-
-### Architectural Improvements
-
-The following improvements are recommended to move this pipeline toward production-readiness:
-
-#### 1. Evolve to Full Lambda Architecture
-Add a **batch layer** to handle historical data and fault recovery:
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  BATCH LAYER (add)                                                   │
-│  Raw data lake (S3 / HDFS) + Apache Spark batch jobs                │
-│  → Scheduled reprocessing of full history                           │
-└─────────────────────────────────────────────────────────────────────┘
-┌─────────────────────────────────────────────────────────────────────┐
-│  SPEED LAYER (current)                                               │
-│  Kafka + Spark Streaming                                             │
-└─────────────────────────────────────────────────────────────────────┘
-┌─────────────────────────────────────────────────────────────────────┐
-│  SERVING LAYER (current)                                             │
-│  Cassandra — merge batch view + real-time view                      │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-#### 2. Add Schema Registry
-Replace plain JSON strings in Kafka with **Avro schemas** validated by a Confluent Schema Registry. Enforces a contract between producer and consumer and enables schema evolution.
-
-#### 3. Add a Dead-Letter Topic
-Failed messages currently disappear silently. Route them to a `DeadLetterTopic` for replay or manual inspection:
-```
-Processing failure → DeadLetterTopic → Alert / Replay
-```
-
-#### 4. Upgrade to Spark Structured Streaming (Spark 3.x)
-The current Spark Streaming DStream API is deprecated. Structured Streaming provides:
-- Exactly-once semantics
-- SQL-like DataFrame API
-- Better Kafka integration (`spark-sql-kafka`)
-- Automatic micro-batch optimization
-
-#### 5. Add a REST API Serving Layer
-Cassandra data is not currently exposed. Add a **Spring Boot REST API** in front of Cassandra:
-```
-Client → REST API (Spring Boot) → Cassandra
-```
-
-#### 6. Add Observability
-| Concern | Tool |
-|---|---|
-| Kafka metrics | Kafka Exporter + Prometheus |
-| Spark metrics | Spark UI + Prometheus sink |
-| Cassandra metrics | Cassandra Exporter |
-| Dashboards | Grafana |
-| Distributed tracing | OpenTelemetry |
-
-#### 7. Containerize with Docker Compose
-Provide a `docker-compose.yml` for one-command local startup:
-```yaml
-services: [zookeeper, kafka, cassandra, kafka-producer, spark-processor]
-```
+📋 **Architecture decisions** — why each choice was made, what was rejected, and what it costs:
+**[`docs/adr/`](docs/adr/README.md)** (24 records — 17 describing the system as built, 7 proposed).
 
 ---
 
@@ -198,16 +59,19 @@ services: [zookeeper, kafka, cassandra, kafka-producer, spark-processor]
 
 | Technology | Version | Role |
 |---|---|---|
-| Java | 8 | Application language |
-| Apache Kafka | 3.7.0 | Distributed message broker |
-| Apache Spark Streaming | 1.6.2 | Real-time stream processing |
+| Java | 21 | Application language (ADR-0029) |
+| Apache Kafka | 4.0.0 | Distributed message broker + plain consumer client (ADR-0026, ADR-0029) |
 | Apache Cassandra | 3.x | Distributed NoSQL database |
-| Cassandra Java Driver | 3.11.5 | Cassandra client |
-| Unirest | 1.4.9 | HTTP client for REST API calls |
-| Jackson Databind | 2.17.2 | JSON serialization |
-| OpenCSV | 5.9 | CSV parsing |
-| SLF4J + Logback | 2.0.13 | Structured logging |
+| Cassandra Java Driver | 3.11.5 | Cassandra client — EOL, migration tracked in [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md) |
+| Unirest | 1.4.9 | HTTP client — abandoned coordinates, not upgraded (these clients are retired outright by [ADR-0027](docs/adr/0027-tmdb-as-sole-data-provider.md)) |
+| Jackson Databind | 2.18.2 | JSON serialization |
+| OpenCSV | 5.10 | CSV parsing |
+| SLF4J + Logback | 2.0.16 / 1.5.12 | Structured logging |
 | Maven | 3.x | Build tool |
+
+> Spark 1.6.2/Scala 2.10 was removed per [ADR-0026](docs/adr/0026-replace-spark-with-plain-kafka-consumers.md) — it
+> was doing no distributed work, and removing it fixed the restart-data-loss gap as a side effect. `spark-processor`
+> is a misnomer now; see that ADR's Notes on renaming the module.
 
 ---
 
@@ -258,6 +122,12 @@ imdb-streaming-pipeline/
 │           ├── KeyspaceCreator.java    # CREATE KEYSPACE
 │           ├── TableCreator.java       # CREATE TABLE
 │           └── CsvDataLoader.java      # Bulk load from CSV files
+│
+├── docs/
+│   ├── architecture.md              # Global architecture — C4 views, semantics, limitations
+│   └── adr/                         # Architecture decision records (0001–0024)
+│       ├── README.md                # Index + how to write one
+│       └── 0000-template.md
 │
 ├── .gitattributes
 └── README.md
@@ -315,7 +185,7 @@ article body
 Lowercase + split on non-alpha characters
      │
      ▼
-Remove stopwords (571 words from stopwords.txt)
+Remove stopwords (429 entries from stopwords.txt)
      │
      ▼
 Count word frequency
@@ -464,10 +334,9 @@ stopwords.path=src/main/resources/stopwords.txt
 
 | Tool | Version |
 |---|---|
-| Java JDK | 8+ |
+| Java JDK | 21+ |
 | Apache Kafka | 3.7.x |
 | Apache Cassandra | 3.x |
-| Apache Spark | 1.6.2 |
 | Maven | 3.6+ |
 
 ### 1. Set your API keys
@@ -516,13 +385,13 @@ cd ../spark-processor && mvn clean package
 cd kafka-producer
 mvn exec:java -Dexec.mainClass="ProducerApplication"
 
-# Terminal 2 — start Spark actor consumer
+# Terminal 2 — start the actor consumer (plain Kafka consumer, no Spark — ADR-0026)
 cd spark-processor
-mvn exec:java -Dexec.mainClass="ActorStreamConsumer"
+mvn exec:java -Dexec.mainClass="ActorConsumer"
 
-# Terminal 3 — start Spark news consumer
+# Terminal 3 — start the news consumer (plain Kafka consumer, no Spark — ADR-0026)
 cd spark-processor
-mvn exec:java -Dexec.mainClass="NewsStreamConsumer"
+mvn exec:java -Dexec.mainClass="NewsConsumer"
 ```
 
 ### 6. (Optional) Seed static data
@@ -535,15 +404,64 @@ Uncomment the desired steps inside `DataSeedRunner.main()` before running.
 
 ---
 
-## Roadmap
+## Known Limitations
 
-- [ ] Upgrade Spark 1.6 → Spark 3.x (Structured Streaming)
-- [ ] Add Confluent Schema Registry + Avro serialization
-- [ ] Add Dead-Letter Topic for failed messages
-- [ ] Add Docker Compose (Kafka + Zookeeper + Cassandra + producers + consumers)
-- [ ] Add Spring Boot REST API over Cassandra
-- [ ] Add Prometheus metrics + Grafana dashboards
-- [ ] Add Lambda Architecture batch layer (S3/HDFS + scheduled Spark jobs)
-- [ ] Add `.gitignore` for `target/` and compiled `.class` files
-- [ ] Add unit tests (JUnit 4 + Mockito)
-- [ ] Rename GitHub repository to `imdb-streaming-pipeline`
+The most important ones, stated plainly. Full list with analysis in
+[`docs/architecture.md §12`](docs/architecture.md#12-known-limitations).
+
+**Resolved** (were listed here until ADR-0026/ADR-0029 landed): consumer restarts no longer
+lose data, there's no shared checkpoint directory, Cassandra writes no longer funnel through
+one driver thread, and Spark/Scala 2.10/the old Kafka client are gone entirely.
+
+1. **No "news by actor" query path** — `newsTable` is keyed by article ID only.
+   → [ADR-0008](docs/adr/0008-cassandra-query-first-data-model.md)
+2. **The Cassandra driver is still the EOL 3.x line** — deliberately not upgraded alongside
+   everything else; it's a full API rewrite, not a version bump.
+   → [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md)
+3. **Failed records are logged and dropped**, with no dead-letter path.
+4. **No tests and no metrics.**
+
+---
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/architecture.md`](docs/architecture.md) | Why the architecture exists, C4 views, runtime sequences, data architecture, delivery semantics, failure modes, scaling model, quality attributes, known limitations, target architecture |
+| [`docs/adr/`](docs/adr/README.md) | 30 architecture decision records |
+
+### Already implemented
+
+| Change | ADR |
+|---|---|
+| Drop Spark → plain Kafka consumers (fixes the restart gap as a side effect) | [0026](docs/adr/0026-replace-spark-with-plain-kafka-consumers.md) |
+| Java 21 + dependency refresh (Kafka client, Jackson, SLF4J, Logback, OpenCSV, org.json) | [0029](docs/adr/0029-java-21-and-dependency-refresh.md) |
+
+### Planned work
+
+**A full redesign (v2) is proposed** — see [`docs/architecture.md §14`](docs/architecture.md#14-the-v2-redesign-proposed-full-rewrite).
+Confirmed scope stays personal/non-commercial, so the plan is now: replace the unofficial data
+provider with TMDB, and enrich news with one synchronous LLM call per article instead of an
+async agent. This **supersedes** the Structured Streaming migration and the async enrichment
+agent below.
+
+| Order | Change | ADR |
+|---|---|---|
+| 1 | TMDB as sole data provider; local, weekly-refreshed actor/birthday index | [0027](docs/adr/0027-tmdb-as-sole-data-provider.md) |
+| 1 | General news API + inline relevance/enrichment agent (folded into the news consumer) | [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md) |
+| — | Parent POM + shared module (unblocked now that Spark's dependency conflict is gone) | [0024](docs/adr/0024-parent-pom-and-shared-module.md) |
+| — | Migrate to the DataStax Java Driver 4.x — not urgent, tracked so it isn't forgotten | [0030](docs/adr/0030-datastax-driver-4-migration.md) |
+| after above | Dead-letter topic | [0020](docs/adr/0020-dead-letter-topic.md) |
+| after above | Docker Compose | [0021](docs/adr/0021-docker-compose-local-environment.md) |
+| after above | Prometheus + Grafana | [0023](docs/adr/0023-observability-stack.md) |
+| after above | Spring Boot read API | [0022](docs/adr/0022-read-api-over-cassandra.md) |
+
+**Superseded by the above:** [0018](docs/adr/0018-migrate-to-structured-streaming.md) (Structured
+Streaming — no longer pursued now that Spark is being dropped, not upgraded) and
+[0025](docs/adr/0025-llm-news-enrichment-agent.md) (the async, cache-gated agent — right-sized
+down to the inline version). [0019](docs/adr/0019-avro-and-schema-registry.md) (Avro + Schema
+Registry) stays proposed but lower priority, since the shared-module route above gets most of its
+safety value for far less cost.
+
+Also outstanding, not warranting an ADR: unit tests, normalising the stray CSV output paths, and
+renaming the repository to `imdb-streaming-pipeline`.
