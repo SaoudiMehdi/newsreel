@@ -108,8 +108,8 @@ whether to write.
 ### Neutral
 
 - The one-process-per-topic pattern survives; only the technology under it changes.
-- `spark-processor` becomes a misnomer as a module name — worth renaming (or folding into
-  the shared-module restructure from ADR-0024) when this lands.
+- `spark-processor` became a misnomer as a module name once Spark was removed — renamed to
+  `stream-processor` alongside this change rather than left stale.
 
 ## Alternatives considered
 
@@ -137,6 +137,8 @@ a plain loop comfortably handles.
 ## Verification
 
 - No Spark dependency remains in the processing module's `pom.xml`. **Confirmed.**
+- The module directory and `artifactId` were renamed from `spark-processor` to
+  `stream-processor` (`git mv`, preserving history). **Confirmed.**
 - Both consumers use `KafkaConsumer` with `enable.auto.commit=false` and `commitSync()`
   called only after a successful Cassandra write. **Confirmed** (`ActorConsumer.java`,
   `NewsConsumer.java`).

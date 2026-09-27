@@ -109,7 +109,7 @@ serving data.
 - **It exposes the restart gap to real users.** Missing records are currently invisible; an API
   makes them a visible hole. **[ADR-0018](0018-migrate-to-structured-streaming.md), or at least
   the `getOrCreate` stopgap, should land first** — otherwise this ships a user-facing bug.
-- **Spring Boot 3 needs Java 17**, while `spark-processor` is stuck on 8
+- **Spring Boot 3 needs Java 17**, while `stream-processor` is stuck on 8
   ([ADR-0006](0006-spark-streaming-dstream-api.md)). A three-way JDK split across modules, with
   the CI complexity that implies.
 - **RF=1 means the API inherits a single point of failure.** It will report healthy and serve
@@ -132,7 +132,7 @@ serving data.
 - Read-only means no `@Transactional`, no validation, no optimistic locking — a genuinely simple
   service.
 - Spring Data Cassandra brings the 4.x driver, aligning with
-  [ADR-0018](0018-migrate-to-structured-streaming.md)'s target and away from `spark-processor`'s
+  [ADR-0018](0018-migrate-to-structured-streaming.md)'s target and away from `stream-processor`'s
   3.11.5.
 - The API is stateless and horizontally scalable, unlike every other component here.
 

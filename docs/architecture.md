@@ -115,7 +115,7 @@ graph LR
     subgraph system["IMDb Streaming Pipeline"]
         P["Ingestion<br/>(kafka-producer)"]
         K["Event log<br/>(Apache Kafka)"]
-        S["Enrichment<br/>(spark-processor)"]
+        S["Enrichment<br/>(stream-processor)"]
         C[("Serving store<br/>(Apache Cassandra)")]
     end
 
@@ -157,7 +157,7 @@ graph TB
         TN["NewsTopic<br/>key = news id"]
     end
 
-    subgraph proc["spark-processor"]
+    subgraph proc["stream-processor"]
         ASC["ActorStreamConsumer<br/>JVM process · local[*]"]
         NSC["NewsStreamConsumer<br/>JVM process · local[*]"]
         INIT["SchemaInitializer<br/>(manual, one-off)"]
@@ -194,9 +194,9 @@ graph TB
 | `kafka-producer` | `ProducerApplication` | Poll the API, cache actors locally, publish actor and news events on a wall-clock schedule | [ADR-0012](adr/0012-csv-local-cache-tier.md), [ADR-0014](adr/0014-wall-clock-news-replay-scheduler.md) |
 | `kafka-producer` (batch) | `api.DataSeedRunner` | One-off bulk pulls into CSV. Not part of the streaming path | [ADR-0012](adr/0012-csv-local-cache-tier.md) |
 | Kafka | external | Durable, replayable decoupling buffer | [ADR-0003](adr/0003-kafka-as-ingestion-buffer.md), [ADR-0004](adr/0004-topic-per-entity-keyed-by-id.md) |
-| `spark-processor` | `ActorStreamConsumer` | `ActorTopic` → `actors` table | [ADR-0017](adr/0017-one-spark-application-per-topic.md) |
-| `spark-processor` | `NewsStreamConsumer` | `NewsTopic` → tag extraction → `newsTable` | [ADR-0015](adr/0015-frequency-based-tag-extraction.md) |
-| `spark-processor` (setup) | `cassandra.SchemaInitializer` | Keyspace + tables + CSV bulk load | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
+| `stream-processor` | `ActorStreamConsumer` | `ActorTopic` → `actors` table | [ADR-0017](adr/0017-one-spark-application-per-topic.md) |
+| `stream-processor` | `NewsStreamConsumer` | `NewsTopic` → tag extraction → `newsTable` | [ADR-0015](adr/0015-frequency-based-tag-extraction.md) |
+| `stream-processor` (setup) | `cassandra.SchemaInitializer` | Keyspace + tables + CSV bulk load | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | Cassandra | external | Serving store | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 
 The two Maven modules are standalone — no parent POM, no shared module, and the domain
@@ -236,7 +236,7 @@ The one-class-per-endpoint layout is what makes [ADR-0011](adr/0011-api-key-pool
 workable: every client routes through `ImdbApiClient.getResponseApi()`, so quota handling
 lives in exactly one place.
 
-### 4.2 spark-processor
+### 4.2 stream-processor
 
 ```
 ActorStreamConsumer / NewsStreamConsumer
@@ -628,7 +628,7 @@ graph TB
         DLQ["DeadLetterTopic"]
     end
 
-    subgraph proc["spark-processor · Spark 3.5"]
+    subgraph proc["stream-processor · Spark 3.5"]
         SS["Structured Streaming<br/>foreachBatch → Cassandra<br/>offsets in checkpoint"]
     end
 

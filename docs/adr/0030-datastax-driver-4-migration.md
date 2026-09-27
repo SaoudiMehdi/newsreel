@@ -8,7 +8,7 @@
 
 ## Context
 
-`spark-processor` depends on `com.datastax.cassandra:cassandra-driver-core` (and
+`stream-processor` depends on `com.datastax.cassandra:cassandra-driver-core` (and
 `-mapping`, `-extras`) at **3.11.5** — the last release of DataStax's legacy driver line,
 itself years old and no longer receiving updates. The current, maintained driver is
 `com.datastax.oss:java-driver-core` 4.x, already the assumed target in
@@ -40,7 +40,7 @@ rather than done alongside ADR-0029.
 
 ## Decision
 
-Migrate `spark-processor` from `cassandra-driver-core/mapping/extras:3.11.5` to
+Migrate `stream-processor` from `cassandra-driver-core/mapping/extras:3.11.5` to
 `com.datastax.oss:java-driver-core:4.x` (a single artifact — the 4.x line does not split
 core/mapping/extras the same way).
 
@@ -118,14 +118,14 @@ with a data-model rewrite makes either mistake harder to isolate during review.
 ### Wait until ADR-0022 (the read API) actually needs it
 
 Defers the work until it's load-bearing rather than speculative. Reasonable, and arguably
-the most defensible sequencing — but it means `spark-processor` and the future API module
+the most defensible sequencing — but it means `stream-processor` and the future API module
 would run two different driver majors side by side in the meantime, which is exactly the
 inconsistency this ADR exists to avoid. A judgement call either way; recorded as Proposed
 rather than urgent.
 
 ## Verification (once implemented)
 
-- No `com.datastax.cassandra` dependency remains in `spark-processor/pom.xml`; only
+- No `com.datastax.cassandra` dependency remains in `stream-processor/pom.xml`; only
   `com.datastax.oss:java-driver-core`.
 - `CassandraConnector` uses `CqlSession`, not `Cluster`/`Session`.
 - A local-datacenter config value exists and is documented in `config.properties` and the

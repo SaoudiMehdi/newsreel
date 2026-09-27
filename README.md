@@ -1,6 +1,6 @@
 # IMDb Real-Time Streaming Pipeline
 
-A real-time data pipeline that ingests actor and news data from the **IMDb Alternative API**, streams it through **Apache Kafka**, processes it with **Apache Spark Streaming**, and persists it in **Apache Cassandra**.
+A real-time data pipeline that ingests actor and news data from the **IMDb Alternative API**, streams it through **Apache Kafka**, processes it with plain Kafka consumers, and persists it in **Apache Cassandra**.
 
 ---
 
@@ -11,7 +11,7 @@ A real-time data pipeline that ingests actor and news data from the **IMDb Alter
 - [Project Structure](#project-structure)
 - [Modules](#modules)
   - [kafka-producer](#kafka-producer)
-  - [spark-processor](#spark-processor)
+  - [stream-processor](#stream-processor)
 - [Data Model](#data-model)
 - [Kafka Topics](#kafka-topics)
 - [Configuration](#configuration)
@@ -29,14 +29,14 @@ bulk-loaded once from CSV; event data flows continuously through Kafka.
 | Layer | Technology | Role |
 |---|---|---|
 | Source | IMDb Alternative API (RapidAPI) | External, request-metered, pull-only |
-| Speed layer | Kafka + Spark Streaming | Ingestion, enrichment |
+| Speed layer | Kafka + plain Kafka consumers | Ingestion, enrichment |
 | Serving layer | Apache Cassandra | Low-latency point reads by ID |
 
 ```
-IMDb API ──HTTP──▶ kafka-producer ──▶ ActorTopic ──▶ ActorStreamConsumer ──┐
-                          │                                               ├──▶ Cassandra
-                          └─────────▶ NewsTopic  ──▶ NewsStreamConsumer ──┘
-                                                     (+ tag extraction)
+IMDb API ──HTTP──▶ kafka-producer ──▶ ActorTopic ──▶ ActorConsumer ──┐
+                          │                                          ├──▶ Cassandra
+                          └─────────▶ NewsTopic  ──▶ NewsConsumer ──┘
+                                                    (+ tag extraction)
 ```
 
 **Why this shape.** The upstream API is metered and pull-only, so a fetched record must never be
@@ -70,8 +70,8 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 | Maven | 3.x | Build tool |
 
 > Spark 1.6.2/Scala 2.10 was removed per [ADR-0026](docs/adr/0026-replace-spark-with-plain-kafka-consumers.md) — it
-> was doing no distributed work, and removing it fixed the restart-data-loss gap as a side effect. `spark-processor`
-> is a misnomer now; see that ADR's Notes on renaming the module.
+> was doing no distributed work, and removing it fixed the restart-data-loss gap as a side effect. The module was
+> renamed from `spark-processor` to `stream-processor` accordingly.
 
 ---
 
@@ -112,10 +112,10 @@ imdb-streaming-pipeline/
 │           ├── ApiKeyRotator.java # Rotates API keys on rate limit
 │           └── NewsGetter.java    # Legacy news fetching utility
 │
-├── spark-processor/                 # Maven module — stream processing
+├── stream-processor/                 # Maven module — stream processing
 │   └── src/main/java/
-│       ├── ActorStreamConsumer.java # Spark job — ActorTopic → Cassandra
-│       ├── NewsStreamConsumer.java  # Spark job — NewsTopic → tag extraction → Cassandra
+│       ├── ActorConsumer.java       # Plain Kafka consumer — ActorTopic → Cassandra
+│       ├── NewsConsumer.java        # Plain Kafka consumer — NewsTopic → tag extraction → Cassandra
 │       └── cassandra/
 │           ├── SchemaInitializer.java  # Entry point — creates keyspace + tables + seeds data
 │           ├── CassandraConnector.java # Cluster connection (AutoCloseable)
@@ -162,20 +162,20 @@ Responsible for all data ingestion from the IMDb Alternative API.
 
 ---
 
-### spark-processor
+### stream-processor
 
 Responsible for consuming Kafka events, transforming them, and persisting to Cassandra.
 
-**ActorStreamConsumer** — consumes `ActorTopic`:
+**ActorConsumer** — plain `KafkaConsumer` loop on `ActorTopic`:
 - Deserializes JSON `→` Actor fields
 - Inserts into `imdb_keyspace2.actors`
-- Batch interval: 20 seconds
+- Commits the offset only after the write succeeds (ADR-0026)
 
-**NewsStreamConsumer** — consumes `NewsTopic`:
+**NewsConsumer** — plain `KafkaConsumer` loop on `NewsTopic`:
 - Deserializes JSON `→` News fields
-- Runs `processBody()`: tokenizes article body, removes stopwords, ranks word frequency, keeps top 10 as comma-separated `common_words` (tags)
+- Runs `processBody()`: tokenizes article body, removes stopwords, ranks word frequency, keeps top 10 as comma-separated `common_words` (tags) — a working placeholder, see ADR-0028
 - Inserts into `imdb_keyspace2.newsTable`
-- Batch interval: 20 seconds
+- Commits the offset only after the write succeeds (ADR-0026)
 
 **Tag extraction algorithm (`processBody`):**
 ```
@@ -255,8 +255,8 @@ KeyspaceCreator → TableCreator → CsvDataLoader
 
 | Topic | Producer | Consumer | Message format | Key |
 |---|---|---|---|---|
-| `ActorTopic` | `ActorProducer` | `ActorStreamConsumer` | JSON (Actor) | `idActor` |
-| `NewsTopic` | `NewsProducer` | `NewsStreamConsumer` | JSON (News) | news `id` |
+| `ActorTopic` | `ActorProducer` | `ActorConsumer` | JSON (Actor) | `idActor` |
+| `NewsTopic` | `NewsProducer` | `NewsConsumer` | JSON (News) | news `id` |
 
 **Actor JSON example:**
 ```json
@@ -305,7 +305,7 @@ csv.mostPopularCelebs=src/main/resources/actor/mostPopularCelebs.csv
 actors.max=6
 ```
 
-### spark-processor — `config.properties`
+### stream-processor — `config.properties`
 
 ```properties
 kafka.broker=localhost:9092
@@ -367,7 +367,7 @@ cassandra -f
 ### 3. Initialize Cassandra schema
 
 ```bash
-cd spark-processor
+cd stream-processor
 mvn compile exec:java -Dexec.mainClass="cassandra.SchemaInitializer"
 ```
 
@@ -375,7 +375,7 @@ mvn compile exec:java -Dexec.mainClass="cassandra.SchemaInitializer"
 
 ```bash
 cd kafka-producer  && mvn clean package
-cd ../spark-processor && mvn clean package
+cd ../stream-processor && mvn clean package
 ```
 
 ### 5. Run
@@ -386,11 +386,11 @@ cd kafka-producer
 mvn exec:java -Dexec.mainClass="ProducerApplication"
 
 # Terminal 2 — start the actor consumer (plain Kafka consumer, no Spark — ADR-0026)
-cd spark-processor
+cd stream-processor
 mvn exec:java -Dexec.mainClass="ActorConsumer"
 
 # Terminal 3 — start the news consumer (plain Kafka consumer, no Spark — ADR-0026)
-cd spark-processor
+cd stream-processor
 mvn exec:java -Dexec.mainClass="NewsConsumer"
 ```
 

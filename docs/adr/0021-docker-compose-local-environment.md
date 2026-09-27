@@ -41,16 +41,16 @@ Provide a `docker-compose.yml` bringing up the whole stack, plus a Dockerfile pe
 | `kafka` | `confluentinc/cp-kafka:7.6.1` | Healthcheck on broker API versions |
 | `kafka-init` | same | One-shot: creates `ActorTopic`, `NewsTopic`; `restart: "no"` |
 | `cassandra` | `cassandra:4.1` | Healthcheck `cqlsh -e "describe keyspaces"` |
-| `schema-init` | built from `spark-processor` | One-shot `cassandra.SchemaInitializer` |
+| `schema-init` | built from `stream-processor` | One-shot `cassandra.SchemaInitializer` |
 | `kafka-producer` | built from `kafka-producer` | Depends on `kafka` healthy |
-| `actor-consumer` | built from `spark-processor` | `ActorStreamConsumer` |
-| `news-consumer` | built from `spark-processor` | `NewsStreamConsumer` |
+| `actor-consumer` | built from `stream-processor` | `ActorStreamConsumer` |
+| `news-consumer` | built from `stream-processor` | `NewsStreamConsumer` |
 
 **Dependency ordering** via `depends_on` with `condition: service_healthy` for the
 infrastructure and `service_completed_successfully` for the one-shot jobs — which is what
 encodes the README's implicit ordering as something the machine enforces.
 
-**Base images:** `eclipse-temurin:8-jre` for `spark-processor` (Spark 1.6 requires JDK 8) and
+**Base images:** `eclipse-temurin:8-jre` for `stream-processor` (Spark 1.6 requires JDK 8) and
 `eclipse-temurin:17-jre` for `kafka-producer`, which has no such constraint. The split is
 visible in the Dockerfiles, which is better documentation of the constraint than prose.
 

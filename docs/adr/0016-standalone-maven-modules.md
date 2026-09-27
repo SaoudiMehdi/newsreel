@@ -10,7 +10,7 @@
 
 The repository holds two deployables with genuinely incompatible dependency graphs:
 
-| | `kafka-producer` | `spark-processor` |
+| | `kafka-producer` | `stream-processor` |
 |---|---|---|
 | Kafka client | `kafka-clients:3.7.0` | `kafka_2.10:0.8.2.1` |
 | Scala suffix | none | `_2.10` |
@@ -45,7 +45,7 @@ Each module is built and run from its own directory:
 
 ```bash
 cd kafka-producer  && mvn clean package
-cd ../spark-processor && mvn clean package
+cd ../stream-processor && mvn clean package
 ```
 
 Accept the consequence that anything shared is **duplicated by copy**: `AppConfig`, the

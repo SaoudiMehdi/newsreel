@@ -52,7 +52,7 @@ module**, with `<dependencyManagement>` deliberately scoped to only what is genu
 imdb-streaming-pipeline/          (pom, packaging=pom)
 ├── imdb-common/                  ← new
 ├── kafka-producer/
-├── spark-processor/
+├── stream-processor/
 └── imdb-api/                     ← later, ADR-0022
 ```
 
@@ -65,7 +65,7 @@ imdb-streaming-pipeline/          (pom, packaging=pom)
     <!-- NOT managed here: slf4j, kafka, jackson — versions differ by design (ADR-0016) -->
 </properties>
 <!-- Shared: compiler, surefire, shade plugin config. Each module sets its own
-     maven.compiler.release: 8 for spark-processor, 17 for the others. -->
+     maven.compiler.release: 8 for stream-processor, 17 for the others. -->
 ```
 
 The point is that `dependencyManagement` covers OpenCSV, JUnit and plugin configuration —
