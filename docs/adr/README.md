@@ -1,0 +1,117 @@
+# Architecture Decision Records
+
+An ADR captures a single architecturally significant decision: the forces that made it
+necessary, what was chosen, what was rejected, and what the team now has to live with.
+ADRs are **append-only** — a decision that no longer holds is not edited, it is superseded
+by a new record. The history of how the system got here is as valuable as its current
+shape.
+
+See [`docs/architecture.md`](../architecture.md) for the system-wide view these records
+feed into.
+
+---
+
+## Status values
+
+| Status | Meaning |
+|---|---|
+| **Accepted** | In force and reflected in the code on `develop` |
+| **Proposed** | Agreed direction, **not implemented** — do not read as a description of the system |
+| **Superseded by ADR-NNNN** | Was in force; replaced. Kept for the record |
+| **Rejected** | Considered and declined; recorded so it is not relitigated |
+
+> Records 0001–0017 are **retrospective**. The decisions were made during initial
+> development (commits `9f8b02f` … `965a734`); they were written up on 2026-09-27 to make
+> the reasoning legible. The `Date` field is the date of *recording*, and each record
+> states plainly whether the reasoning is reconstructed.
+
+---
+
+## Index
+
+### Foundations
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-kappa-architecture.md) | Adopt a Kappa (stream-only) architecture | Accepted |
+| [0003](0003-kafka-as-ingestion-buffer.md) | Use Kafka as the ingestion buffer between API and processing | Accepted |
+
+### Messaging and contracts
+
+| ADR | Title | Status |
+|---|---|---|
+| [0004](0004-topic-per-entity-keyed-by-id.md) | One topic per entity type, keyed by entity ID | Accepted |
+| [0005](0005-json-wire-format.md) | Use plain JSON strings as the Kafka wire format | Accepted |
+
+### Stream processing
+
+| ADR | Title | Status |
+|---|---|---|
+| [0006](0006-spark-streaming-dstream-api.md) | Pin Spark 1.6.2 / Scala 2.10 and the DStream API | Superseded by [0026](0026-replace-spark-with-plain-kafka-consumers.md) |
+| [0007](0007-kafka-direct-stream.md) | Consume Kafka via the direct stream, not a receiver | Superseded by [0026](0026-replace-spark-with-plain-kafka-consumers.md) |
+| [0010](0010-driver-side-cassandra-writes.md) | Write to Cassandra from the driver via `collect()` | Superseded by [0026](0026-replace-spark-with-plain-kafka-consumers.md) |
+| [0017](0017-one-spark-application-per-topic.md) | One Spark application per topic | Accepted — pattern carried forward into [0026](0026-replace-spark-with-plain-kafka-consumers.md) |
+| [0026](0026-replace-spark-with-plain-kafka-consumers.md) | Replace Spark with plain Kafka consumers | **Accepted** |
+
+### Storage and correctness
+
+| ADR | Title | Status |
+|---|---|---|
+| [0008](0008-cassandra-query-first-data-model.md) | Cassandra with a query-first, all-`text` data model | Accepted |
+| [0009](0009-at-least-once-with-idempotent-upserts.md) | At-least-once delivery with idempotent upserts | Accepted |
+| [0012](0012-csv-local-cache-tier.md) | Keep a CSV cache/seed tier in the repository | Accepted (see [0027](0027-tmdb-as-sole-data-provider.md)) |
+
+### Ingestion and enrichment
+
+| ADR | Title | Status |
+|---|---|---|
+| [0011](0011-api-key-pool-rotation.md) | Pool API keys and rotate on rate-limit detection | Accepted (see [0027](0027-tmdb-as-sole-data-provider.md)) |
+| [0014](0014-wall-clock-news-replay-scheduler.md) | Replay news on a wall-clock schedule | Accepted — unaffected by 0026–0028 |
+| [0015](0015-frequency-based-tag-extraction.md) | Extract tags by stopword-filtered word frequency | Accepted (see [0028](0028-general-news-api-with-inline-relevance-agent.md)) |
+
+### Build and operations
+
+| ADR | Title | Status |
+|---|---|---|
+| [0013](0013-env-vars-for-secrets.md) | Secrets in environment variables, config in properties files | Accepted |
+| [0016](0016-standalone-maven-modules.md) | Two standalone Maven modules, no parent POM | Accepted |
+| [0029](0029-java-21-and-dependency-refresh.md) | Upgrade to Java 21 and refresh dependency versions | **Accepted** |
+
+### Proposed — not implemented
+
+| ADR | Title | Status | Supersedes |
+|---|---|---|---|
+| [0018](0018-migrate-to-structured-streaming.md) | Migrate to Spark 3.5 Structured Streaming | Superseded by [0026](0026-replace-spark-with-plain-kafka-consumers.md) | 0006, 0007, 0010 |
+| [0019](0019-avro-and-schema-registry.md) | Adopt Avro and a Schema Registry | Proposed (lower priority — see 0026's Notes) | 0005 |
+| [0020](0020-dead-letter-topic.md) | Add a dead-letter topic | Proposed | — |
+| [0021](0021-docker-compose-local-environment.md) | Containerise the stack with Docker Compose | Proposed | — |
+| [0022](0022-read-api-over-cassandra.md) | Expose a read API over Cassandra | Proposed | — |
+| [0023](0023-observability-stack.md) | Adopt Prometheus and Grafana for observability | Proposed | — |
+| [0024](0024-parent-pom-and-shared-module.md) | Introduce a parent POM and a shared module | Proposed — unblocked by 0026 | 0016 |
+| [0025](0025-llm-news-enrichment-agent.md) | Add an LLM-based news enrichment agent (async, cache-gated) | Superseded by [0028](0028-general-news-api-with-inline-relevance-agent.md) | 0015 |
+| [0027](0027-tmdb-as-sole-data-provider.md) | TMDB as the sole external metadata provider | Proposed | 0011, 0012 |
+| [0028](0028-general-news-api-with-inline-relevance-agent.md) | General news API + inline relevance/enrichment agent | Proposed | 0015, 0025 |
+| [0030](0030-datastax-driver-4-migration.md) | Migrate to the DataStax Java Driver 4.x | Proposed — not urgent | — |
+
+---
+
+## Writing a new one
+
+1. Copy [`0000-template.md`](0000-template.md) to `NNNN-short-kebab-title.md`, taking the
+   next free number. Numbers are never reused.
+2. Fill in **Context** with the forces, not the solution. If the context does not make the
+   decision feel almost inevitable, the context is incomplete.
+3. Record consequences honestly — including the ones you dislike. An ADR whose
+   consequences are all positive is marketing, not engineering.
+4. Add a row to the index above.
+5. If it replaces an existing record, set that record's status to
+   `Superseded by ADR-NNNN` and link both ways. **Do not delete or rewrite the old one.**
+
+## When a decision needs an ADR
+
+Write one when the decision is expensive to reverse, when it constrains future choices,
+or when the next person will ask "why on earth is it done this way?".
+
+Skip it for choices that are cheap to change and locally scoped — a library version bump,
+a naming convention, a refactor that preserves behaviour.
