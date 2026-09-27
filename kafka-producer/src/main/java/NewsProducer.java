@@ -3,6 +3,7 @@ import api.actor.ActorBornTodayClient;
 import api.actor.ActorNewsClient;
 import com.opencsv.CSVReader;
 import com.opencsv.CSVWriter;
+import com.opencsv.exceptions.CsvException;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
@@ -79,7 +80,7 @@ public class NewsProducer implements Runnable {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     break;
-                } catch (IOException e) {
+                } catch (IOException | CsvException e) {
                     log.error("CSV read error: {}", e.getMessage());
                 }
             }
@@ -90,7 +91,7 @@ public class NewsProducer implements Runnable {
         }
     }
 
-    private void loadActorsFromCsv(List<String> actorIds, SimpleDate date) throws IOException {
+    private void loadActorsFromCsv(List<String> actorIds, SimpleDate date) throws IOException, CsvException {
         try (CSVReader csvReader = new CSVReader(new FileReader(CSV_PATH))) {
             List<String[]> rows = csvReader.readAll();
             for (int i = 1; i < rows.size(); i++) {

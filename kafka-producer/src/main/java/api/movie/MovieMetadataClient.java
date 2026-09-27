@@ -5,6 +5,7 @@ import com.mashape.unirest.http.HttpResponse;
 import com.mashape.unirest.http.JsonNode;
 import com.opencsv.CSVReader;
 import com.opencsv.CSVWriter;
+import com.opencsv.exceptions.CsvException;
 import org.json.JSONException;
 import org.json.JSONObject;
 import util.Movie;
@@ -74,7 +75,7 @@ public class MovieMetadataClient {
                 }
                 writer.writeAll(data);
             }
-        } catch (IOException e) {
+        } catch (IOException | CsvException e) {
             e.printStackTrace();
         }
     }
@@ -86,7 +87,7 @@ public class MovieMetadataClient {
 
             filterAndWrite(TOP_RATED_PATH, TOP_RATED_PATH2, allMovies, 1);
             filterAndWrite(ALL_KNOWN_FOR_PATH, ALL_KNOWN_FOR_PATH2, allMovies, 1);
-        } catch (IOException e) {
+        } catch (IOException | CsvException e) {
             e.printStackTrace();
         }
     }
@@ -106,19 +107,19 @@ public class MovieMetadataClient {
                 }
                 writer.writeAll(filtered);
             }
-        } catch (IOException e) {
+        } catch (IOException | CsvException e) {
             e.printStackTrace();
         }
     }
 
-    private static void collectMovieIds(String path, int colIndex, Map<String, Integer> target) throws IOException {
+    private static void collectMovieIds(String path, int colIndex, Map<String, Integer> target) throws IOException, CsvException {
         try (CSVReader reader = new CSVReader(new FileReader(path))) {
             List<String[]> rows = reader.readAll();
             for (int i = 1; i < rows.size(); i++) target.put(rows.get(i)[colIndex], 1);
         }
     }
 
-    private static void filterAndWrite(String srcPath, String dstPath, Map<String, Integer> keep, int colIndex) throws IOException {
+    private static void filterAndWrite(String srcPath, String dstPath, Map<String, Integer> keep, int colIndex) throws IOException, CsvException {
         try (CSVReader reader = new CSVReader(new FileReader(srcPath));
              CSVWriter writer = new CSVWriter(new FileWriter(new File(dstPath), true))) {
             List<String[]> rows = reader.readAll();
