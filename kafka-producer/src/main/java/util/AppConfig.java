@@ -29,6 +29,11 @@ public final class AppConfig {
 
     public static int getInt(String key, int defaultValue) {
         String val = props.getProperty(key);
-        return val != null ? Integer.parseInt(val.trim()) : defaultValue;
+        if (val == null) return defaultValue;
+        try {
+            return Integer.parseInt(val.trim());
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
     }
 }

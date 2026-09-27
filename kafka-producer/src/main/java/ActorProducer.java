@@ -33,6 +33,7 @@ public class ActorProducer implements Runnable {
         props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
         props.put(ProducerConfig.ACKS_CONFIG,                   "all");
         props.put(ProducerConfig.RETRIES_CONFIG,                3);
+        props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG,     true); // removes the duplicate-on-retry case (ADR-0003)
         return new KafkaProducer<>(props);
     }
 
