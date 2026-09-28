@@ -181,6 +181,12 @@ Responsible for all data ingestion from the IMDb Alternative API.
 | `ActorKnownForClient` | `movie_actor/actorKnownFor.csv` |
 | `MovieMetadataClient` | `movie/knownMovies.csv` |
 
+Paths come from the `csv.*` keys in `config.properties`, read through `util.CsvPaths`. Each
+step rebuilds its file from scratch. The prune steps (`deleteMoviesNotInList`,
+`deleteCelebsWithoutMovie`) filter the canonical files in place. All of these writes go
+through `util.CsvFiles.replace()` (temp file + atomic move), so an interrupted run leaves
+the previous file intact.
+
 ---
 
 ### stream-processor
@@ -322,7 +328,11 @@ api.host=imdb8.p.rapidapi.com
 api.retry.max=3
 api.retry.sleep.seconds=2
 
-csv.mostPopularCelebs=src/main/resources/actor/mostPopularCelebs.csv
+csv.actors=src/main/resources/actor/mostPopularCelebs.csv
+csv.topRated=src/main/resources/movie/topRatedMovies.csv
+csv.movies=src/main/resources/movie/knownMovies.csv
+csv.actorMovies=src/main/resources/movie_actor/actorKnownFor.csv
+csv.filmography=src/main/resources/movie_actor/allFilmography.csv
 actors.max=6
 ```
 
@@ -491,5 +501,5 @@ down to the inline version). [0019](docs/adr/0019-avro-and-schema-registry.md) (
 Registry) stays proposed but lower priority, since the shared-module route above gets most of its
 safety value for far less cost.
 
-Also outstanding, not warranting an ADR: unit tests, normalising the stray CSV output paths, and
-renaming the repository to `imdb-streaming-pipeline`.
+Also outstanding, not warranting an ADR: unit tests, and renaming the repository to
+`imdb-streaming-pipeline`.

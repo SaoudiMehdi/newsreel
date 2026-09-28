@@ -606,6 +606,14 @@ graph LR
   field rename on one side used to compile, deploy, and silently fail every record on
   the other. Both sides now use one codec in `imdb-common`, and there's one `AppConfig`.
   → [ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md)
+- ~~Stray CSV artifacts outside the `actor/ movie/ movie_actor/` convention~~ —
+  **fixed**. The prune steps used to write side copies (`*_v2.csv`,
+  `mostPopularCelebs2.csv`) that had to be renamed by hand, and paths were hardcoded
+  in six classes. The producer's CSV paths now all come from `util.CsvPaths`
+  (config-driven), seed and prune writes replace files atomically via
+  `util.CsvFiles`, and the strays are gone. Still open: `addActorToFile()` appends
+  one row directly, without a temp file. Cache-tier context:
+  [ADR-0012](adr/0012-csv-local-cache-tier.md)
 
 **Remaining**, ordered by impact:
 
@@ -622,11 +630,7 @@ graph LR
    → [ADR-0020](adr/0020-dead-letter-topic.md)
 5. **Almost no tests.** Only the wire format is tested (`imdb-common`); the producer
    and consumers have none.
-6. **Stray CSV artifacts.** `kafka-producer/topRatedMovies.csv`,
-   `src/main/resources/actorKnownFor_1.csv`, `allFilmography.csv`,
-   `mostPopularCelebs1.csv` sit outside the `actor/ movie/ movie_actor/` convention and
-   are untracked. Output paths in `DataSeedRunner` should be normalised.
-7. **`SimpleStrategy` RF=1** — no replication, single point of data loss.
+6. **`SimpleStrategy` RF=1** — no replication, single point of data loss.
 
 ---
 
