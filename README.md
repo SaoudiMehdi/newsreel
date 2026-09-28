@@ -60,12 +60,12 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 | Technology | Version | Role |
 |---|---|---|
 | Java | 21 | Application language (ADR-0029) |
-| Apache Kafka | 4.0.0 | Distributed message broker + plain consumer client (ADR-0026, ADR-0029) |
+| Apache Kafka | 4.0.2 | Distributed message broker + plain consumer client (ADR-0026, ADR-0029) |
 | Apache Cassandra | 3.x | Distributed NoSQL database |
 | Cassandra Java Driver | 3.11.5 | Cassandra client — EOL, migration tracked in [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md) |
 | Unirest | 1.4.9 | HTTP client — abandoned coordinates, not upgraded (these clients are retired outright by [ADR-0027](docs/adr/0027-tmdb-as-sole-data-provider.md)) |
 | org.json | 20250107 | Kafka wire-format codec (`imdb-common`) and API response parsing |
-| Jackson Databind | 2.18.2 | JSON serialization |
+| Jackson Databind | 2.18.11 | Not used by our code: a runtime dependency of the Cassandra driver 3.x, version-pinned via the Jackson BOM |
 | OpenCSV | 5.10 | CSV parsing |
 | SLF4J + Logback | 2.0.16 / 1.5.12 | Structured logging |
 | Maven | 3.x | Multi-module build; every version managed in the root `pom.xml` (ADR-0024, ADR-0031) |

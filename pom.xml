@@ -25,10 +25,13 @@
              dependencyManagement because the Spark module needed different versions of the
              same coordinates; ADR-0026 removed Spark, so there is no longer anything to
              disagree about. -->
-        <kafka.version>4.0.0</kafka.version>
+        <!-- 4.0.2: fixes Dependabot alerts #64 (producer buffer-pool race) and #65 (sensitive data
+             in DEBUG logs) -->
+        <kafka.version>4.0.2</kafka.version>
         <cassandra-driver.version>3.11.5</cassandra-driver.version>
         <unirest.version>1.4.9</unirest.version>
-        <jackson.version>2.18.2</jackson.version>
+        <!-- 2.18.11: fixes Dependabot alerts #66-#75 (first fully patched release: 2.18.10) -->
+        <jackson.version>2.18.11</jackson.version>
         <orgjson.version>20250107</orgjson.version>
         <opencsv.version>5.10</opencsv.version>
         <slf4j.version>2.0.16</slf4j.version>
@@ -80,10 +83,16 @@
                 <version>${unirest.version}</version>
             </dependency>
 
+            <!-- Jackson isn't used by our code: it's a runtime dependency of
+                 cassandra-driver-core 3.x. Managed here (via the BOM, so databind, core and
+                 annotations stay on one patch release) because the driver's own declared
+                 version is what Dependabot flags. -->
             <dependency>
-                <groupId>com.fasterxml.jackson.core</groupId>
-                <artifactId>jackson-databind</artifactId>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
                 <version>${jackson.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
             <dependency>
                 <groupId>org.json</groupId>

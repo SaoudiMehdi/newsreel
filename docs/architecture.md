@@ -548,7 +548,7 @@ graph LR
 | Configuration | `config.properties` on the classpath per module, fail-fast static loader, defaults in code | [ADR-0013](adr/0013-env-vars-for-secrets.md) |
 | Secrets | `IMDB_API_KEYS` / `IMDB_API_KEY` env vars only; never in the properties file or git | [ADR-0013](adr/0013-env-vars-for-secrets.md) |
 | Logging | SLF4J everywhere; Logback in the producer, `slf4j-simple` in the processor (avoids Spark 1.6's log4j binding) | — |
-| Serialization | JSON strings via `org.json` / Jackson, `String` (de)serializers | [ADR-0005](adr/0005-json-wire-format.md) |
+| Serialization | JSON strings via `org.json` (codec in `imdb-common`), `String` (de)serializers | [ADR-0005](adr/0005-json-wire-format.md) |
 | Lifecycle | JVM shutdown hook → `producer.shutdown()` → `flush()` + `close()` in `finally` | — |
 | Metrics | None | [ADR-0023](adr/0023-observability-stack.md) |
 | Tracing | None | [ADR-0023](adr/0023-observability-stack.md) |
@@ -594,7 +594,7 @@ graph LR
   partitions plus more consumer instances, which is now a config change, not a
   redesign.
 - ~~Spark 1.6.2 / Scala 2.10 / Kafka 0.8 client are all end-of-life~~ — **fixed.**
-  Spark removed entirely; both modules now share one Kafka client at 4.0.0.
+  Spark removed entirely; both modules now share one Kafka client (4.0.2 since the security patch; 4.0.0 at the time).
   → [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md), [ADR-0029](adr/0029-java-21-and-dependency-refresh.md)
 - ~~`processBody` uses a `List` for stopword lookup~~ — **fixed**, now a `HashSet`;
   a failed load now fails startup instead of silently enriching against nothing.
