@@ -77,6 +77,7 @@ feed into.
 | [0013](0013-env-vars-for-secrets.md) | Secrets in environment variables, config in properties files | Accepted |
 | [0016](0016-standalone-maven-modules.md) | Two standalone Maven modules, no parent POM | Accepted |
 | [0029](0029-java-21-and-dependency-refresh.md) | Upgrade to Java 21 and refresh dependency versions | **Accepted** |
+| [0031](0031-shared-module-owns-wire-codec.md) | Implement ADR-0024 with parent-managed versions and a codec-owning shared module | **Accepted** — implements and amends 0024 |
 
 ### Proposed — not implemented
 

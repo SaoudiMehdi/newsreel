@@ -51,7 +51,7 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 **[`docs/architecture.md`](docs/architecture.md)**
 
 📋 **Architecture decisions** — why each choice was made, what was rejected, and what it costs:
-**[`docs/adr/`](docs/adr/README.md)** (24 records — 17 describing the system as built, 7 proposed).
+**[`docs/adr/`](docs/adr/README.md)** (31 records; the index marks which are in force, proposed, or superseded).
 
 ---
 
@@ -64,10 +64,11 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 | Apache Cassandra | 3.x | Distributed NoSQL database |
 | Cassandra Java Driver | 3.11.5 | Cassandra client — EOL, migration tracked in [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md) |
 | Unirest | 1.4.9 | HTTP client — abandoned coordinates, not upgraded (these clients are retired outright by [ADR-0027](docs/adr/0027-tmdb-as-sole-data-provider.md)) |
+| org.json | 20250107 | Kafka wire-format codec (`imdb-common`) and API response parsing |
 | Jackson Databind | 2.18.2 | JSON serialization |
 | OpenCSV | 5.10 | CSV parsing |
 | SLF4J + Logback | 2.0.16 / 1.5.12 | Structured logging |
-| Maven | 3.x | Build tool |
+| Maven | 3.x | Multi-module build; every version managed in the root `pom.xml` (ADR-0024, ADR-0031) |
 
 > Spark 1.6.2/Scala 2.10 was removed per [ADR-0026](docs/adr/0026-replace-spark-with-plain-kafka-consumers.md) — it
 > was doing no distributed work, and removing it fixed the restart-data-loss gap as a side effect. The module was
@@ -79,6 +80,17 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 
 ```
 imdb-streaming-pipeline/
+│
+├── pom.xml                          # Parent POM — modules, versions, plugin config (ADR-0024)
+│
+├── imdb-common/                     # Maven module — shared wire contract + config
+│   └── src/
+│       ├── main/java/com/imdb/common/
+│       │   ├── config/AppConfig.java              # config.properties loader (one copy)
+│       │   ├── contract/{ActorFields,NewsFields}  # JSON field-name constants
+│       │   ├── contract/Topics.java               # Topic names + shared defaults
+│       │   └── model/{Actor,News}.java            # Wire models with toJson()/fromJson()
+│       └── test/java/…/WireFormatTest.java        # Producer → consumer round trip
 │
 ├── kafka-producer/                  # Maven module — data ingestion
 │   └── src/main/java/
@@ -103,11 +115,8 @@ imdb-streaming-pipeline/
 │       │       ├── ComingSoonTvShowsClient.java # GET /title/get-coming-soon-tv-shows
 │       │       └── PopularGenresClient.java     # GET /title/list-popular-genres
 │       ├── util/
-│       │   ├── Actor.java        # Actor domain model
-│       │   ├── Movie.java        # Movie domain model
-│       │   ├── News.java         # News domain model
-│       │   ├── SimpleDate.java   # Date wrapper (month/day comparison)
-│       │   └── AppConfig.java    # config.properties loader
+│       │   ├── Movie.java        # Movie domain model (producer-only, not on the wire)
+│       │   └── SimpleDate.java   # Date wrapper (month/day comparison)
 │       └── work/
 │           ├── ApiKeyRotator.java # Rotates API keys on rate limit
 │           └── NewsGetter.java    # Legacy news fetching utility
@@ -125,7 +134,7 @@ imdb-streaming-pipeline/
 │
 ├── docs/
 │   ├── architecture.md              # Global architecture — C4 views, semantics, limitations
-│   └── adr/                         # Architecture decision records (0001–0024)
+│   └── adr/                         # Architecture decision records (0001–0031)
 │       ├── README.md                # Index + how to write one
 │       └── 0000-template.md
 │
@@ -136,6 +145,18 @@ imdb-streaming-pipeline/
 ---
 
 ## Modules
+
+### imdb-common
+
+The Kafka wire contract and the shared config loader. Both deployables depend on it.
+
+- `Actor` / `News` carry their own codec. The producer publishes `toJson()`, and the
+  consumers parse with `fromJson()`, so both sides run the same code and a field rename
+  can't silently break one of them (ADR-0031)
+- `WireFormatTest` round-trips both models and pins the literal field names. Changing one
+  would break records already on the topic, so it fails the build
+- `AppConfig` loads the running module's own `config.properties`; `imdb-common` ships none
+- Only dependency: `org.json`. Keep it small: any change here rebuilds both deployables
 
 ### kafka-producer
 
@@ -364,21 +385,28 @@ bin/kafka-topics.sh --create --topic NewsTopic  --bootstrap-server localhost:909
 cassandra -f
 ```
 
-### 3. Initialize Cassandra schema
+### 3. Build
+
+From the repository root. This builds all three modules, runs the wire-format tests, and
+installs `imdb-common` into your local Maven repository. The modules need it there before
+they can be run from their own directories.
+
+```bash
+mvn clean install
+```
+
+### 4. Initialize Cassandra schema
 
 ```bash
 cd stream-processor
 mvn compile exec:java -Dexec.mainClass="cassandra.SchemaInitializer"
 ```
 
-### 4. Build
-
-```bash
-cd kafka-producer  && mvn clean package
-cd ../stream-processor && mvn clean package
-```
-
 ### 5. Run
+
+Run each entry point from its module's directory. The CSV and stopword paths in
+`config.properties` are relative to it.
+
 
 ```bash
 # Terminal 1 — start Kafka producer (real-time streaming)
@@ -419,7 +447,7 @@ one driver thread, and Spark/Scala 2.10/the old Kafka client are gone entirely.
    everything else; it's a full API rewrite, not a version bump.
    → [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md)
 3. **Failed records are logged and dropped**, with no dead-letter path.
-4. **No tests and no metrics.**
+4. **Almost no tests, and no metrics.** Only the wire format is tested (`imdb-common`).
 
 ---
 
@@ -428,7 +456,7 @@ one driver thread, and Spark/Scala 2.10/the old Kafka client are gone entirely.
 | Document | Contents |
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Why the architecture exists, C4 views, runtime sequences, data architecture, delivery semantics, failure modes, scaling model, quality attributes, known limitations, target architecture |
-| [`docs/adr/`](docs/adr/README.md) | 30 architecture decision records |
+| [`docs/adr/`](docs/adr/README.md) | 31 architecture decision records |
 
 ### Already implemented
 
@@ -436,6 +464,7 @@ one driver thread, and Spark/Scala 2.10/the old Kafka client are gone entirely.
 |---|---|
 | Drop Spark → plain Kafka consumers (fixes the restart gap as a side effect) | [0026](docs/adr/0026-replace-spark-with-plain-kafka-consumers.md) |
 | Java 21 + dependency refresh (Kafka client, Jackson, SLF4J, Logback, OpenCSV, org.json) | [0029](docs/adr/0029-java-21-and-dependency-refresh.md) |
+| Parent POM + shared `imdb-common` module: one wire-format codec, one `AppConfig`, one build command | [0024](docs/adr/0024-parent-pom-and-shared-module.md), as amended by [0031](docs/adr/0031-shared-module-owns-wire-codec.md) |
 
 ### Planned work
 
@@ -449,7 +478,6 @@ agent below.
 |---|---|---|
 | 1 | TMDB as sole data provider; local, weekly-refreshed actor/birthday index | [0027](docs/adr/0027-tmdb-as-sole-data-provider.md) |
 | 1 | General news API + inline relevance/enrichment agent (folded into the news consumer) | [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md) |
-| — | Parent POM + shared module (unblocked now that Spark's dependency conflict is gone) | [0024](docs/adr/0024-parent-pom-and-shared-module.md) |
 | — | Migrate to the DataStax Java Driver 4.x — not urgent, tracked so it isn't forgotten | [0030](docs/adr/0030-datastax-driver-4-migration.md) |
 | after above | Dead-letter topic | [0020](docs/adr/0020-dead-letter-topic.md) |
 | after above | Docker Compose | [0021](docs/adr/0021-docker-compose-local-environment.md) |

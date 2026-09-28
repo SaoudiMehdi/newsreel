@@ -199,11 +199,14 @@ graph TB
 | `stream-processor` (setup) | `cassandra.SchemaInitializer` | Keyspace + tables + CSV bulk load | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | Cassandra | external | Serving store | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 
-The two Maven modules are standalone — no parent POM, no shared module, and the domain
-model (`Actor`, `News`) is re-expressed on the consumer side as raw `JSONObject` field
-reads. That duplication is a recorded decision, not an accident
-([ADR-0016](adr/0016-standalone-maven-modules.md)), with a proposed replacement
-([ADR-0024](adr/0024-parent-pom-and-shared-module.md)).
+The build is a Maven multi-module project: a root parent POM that manages every
+dependency version, and a shared `imdb-common` module that owns the Kafka wire contract
+(the `Actor`/`News` models, their JSON codec, the field-name constants, the topic names)
+and the one `AppConfig`. The producer serialises with `toJson()` and the consumers parse
+with `fromJson()`, so both sides use the same code. This replaces the standalone modules
+of [ADR-0016](adr/0016-standalone-maven-modules.md). It was proposed in
+[ADR-0024](adr/0024-parent-pom-and-shared-module.md) and built as amended by
+[ADR-0031](adr/0031-shared-module-owns-wire-codec.md).
 
 ---
 
@@ -229,8 +232,8 @@ ProducerApplication ──▶ NewsProducer (Runnable, own thread + shutdown hook
 | `ImdbApiClient` | `api/ImdbApiClient.java` | Single HTTP choke point: retry loop, rate-limit detection, key rotation |
 | `ApiKeyRotator` | `work/ApiKeyRotator.java` | Standalone key-health probe against a fixed test URL |
 | `api/actor/*`, `api/movie/*` | 12 clients | One class per API endpoint, each returning domain objects or writing CSV |
-| `util/AppConfig` | | Classpath `config.properties` loader, fails fast in a static initialiser |
-| `util/{Actor,Movie,News,SimpleDate}` | | Domain models; `jsonAsString()` is the wire contract ([ADR-0005](adr/0005-json-wire-format.md)) |
+| `util/{Movie,SimpleDate}` | | Producer-only models (not on the wire) |
+| `AppConfig`, `Actor`, `News`, `Topics` | `imdb-common` | Shared config loader and wire contract, see §4.3 |
 
 The one-class-per-endpoint layout is what makes [ADR-0011](adr/0011-api-key-pool-rotation.md)
 workable: every client routes through `ImdbApiClient.getResponseApi()`, so quota handling
@@ -255,7 +258,20 @@ ActorStreamConsumer / NewsStreamConsumer
 | `KeyspaceCreator` | | `SimpleStrategy`, RF=1 — single-node dev topology |
 | `TableCreator` | | Five `CREATE TABLE IF NOT EXISTS`, all columns `text` |
 | `CsvDataLoader` | | Row-by-row prepared-statement inserts from four CSVs |
-| `config/AppConfig` | | Same loader as the producer module, duplicated ([ADR-0016](adr/0016-standalone-maven-modules.md)) |
+| `AppConfig`, `Actor`, `News`, `Topics` | `imdb-common` | Shared config loader and wire contract, see §4.3 |
+
+### 4.3 imdb-common
+
+| Component | File | Role |
+|---|---|---|
+| `AppConfig` | `config/AppConfig.java` | Classpath `config.properties` loader, fails fast in a static initialiser. Each deployable ships its own `config.properties`; this module ships none |
+| `Actor`, `News` | `model/*.java` | Wire models. `toJson()` is what the producer writes; `fromJson()` is what the consumers read ([ADR-0005](adr/0005-json-wire-format.md)) |
+| `ActorFields`, `NewsFields` | `contract/*.java` | JSON field-name constants, used only by the codec |
+| `Topics` | `contract/Topics.java` | Topic names: config key plus one shared default |
+| `WireFormatTest` | `src/test/…` | Round trip through the real codec, plus golden tests pinning the literal field names ([ADR-0031](adr/0031-shared-module-owns-wire-codec.md)) |
+
+Its only dependency is `org.json`. Keep it small: a change here forces both deployables
+to rebuild.
 
 ---
 
@@ -536,8 +552,8 @@ graph LR
 | Lifecycle | JVM shutdown hook → `producer.shutdown()` → `flush()` + `close()` in `finally` | — |
 | Metrics | None | [ADR-0023](adr/0023-observability-stack.md) |
 | Tracing | None | [ADR-0023](adr/0023-observability-stack.md) |
-| Tests | JUnit 4 on the classpath, no test sources | — |
-| Build | Two independent Maven modules, Java 8 target | [ADR-0016](adr/0016-standalone-maven-modules.md) |
+| Tests | JUnit 4; wire-format tests in `imdb-common` only | — |
+| Build | Maven multi-module (parent POM + `imdb-common`), Java 21, one `mvn clean install` at the root | [ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
 | Packaging | `mvn package` + `exec:java`; no fat JAR, no container | [ADR-0021](adr/0021-docker-compose-local-environment.md) |
 
 ---
@@ -586,6 +602,10 @@ graph LR
   `enable.idempotence=true` is now set.
 - ~~`AppConfig.getInt` throws on a malformed value~~ (noted in ADR-0013) — **fixed**,
   falls back to the default in both copies.
+- ~~Wire contract has no shared definition; `AppConfig` duplicated~~ — **fixed**, a
+  field rename on one side used to compile, deploy, and silently fail every record on
+  the other. Both sides now use one codec in `imdb-common`, and there's one `AppConfig`.
+  → [ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md)
 
 **Remaining**, ordered by impact:
 
@@ -600,7 +620,8 @@ graph LR
    being hardened in place. → [ADR-0011](adr/0011-api-key-pool-rotation.md)
 4. **Failed records vanish.** Per-record `catch` + `log.error` with no DLQ.
    → [ADR-0020](adr/0020-dead-letter-topic.md)
-5. **No tests.** JUnit is a declared dependency with no test sources.
+5. **Almost no tests.** Only the wire format is tested (`imdb-common`); the producer
+   and consumers have none.
 6. **Stray CSV artifacts.** `kafka-producer/topRatedMovies.csv`,
    `src/main/resources/actorKnownFor_1.csv`, `allFilmography.csv`,
    `mostPopularCelebs1.csv` sit outside the `actor/ movie/ movie_actor/` convention and
@@ -611,7 +632,9 @@ graph LR
 
 ## 13. Target architecture
 
-The proposed ADRs (0018–0024) compose into this. Nothing below is implemented.
+The proposed ADRs (0018–0024) compose into this. Nothing below is implemented, except
+[0024](adr/0024-parent-pom-and-shared-module.md) (parent POM + `imdb-common`), which was
+built on 2026-09-28 as amended by [0031](adr/0031-shared-module-owns-wire-codec.md).
 
 ```mermaid
 graph TB
