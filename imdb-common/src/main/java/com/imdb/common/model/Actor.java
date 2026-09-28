@@ -1,5 +1,6 @@
-package util;
+package com.imdb.common.model;
 
+import com.imdb.common.contract.ActorFields;
 import org.json.JSONObject;
 
 public class Actor {
@@ -74,24 +75,29 @@ public class Actor {
                 '}';
     }
 
-    public JSONObject toJson(){
+    /** Serialises to the ActorTopic wire format. Null fields are omitted (org.json semantics). */
+    public String toJson(){
         JSONObject actorJson = new JSONObject();
-        actorJson.put("id", id);
-        actorJson.put("name", name);
-        actorJson.put("birthDate", birthDate);
-        actorJson.put("birthPlace", birthPlace);
-        actorJson.put("gender", gender);
-        return actorJson;
+        actorJson.put(ActorFields.ID, id);
+        actorJson.put(ActorFields.NAME, name);
+        actorJson.put(ActorFields.BIRTH_DATE, birthDate);
+        actorJson.put(ActorFields.BIRTH_PLACE, birthPlace);
+        actorJson.put(ActorFields.GENDER, gender);
+        return actorJson.toString();
     }
 
-    public String jsonAsString(){
-        JSONObject actorJson = new JSONObject();
-        actorJson.put("id", id);
-        actorJson.put("name", name);
-        actorJson.put("birthDate", birthDate);
-        actorJson.put("birthPlace", birthPlace);
-        actorJson.put("gender", gender);
-        return actorJson.toString();
+    /**
+     * Parses an ActorTopic record. Every field is required: a missing one throws
+     * {@link org.json.JSONException}, which the consumer treats as a failed record.
+     */
+    public static Actor fromJson(String json){
+        JSONObject actorJson = new JSONObject(json);
+        return new Actor(
+                actorJson.getString(ActorFields.ID),
+                actorJson.getString(ActorFields.NAME),
+                actorJson.getString(ActorFields.BIRTH_DATE),
+                actorJson.getString(ActorFields.BIRTH_PLACE),
+                actorJson.getString(ActorFields.GENDER));
     }
 
     public String[] toArray(){

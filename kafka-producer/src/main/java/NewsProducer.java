@@ -8,9 +8,10 @@ import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import util.Actor;
-import util.AppConfig;
-import util.News;
+import com.imdb.common.model.Actor;
+import com.imdb.common.config.AppConfig;
+import com.imdb.common.contract.Topics;
+import com.imdb.common.model.News;
 import util.SimpleDate;
 
 import java.io.File;
@@ -24,7 +25,7 @@ public class NewsProducer implements Runnable {
 
     private static final Logger log = LoggerFactory.getLogger(NewsProducer.class);
 
-    private static final String TOPIC      = AppConfig.get("kafka.topic.news",      "NewsTopic");
+    private static final String TOPIC      = Topics.news();
     private static final String CSV_PATH   = AppConfig.get("csv.mostPopularCelebs", "src/main/resources/actor/mostPopularCelebs.csv");
     private static final int    MAX_ACTORS = AppConfig.getInt("actors.max", 6);
 
@@ -68,7 +69,7 @@ public class NewsProducer implements Runnable {
                     String timeKey = formatter.format(new Date());
                     if (newsMap.containsKey(timeKey)) {
                         for (News news : newsMap.remove(timeKey)) {
-                            ProducerRecord<String, String> record = new ProducerRecord<>(TOPIC, news.getId(), news.jsonAsString());
+                            ProducerRecord<String, String> record = new ProducerRecord<>(TOPIC, news.getId(), news.toJson());
                             producer.send(record, (meta, ex) -> {
                                 if (ex != null) log.error("Failed to send news {}: {}", news.getId(), ex.getMessage());
                                 else log.info("News sent → topic={} offset={}", meta.topic(), meta.offset());

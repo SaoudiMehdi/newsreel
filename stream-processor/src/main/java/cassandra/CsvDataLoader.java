@@ -3,7 +3,7 @@ package cassandra;
 import com.datastax.driver.core.BoundStatement;
 import com.datastax.driver.core.PreparedStatement;
 import com.opencsv.CSVReader;
-import config.AppConfig;
+import com.imdb.common.config.AppConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

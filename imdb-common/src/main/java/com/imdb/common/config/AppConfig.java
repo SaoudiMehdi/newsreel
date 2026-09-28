@@ -1,9 +1,13 @@
-package util;
+package com.imdb.common.config;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Properties;
 
+/**
+ * Loads config.properties from the classpath of whichever deployable is running.
+ * This module ships no config.properties of its own — each module keeps its own.
+ */
 public final class AppConfig {
 
     private static final Properties props = new Properties();

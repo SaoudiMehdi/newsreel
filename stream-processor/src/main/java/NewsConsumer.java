@@ -1,7 +1,9 @@
 import cassandra.CassandraConnector;
 import com.datastax.driver.core.BoundStatement;
 import com.datastax.driver.core.PreparedStatement;
-import config.AppConfig;
+import com.imdb.common.config.AppConfig;
+import com.imdb.common.contract.Topics;
+import com.imdb.common.model.News;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -10,7 +12,6 @@ import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,7 +46,7 @@ public class NewsConsumer implements Runnable {
 
     private static final Logger log = LoggerFactory.getLogger(NewsConsumer.class);
 
-    private static final String TOPIC          = AppConfig.get("kafka.topic.news",          "NewsTopic");
+    private static final String TOPIC          = Topics.news();
     private static final String BROKER         = AppConfig.get("kafka.broker",               "localhost:9092");
     private static final String GROUP_ID       = AppConfig.get("kafka.consumer.group.news",  "imdb-news-consumer");
     private static final String CASSANDRA_HOST = AppConfig.get("cassandra.host",             "localhost");
@@ -114,20 +115,15 @@ public class NewsConsumer implements Runnable {
                 ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(500));
                 for (ConsumerRecord<String, String> record : records) {
                     try {
-                        JSONObject json     = new JSONObject(record.value());
-                        String id           = json.getString("id");
-                        String body         = json.getString("body");
-                        String head         = json.getString("head");
-                        String link         = json.getString("link");
-                        String idActor      = json.getString("id_actor");
-                        String publishTime  = json.getString("publishTime");
-                        String commonWords  = processBody(body);
+                        News news          = News.fromJson(record.value());
+                        String commonWords = processBody(news.getBody());
 
-                        BoundStatement bs = ps.bind(id, body, head, link, idActor, publishTime, commonWords);
+                        BoundStatement bs = ps.bind(news.getId(), news.getBody(), news.getHead(), news.getLink(),
+                                                    news.getIdActor(), news.getPublishTime(), commonWords);
                         connector.getSession().execute(bs);
 
                         commitRecord(record);
-                        log.info("News upserted: {} (partition={} offset={})", id, record.partition(), record.offset());
+                        log.info("News upserted: {} (partition={} offset={})", news.getId(), record.partition(), record.offset());
                     } catch (Exception e) {
                         log.error("Failed to process news record at offset {}: {}", record.offset(), e.getMessage());
                         // no commit — record is redelivered on restart, safe under idempotent upsert

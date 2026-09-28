@@ -1,0 +1,20 @@
+package com.imdb.common.contract;
+
+import com.imdb.common.config.AppConfig;
+
+/**
+ * Kafka topic names. Overridable per deployable through config.properties, but the
+ * default lives in one place so producer and consumers can't drift apart silently.
+ */
+public final class Topics {
+
+    private Topics() {}
+
+    public static String actor() {
+        return AppConfig.get("kafka.topic.actor", "ActorTopic");
+    }
+
+    public static String news() {
+        return AppConfig.get("kafka.topic.news", "NewsTopic");
+    }
+}

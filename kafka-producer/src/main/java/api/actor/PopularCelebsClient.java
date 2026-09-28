@@ -5,7 +5,7 @@ import com.mashape.unirest.http.HttpResponse;
 import com.mashape.unirest.http.JsonNode;
 import com.opencsv.CSVWriter;
 import org.json.JSONArray;
-import util.Actor;
+import com.imdb.common.model.Actor;
 
 import java.io.File;
 import java.io.FileWriter;

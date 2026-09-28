@@ -4,79 +4,63 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>projet.stdt</groupId>
+    <parent>
+        <groupId>projet.stdt</groupId>
+        <artifactId>imdb-streaming-pipeline</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
     <artifactId>stream-processor</artifactId>
-    <version>1.0-SNAPSHOT</version>
 
-    <properties>
-        <!-- ADR-0029: Java 21 -->
-        <java.version>21</java.version>
-        <maven.compiler.source>21</maven.compiler.source>
-        <maven.compiler.target>21</maven.compiler.target>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    </properties>
-
+    <!-- Versions are managed in the parent POM (ADR-0024) -->
     <dependencies>
+
+        <!-- Wire contract: Actor/News models + JSON codec, AppConfig, topic names -->
+        <dependency>
+            <groupId>projet.stdt</groupId>
+            <artifactId>imdb-common</artifactId>
+        </dependency>
 
         <!-- Kafka consumer (ADR-0026: plain KafkaConsumer, Spark removed entirely) -->
         <dependency>
             <groupId>org.apache.kafka</groupId>
             <artifactId>kafka-clients</artifactId>
-            <version>4.0.0</version>
         </dependency>
 
-        <!-- Cassandra driver — NOT bumped: 3.x → the current DataStax Java Driver 4.x
-             (com.datastax.oss:java-driver-core) is a full API rewrite (Cluster/Session
-             become CqlSession, different builder and exception types), not a version
-             bump. Tracked as its own decision — see ADR-0030. -->
+        <!-- Cassandra driver 3.x — see the parent POM and ADR-0030 -->
         <dependency>
             <groupId>com.datastax.cassandra</groupId>
             <artifactId>cassandra-driver-core</artifactId>
-            <version>3.11.5</version>
         </dependency>
         <dependency>
             <groupId>com.datastax.cassandra</groupId>
             <artifactId>cassandra-driver-mapping</artifactId>
-            <version>3.11.5</version>
         </dependency>
         <dependency>
             <groupId>com.datastax.cassandra</groupId>
             <artifactId>cassandra-driver-extras</artifactId>
-            <version>3.11.5</version>
         </dependency>
 
         <!-- CSV -->
         <dependency>
             <groupId>com.opencsv</groupId>
             <artifactId>opencsv</artifactId>
-            <version>5.10</version>
         </dependency>
 
-        <!-- JSON -->
-        <dependency>
-            <groupId>org.json</groupId>
-            <artifactId>json</artifactId>
-            <version>20250107</version>
-        </dependency>
-
-        <!-- Logging (unified with kafka-producer now that Spark's log4j binding is gone) -->
+        <!-- Logging -->
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
-            <version>2.0.16</version>
         </dependency>
         <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
-            <version>1.5.12</version>
         </dependency>
 
         <!-- Test -->
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>
-            <version>4.13.2</version>
-            <scope>test</scope>
         </dependency>
 
     </dependencies>
@@ -84,18 +68,8 @@
     <build>
         <plugins>
             <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.13.0</version>
-            </plugin>
-            <!-- Enables `mvn exec:java -Dexec.mainClass="..."` per the README's run instructions -->
-            <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
-                <version>3.2.0</version>
-                <configuration>
-                    <classpathScope>compile</classpathScope>
-                </configuration>
             </plugin>
         </plugins>
     </build>

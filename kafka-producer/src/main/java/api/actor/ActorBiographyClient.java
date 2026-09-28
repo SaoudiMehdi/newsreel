@@ -5,7 +5,7 @@ import com.mashape.unirest.http.HttpResponse;
 import com.mashape.unirest.http.JsonNode;
 import org.json.JSONException;
 import org.json.JSONObject;
-import util.Actor;
+import com.imdb.common.model.Actor;
 
 public class ActorBiographyClient {
 

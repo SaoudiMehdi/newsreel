@@ -8,7 +8,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import util.News;
+import com.imdb.common.model.News;
 import util.SimpleDate;
 
 public class ActorNewsClient {

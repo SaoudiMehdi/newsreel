@@ -1,7 +1,9 @@
 import cassandra.CassandraConnector;
 import com.datastax.driver.core.BoundStatement;
 import com.datastax.driver.core.PreparedStatement;
-import config.AppConfig;
+import com.imdb.common.config.AppConfig;
+import com.imdb.common.contract.Topics;
+import com.imdb.common.model.Actor;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -10,7 +12,6 @@ import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,7 +34,7 @@ public class ActorConsumer implements Runnable {
 
     private static final Logger log = LoggerFactory.getLogger(ActorConsumer.class);
 
-    private static final String TOPIC          = AppConfig.get("kafka.topic.actor",          "ActorTopic");
+    private static final String TOPIC          = Topics.actor();
     private static final String BROKER         = AppConfig.get("kafka.broker",                "localhost:9092");
     private static final String GROUP_ID       = AppConfig.get("kafka.consumer.group.actor",  "imdb-actor-consumer");
     private static final String CASSANDRA_HOST = AppConfig.get("cassandra.host",              "localhost");
@@ -75,18 +76,14 @@ public class ActorConsumer implements Runnable {
                 ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(500));
                 for (ConsumerRecord<String, String> record : records) {
                     try {
-                        JSONObject json    = new JSONObject(record.value());
-                        String id          = json.getString("id");
-                        String name        = json.getString("name");
-                        String gender      = json.getString("gender");
-                        String birthDate   = json.getString("birthDate");
-                        String birthPlace  = json.getString("birthPlace");
+                        Actor actor = Actor.fromJson(record.value());
 
-                        BoundStatement bs = ps.bind(id, name, birthDate, birthPlace, gender);
+                        BoundStatement bs = ps.bind(actor.getId(), actor.getName(), actor.getBirthDate(),
+                                                    actor.getBirthPlace(), actor.getGender());
                         connector.getSession().execute(bs);
 
                         commitRecord(record);
-                        log.info("Actor upserted: {} (partition={} offset={})", id, record.partition(), record.offset());
+                        log.info("Actor upserted: {} (partition={} offset={})", actor.getId(), record.partition(), record.offset());
                     } catch (Exception e) {
                         log.error("Failed to process actor record at offset {}: {}", record.offset(), e.getMessage());
                         // no commit — record is redelivered on restart, safe under idempotent upsert

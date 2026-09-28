@@ -1,5 +1,6 @@
-package util;
+package com.imdb.common.model;
 
+import com.imdb.common.contract.NewsFields;
 import org.json.JSONObject;
 
 public class News {
@@ -42,6 +43,10 @@ public class News {
         return publishTime;
     }
 
+    public String getIdActor() {
+        return id_actor;
+    }
+
     public void setBody(String body) {
         this.body = body;
     }
@@ -62,15 +67,31 @@ public class News {
         this.publishTime = publishTime;
     }
 
-    public String jsonAsString(){
+    /** Serialises to the NewsTopic wire format. Null fields are omitted (org.json semantics). */
+    public String toJson(){
         JSONObject newsJson = new JSONObject();
-        newsJson.put("body",body);
-        newsJson.put("head",head);
-        newsJson.put("id",id);
-        newsJson.put("link",link);
-        newsJson.put("publishTime",publishTime);
-        newsJson.put("id_actor",id_actor);
+        newsJson.put(NewsFields.BODY, body);
+        newsJson.put(NewsFields.HEAD, head);
+        newsJson.put(NewsFields.ID, id);
+        newsJson.put(NewsFields.LINK, link);
+        newsJson.put(NewsFields.PUBLISH_TIME, publishTime);
+        newsJson.put(NewsFields.ID_ACTOR, id_actor);
         return newsJson.toString();
+    }
+
+    /**
+     * Parses a NewsTopic record. Every field is required: a missing one throws
+     * {@link org.json.JSONException}, which the consumer treats as a failed record.
+     */
+    public static News fromJson(String json){
+        JSONObject newsJson = new JSONObject(json);
+        return new News(
+                newsJson.getString(NewsFields.BODY),
+                newsJson.getString(NewsFields.HEAD),
+                newsJson.getString(NewsFields.ID),
+                newsJson.getString(NewsFields.LINK),
+                newsJson.getString(NewsFields.PUBLISH_TIME),
+                newsJson.getString(NewsFields.ID_ACTOR));
     }
 
     @Override

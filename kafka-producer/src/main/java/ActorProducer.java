@@ -5,8 +5,9 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import util.Actor;
-import util.AppConfig;
+import com.imdb.common.model.Actor;
+import com.imdb.common.config.AppConfig;
+import com.imdb.common.contract.Topics;
 
 import java.util.Properties;
 
@@ -15,7 +16,7 @@ public class ActorProducer implements Runnable {
     private static final Logger log = LoggerFactory.getLogger(ActorProducer.class);
 
     private static final String BROKER = AppConfig.get("kafka.broker",      "localhost:9092");
-    private static final String TOPIC  = AppConfig.get("kafka.topic.actor", "ActorTopic");
+    private static final String TOPIC  = Topics.actor();
 
     private final Producer<String, String> producer;
     private final Actor actor;
@@ -39,7 +40,7 @@ public class ActorProducer implements Runnable {
 
     @Override
     public void run() {
-        ProducerRecord<String, String> record = new ProducerRecord<>(TOPIC, actor.getId(), actor.jsonAsString());
+        ProducerRecord<String, String> record = new ProducerRecord<>(TOPIC, actor.getId(), actor.toJson());
         producer.send(record, (metadata, ex) -> {
             if (ex != null) {
                 log.error("Failed to send actor {}: {}", actor.getId(), ex.getMessage());
