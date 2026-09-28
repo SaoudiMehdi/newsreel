@@ -4,15 +4,14 @@ import api.ImdbApiClient;
 import com.mashape.unirest.http.HttpResponse;
 import com.mashape.unirest.http.JsonNode;
 import com.opencsv.CSVReader;
-import com.opencsv.CSVWriter;
 import com.opencsv.exceptions.CsvException;
 import org.json.JSONException;
 import org.json.JSONObject;
+import util.CsvFiles;
+import util.CsvPaths;
 import util.Movie;
 
-import java.io.File;
 import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,14 +20,7 @@ import java.util.Map;
 
 public class MovieMetadataClient {
 
-    private static final String BASE_URL          = "https://imdb8.p.rapidapi.com/title/get-meta-data?ids=";
-    private static final String ALL_KNOWN_FOR_PATH  = "src/main/resources/movie_actor/actorKnownFor.csv";
-    private static final String ALL_KNOWN_FOR_PATH2 = "src/main/resources/movie_actor/actorKnownFor_v2.csv";
-    private static final String TOP_RATED_PATH      = "src/main/resources/movie/topRatedMovies.csv";
-    private static final String TOP_RATED_PATH2     = "src/main/resources/movie/topRatedMovies_v2.csv";
-    private static final String MOVIES_PATH         = "src/main/resources/movie/knownMovies.csv";
-    private static final String MOST_POPULAR_PATH   = "src/main/resources/actor/mostPopularCelebs.csv";
-    private static final String MOST_POPULAR_PATH2  = "src/main/resources/actor/mostPopularCelebs2.csv";
+    private static final String BASE_URL = "https://imdb8.p.rapidapi.com/title/get-meta-data?ids=";
 
     private JSONObject dataJson;
     private final String movieId;
@@ -62,51 +54,42 @@ public class MovieMetadataClient {
     public static void saveAllMovies() {
         Map<String, Integer> allMovies = new HashMap<>();
         try {
-            collectMovieIds(ALL_KNOWN_FOR_PATH, 1, allMovies);
-            collectMovieIds(TOP_RATED_PATH, 1, allMovies);
+            collectMovieIds(CsvPaths.ACTOR_MOVIES, 1, allMovies);
+            collectMovieIds(CsvPaths.TOP_RATED, 1, allMovies);
             System.out.println("Total unique movies: " + allMovies.size());
 
-            try (CSVWriter writer = new CSVWriter(new FileWriter(new File(MOVIES_PATH), true))) {
-                List<String[]> data = new ArrayList<>();
-                data.add(new String[]{"id", "rate", "title", "canRate", "releaseDate", "runningTimeInMinutes"});
-                for (String id : allMovies.keySet()) {
-                    Movie movie = new MovieMetadataClient(id).getMovie();
-                    if (movie != null) data.add(movie.toArray());
-                }
-                writer.writeAll(data);
+            List<String[]> data = new ArrayList<>();
+            data.add(new String[]{"id", "rate", "title", "canRate", "releaseDate", "runningTimeInMinutes"});
+            for (String id : allMovies.keySet()) {
+                Movie movie = new MovieMetadataClient(id).getMovie();
+                if (movie != null) data.add(movie.toArray());
             }
+            CsvFiles.replace(CsvPaths.MOVIES, data);
         } catch (IOException | CsvException e) {
             e.printStackTrace();
         }
     }
 
+    /** Prunes the top-rated and known-for files, in place, to movies present in knownMovies.csv. */
     public static void deleteMoviesNotInList() {
         Map<String, Integer> allMovies = new HashMap<>();
         try {
-            collectMovieIds(MOVIES_PATH, 0, allMovies);
+            collectMovieIds(CsvPaths.MOVIES, 0, allMovies);
 
-            filterAndWrite(TOP_RATED_PATH, TOP_RATED_PATH2, allMovies, 1);
-            filterAndWrite(ALL_KNOWN_FOR_PATH, ALL_KNOWN_FOR_PATH2, allMovies, 1);
+            filterInPlace(CsvPaths.TOP_RATED, allMovies, 1);
+            filterInPlace(CsvPaths.ACTOR_MOVIES, allMovies, 1);
         } catch (IOException | CsvException e) {
             e.printStackTrace();
         }
     }
 
+    /** Prunes, in place, the actors that have no row in actorKnownFor.csv. */
     public static void deleteCelebsWithoutMovie() {
         Map<String, Integer> allActors = new HashMap<>();
         try {
-            collectMovieIds(ALL_KNOWN_FOR_PATH, 0, allActors);
+            collectMovieIds(CsvPaths.ACTOR_MOVIES, 0, allActors);
 
-            try (CSVReader csvReader = new CSVReader(new FileReader(MOST_POPULAR_PATH));
-                 CSVWriter writer = new CSVWriter(new FileWriter(new File(MOST_POPULAR_PATH2), true))) {
-                List<String[]> allData = csvReader.readAll();
-                List<String[]> filtered = new ArrayList<>();
-                filtered.add(allData.get(0));
-                for (int i = 1; i < allData.size(); i++) {
-                    if (allActors.containsKey(allData.get(i)[0])) filtered.add(allData.get(i));
-                }
-                writer.writeAll(filtered);
-            }
+            filterInPlace(CsvPaths.ACTORS, allActors, 0);
         } catch (IOException | CsvException e) {
             e.printStackTrace();
         }
@@ -119,16 +102,16 @@ public class MovieMetadataClient {
         }
     }
 
-    private static void filterAndWrite(String srcPath, String dstPath, Map<String, Integer> keep, int colIndex) throws IOException, CsvException {
-        try (CSVReader reader = new CSVReader(new FileReader(srcPath));
-             CSVWriter writer = new CSVWriter(new FileWriter(new File(dstPath), true))) {
-            List<String[]> rows = reader.readAll();
-            List<String[]> filtered = new ArrayList<>();
-            filtered.add(rows.get(0));
-            for (int i = 1; i < rows.size(); i++) {
-                if (keep.containsKey(rows.get(i)[colIndex])) filtered.add(rows.get(i));
-            }
-            writer.writeAll(filtered);
+    private static void filterInPlace(String path, Map<String, Integer> keep, int colIndex) throws IOException, CsvException {
+        List<String[]> rows;
+        try (CSVReader reader = new CSVReader(new FileReader(path))) {
+            rows = reader.readAll();
         }
+        List<String[]> filtered = new ArrayList<>();
+        filtered.add(rows.get(0));
+        for (int i = 1; i < rows.size(); i++) {
+            if (keep.containsKey(rows.get(i)[colIndex])) filtered.add(rows.get(i));
+        }
+        CsvFiles.replace(path, filtered);
     }
 }

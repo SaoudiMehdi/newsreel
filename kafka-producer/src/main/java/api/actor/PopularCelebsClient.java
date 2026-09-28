@@ -3,12 +3,11 @@ package api.actor;
 import api.ImdbApiClient;
 import com.mashape.unirest.http.HttpResponse;
 import com.mashape.unirest.http.JsonNode;
-import com.opencsv.CSVWriter;
 import org.json.JSONArray;
 import com.imdb.common.model.Actor;
+import util.CsvFiles;
+import util.CsvPaths;
 
-import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,8 +15,7 @@ import java.util.List;
 public class PopularCelebsClient {
 
     private final JSONArray dataArray;
-    private static final String BASE_URL       = "https://imdb8.p.rapidapi.com/actors/list-most-popular-celebs";
-    private static final String CSV_FILE_PATH  = "src/main/resources/actor/mostPopularCelebs.csv";
+    private static final String BASE_URL = "https://imdb8.p.rapidapi.com/actors/list-most-popular-celebs";
 
     private int count = 0;
 
@@ -36,14 +34,14 @@ public class PopularCelebsClient {
     }
 
     public void savePopularCelebs() {
-        try (CSVWriter writer = new CSVWriter(new FileWriter(new File(CSV_FILE_PATH)))) {
+        try {
             List<String[]> data = new ArrayList<>();
             data.add(new String[]{"id", "name", "birthDate", "birthPlace", "gender"});
             Actor actor;
             while ((actor = getNextActor()) != null) {
                 data.add(actor.toArray());
             }
-            writer.writeAll(data);
+            CsvFiles.replace(CsvPaths.ACTORS, data);
         } catch (IOException e) {
             e.printStackTrace();
         }

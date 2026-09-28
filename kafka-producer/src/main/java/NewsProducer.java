@@ -12,6 +12,7 @@ import com.imdb.common.model.Actor;
 import com.imdb.common.config.AppConfig;
 import com.imdb.common.contract.Topics;
 import com.imdb.common.model.News;
+import util.CsvPaths;
 import util.SimpleDate;
 
 import java.io.File;
@@ -26,7 +27,7 @@ public class NewsProducer implements Runnable {
     private static final Logger log = LoggerFactory.getLogger(NewsProducer.class);
 
     private static final String TOPIC      = Topics.news();
-    private static final String CSV_PATH   = AppConfig.get("csv.mostPopularCelebs", "src/main/resources/actor/mostPopularCelebs.csv");
+    private static final String CSV_PATH   = CsvPaths.ACTORS;
     private static final int    MAX_ACTORS = AppConfig.getInt("actors.max", 6);
 
     private volatile boolean running = true;

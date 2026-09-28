@@ -5,15 +5,14 @@ import api.movie.MovieRatingClient;
 import com.mashape.unirest.http.HttpResponse;
 import com.mashape.unirest.http.JsonNode;
 import com.opencsv.CSVReader;
-import com.opencsv.CSVWriter;
 import com.opencsv.exceptions.CsvException;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import util.CsvFiles;
+import util.CsvPaths;
 import util.Movie;
 
-import java.io.File;
 import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,9 +20,7 @@ import java.util.List;
 public class FilmographyClient {
 
     private final JSONArray dataArray;
-    private static final String BASE_URL             = "https://imdb8.p.rapidapi.com/actors/get-all-filmography?nconst=";
-    private static final String MOST_POPULAR_CB_PATH = "src/main/resources/actor/mostPopularCelebs.csv";
-    private static final String ALL_FILMO_PATH       = "src/main/resources/movie_actor/allFilmography.csv";
+    private static final String BASE_URL = "https://imdb8.p.rapidapi.com/actors/get-all-filmography?nconst=";
 
     private int count = 0;
     private final String actorId;
@@ -54,15 +51,13 @@ public class FilmographyClient {
         return null;
     }
 
+    /** Rebuilds allFilmography.csv from scratch for every actor in the actors cache. */
     public static void saveAllFilmography() {
-        try (CSVReader csvReader = new CSVReader(new FileReader(MOST_POPULAR_CB_PATH));
-             CSVWriter writer = new CSVWriter(new FileWriter(new File(ALL_FILMO_PATH), true))) {
+        try (CSVReader csvReader = new CSVReader(new FileReader(CsvPaths.ACTORS))) {
 
             List<String[]> allData = csvReader.readAll();
             List<String[]> data = new ArrayList<>();
-            if (!new File(ALL_FILMO_PATH).exists()) {
-                data.add(new String[]{"Actor_id", "Movie_id"});
-            }
+            data.add(new String[]{"Actor_id", "Movie_id"});
 
             for (int i = 1; i < allData.size(); i++) {
                 String actorId = allData.get(i)[0];
@@ -72,7 +67,7 @@ public class FilmographyClient {
                     data.add(new String[]{actorId, movieId});
                 }
             }
-            writer.writeAll(data);
+            CsvFiles.replace(CsvPaths.FILMOGRAPHY, data);
         } catch (IOException | CsvException e) {
             e.printStackTrace();
         }
