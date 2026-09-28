@@ -858,3 +858,44 @@ becomes strictly easier once 0026 lands and is worth doing alongside it, not aft
 [ADR-0022](adr/0022-read-api-over-cassandra.md) should wait for this section's items to
 land, since it would otherwise be built against a data model and a consumer design about
 to be replaced.
+
+### 14.6 Revision after the data-source spike (proposed, 2026-09-28)
+
+A spike on 2026-09-28 tested the data sources that §14.2 relies on, and found that its
+starting point doesn't hold: **actors born today are almost never in today's news**. None
+of the 266 actors born on 28 September appeared in 67 current articles from ten
+entertainment feeds. The free per-actor search that could have filled the gap turned out
+to be unusable: GDELT's DOC API refused 8 of 9 queries (HTTP 429), and NewsAPI.org's free
+tier is development-only. TMDB's `popularity` also turned out to measure trends rather than
+notability: only 7 of those 266 actors are in its top 5,000.
+
+Two new records revise §14.2 and §14.3. Both are proposed; nothing below is implemented.
+
+| ADR | Change | Replaces, from §14.3 |
+|---|---|---|
+| [0032](adr/0032-wikidata-actor-index.md) | Actor index and birthdays from **Wikidata** (CC0, no key), ranked by sitelinks, published to a compacted `ActorTopic`; `actors_by_birthday` makes "born today" a local read | [0027](adr/0027-tmdb-as-sole-data-provider.md) as the source of truth. TMDB is kept only as optional enrichment via `tmdbId` |
+| [0033](adr/0033-news-first-rss-ingestion.md) | **News-first**: `FeedPoller` polls entertainment RSS every 15 min into `NewsTopic`; `NewsMatcher` matches every article against the whole index and writes `news_by_actor`. The birthday view becomes a read over the collected history | [0028](adr/0028-general-news-api-with-inline-relevance-agent.md)'s per-actor search, [0014](adr/0014-wall-clock-news-replay-scheduler.md)'s replay scheduler, and [0015](adr/0015-frequency-based-tag-extraction.md)'s tags. The LLM call is **deferred**, not rejected |
+
+```
+ IndexSync  (daily)   ──▶ ActorTopic (compacted, key = nm id) ──▶ ActorConsumer ──▶ actors, actors_by_birthday
+   Wikidata SPARQL                          │
+                                            └── name index ─────────┐
+ FeedPoller (15 min)  ──▶ NewsTopic  (key = link hash)      ──▶ NewsMatcher   ──▶ news, news_by_actor
+   entertainment RSS
+```
+
+**What it changes in scaling terms:** every external call now scales with the number of
+*sources* (one Wikidata sync, N feeds), not the number of actors. More actors is a
+threshold setting (`index.minSitelinks`). More news means more feeds, more `NewsTopic`
+partitions and more `NewsMatcher` instances. The one algorithmic step needed later is a
+multi-pattern matcher (e.g. Aho-Corasick) once the index outgrows one regex per name.
+
+**What it gives up:** a cold start (the birthday view fills in as history builds up over
+weeks), coverage limited to the chosen English-language feeds, name-only matching (no
+aliases, no telling apart people who share a name, and one-word names skipped in v1), and
+filmographies until a later decision brings them back.
+
+**Sequencing:** Docker Compose ([0021](adr/0021-docker-compose-local-environment.md)) first,
+since everything after it needs a local Kafka and Cassandra. Then 0032 (`IndexSync` +
+`ActorConsumer`), then 0033 (`FeedPoller`, then `NewsMatcher`). The imdb8 clients and the
+CSV tier are removed last, once nothing reads them.

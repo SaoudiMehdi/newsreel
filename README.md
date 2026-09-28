@@ -51,7 +51,7 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 **[`docs/architecture.md`](docs/architecture.md)**
 
 📋 **Architecture decisions** — why each choice was made, what was rejected, and what it costs:
-**[`docs/adr/`](docs/adr/README.md)** (31 records; the index marks which are in force, proposed, or superseded).
+**[`docs/adr/`](docs/adr/README.md)** (33 records; the index marks which are in force, proposed, or superseded).
 
 ---
 
@@ -134,7 +134,7 @@ imdb-streaming-pipeline/
 │
 ├── docs/
 │   ├── architecture.md              # Global architecture — C4 views, semantics, limitations
-│   └── adr/                         # Architecture decision records (0001–0031)
+│   └── adr/                         # Architecture decision records (0001–0033)
 │       ├── README.md                # Index + how to write one
 │       └── 0000-template.md
 │
@@ -466,7 +466,7 @@ one driver thread, and Spark/Scala 2.10/the old Kafka client are gone entirely.
 | Document | Contents |
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Why the architecture exists, C4 views, runtime sequences, data architecture, delivery semantics, failure modes, scaling model, quality attributes, known limitations, target architecture |
-| [`docs/adr/`](docs/adr/README.md) | 31 architecture decision records |
+| [`docs/adr/`](docs/adr/README.md) | 33 architecture decision records |
 
 ### Already implemented
 
@@ -478,21 +478,24 @@ one driver thread, and Spark/Scala 2.10/the old Kafka client are gone entirely.
 
 ### Planned work
 
-**A full redesign (v2) is proposed** — see [`docs/architecture.md §14`](docs/architecture.md#14-the-v2-redesign-proposed-full-rewrite).
-Confirmed scope stays personal/non-commercial, so the plan is now: replace the unofficial data
-provider with TMDB, and enrich news with one synchronous LLM call per article instead of an
-async agent. This **supersedes** the Structured Streaming migration and the async enrichment
-agent below.
+**A full redesign (v2) is proposed** — see [`docs/architecture.md §14`](docs/architecture.md#14-the-v2-redesign-proposed-full-rewrite),
+revised in [§14.6](docs/architecture.md#146-revision-after-the-data-source-spike-proposed-2026-09-28)
+after a data-source spike. Scope stays personal/non-commercial. The plan is now
+**news-first**: build the actor index from Wikidata, collect news continuously from
+entertainment RSS feeds, and match actors locally. "Born today" becomes a read over the
+collected history. This replaces the earlier TMDB + per-actor news search + LLM plan
+([0027](docs/adr/0027-tmdb-as-sole-data-provider.md), [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md)).
 
 | Order | Change | ADR |
 |---|---|---|
-| 1 | TMDB as sole data provider; local, weekly-refreshed actor/birthday index | [0027](docs/adr/0027-tmdb-as-sole-data-provider.md) |
-| 1 | General news API + inline relevance/enrichment agent (folded into the news consumer) | [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md) |
+| 1 | Docker Compose: local Kafka + Cassandra in one command | [0021](docs/adr/0021-docker-compose-local-environment.md) |
+| 2 | Actor index and birthdays from Wikidata; compacted `ActorTopic`; `actors_by_birthday` | [0032](docs/adr/0032-wikidata-actor-index.md) |
+| 3 | News-first: RSS `FeedPoller` → `NewsMatcher` → `news_by_actor`; retire the imdb8 clients and CSV tier | [0033](docs/adr/0033-news-first-rss-ingestion.md) |
 | — | Migrate to the DataStax Java Driver 4.x — not urgent, tracked so it isn't forgotten | [0030](docs/adr/0030-datastax-driver-4-migration.md) |
-| after above | Dead-letter topic | [0020](docs/adr/0020-dead-letter-topic.md) |
-| after above | Docker Compose | [0021](docs/adr/0021-docker-compose-local-environment.md) |
-| after above | Prometheus + Grafana | [0023](docs/adr/0023-observability-stack.md) |
-| after above | Spring Boot read API | [0022](docs/adr/0022-read-api-over-cassandra.md) |
+| deferred | LLM relevance call inside `NewsMatcher`, only if measured precision is poor | [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md) |
+| deferred | Dead-letter topic | [0020](docs/adr/0020-dead-letter-topic.md) |
+| deferred | Prometheus + Grafana | [0023](docs/adr/0023-observability-stack.md) |
+| deferred | Spring Boot read API | [0022](docs/adr/0022-read-api-over-cassandra.md) |
 
 **Superseded by the above:** [0018](docs/adr/0018-migrate-to-structured-streaming.md) (Structured
 Streaming — no longer pursued now that Spark is being dropped, not upgraded) and
