@@ -49,6 +49,8 @@ public class NewsMatcher implements Runnable {
     private static final String GROUP_ID       = AppConfig.get("kafka.consumer.group.news", "imdb-news-matcher");
     private static final String CASSANDRA_HOST = AppConfig.get("cassandra.host",            "localhost");
     private static final int    CASSANDRA_PORT = AppConfig.getInt("cassandra.port",         9042);
+    // A fresh ActorTopic is empty while IndexSync runs; don't match against a near-empty index.
+    private static final int    MIN_INDEX_NAMES = AppConfig.getInt("matcher.minIndexNames", 10_000);
 
     private volatile boolean running = true;
     private volatile CommitAfterWriteLoop loop;
@@ -76,7 +78,7 @@ public class NewsMatcher implements Runnable {
     @Override
     public void run() {
         NameIndex index = new NameIndex();
-        loader = new ActorIndexLoader(createConsumer(null), Topics.actor(), index);
+        loader = new ActorIndexLoader(createConsumer(null), Topics.actor(), index, MIN_INDEX_NAMES);
         Thread loaderThread = new Thread(loader, "actor-index-loader");
         loaderThread.setDaemon(true);
         loaderThread.start();

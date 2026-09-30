@@ -59,6 +59,44 @@ public class ActorIndexLoaderTest {
     }
 
     @Test
+    public void withAMinimumItWaitsForTheTopicToFillUp() throws Exception {
+        NameIndex index = new NameIndex();
+        // The topic holds 2 actors at start; IndexSync adds a third a few polls later.
+        MockConsumer<String, String> consumer = consumerWith(List.of(
+                actor(0, "nm1", "Naomi Watts"),
+                actor(1, "nm2", "Hilary Duff")));
+        consumer.schedulePollTask(() -> { });
+        consumer.schedulePollTask(() -> {
+            consumer.updateEndOffsets(Map.of(P0, 3L));
+            consumer.addRecord(actor(2, "nm3", "Ben Whishaw"));
+        });
+        ActorIndexLoader loader = new ActorIndexLoader(consumer, TOPIC, index, 3);
+        Thread thread = new Thread(loader);
+        thread.start();
+
+        assertTrue("ready once the third actor arrives", loader.awaitReady(5, TimeUnit.SECONDS));
+        assertEquals("never ready with only the first two", 3, index.size());
+
+        loader.stop();
+        thread.join(5_000);
+    }
+
+    @Test
+    public void withAMinimumAnIndexThatStaysSmallIsNeverReady() throws Exception {
+        NameIndex index = new NameIndex();
+        ActorIndexLoader loader = new ActorIndexLoader(consumerWith(List.of(actor(0, "nm1", "Naomi Watts"))), TOPIC, index, 2);
+        Thread thread = new Thread(loader);
+        thread.start();
+
+        assertFalse(loader.awaitReady(1, TimeUnit.SECONDS));
+        assertEquals(1, index.size());
+
+        loader.stop();
+        thread.join(5_000);
+        assertFalse(thread.isAlive());
+    }
+
+    @Test
     public void tombstoneRemovesTheActor() {
         NameIndex index = new NameIndex();
         ActorIndexLoader loader = new ActorIndexLoader(new MockConsumer<>("earliest"), TOPIC, index);

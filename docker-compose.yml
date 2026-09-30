@@ -125,6 +125,10 @@ services:
     restart: unless-stopped
 
   # Matches every NewsTopic article against the actor index read from ActorTopic (ADR-0033).
+  # Starts after index-sync has published the index: on a fresh install ActorTopic is empty
+  # until then, and articles matched against an empty index would be skipped for good.
+  # Articles the feed poller publishes meanwhile wait in NewsTopic. If index-sync fails
+  # (QLever unreachable), re-run it: docker compose up -d index-sync news-matcher
   news-matcher:
     <<: *app
     build:
@@ -132,7 +136,10 @@ services:
       target: stream-processor
     image: imdb-streaming-pipeline/stream-processor:dev
     command: ["NewsMatcher"]
-    depends_on: *consumer-deps
+    depends_on:
+      <<: *consumer-deps
+      index-sync:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # One-shot: builds the actor index from Wikidata (via QLever, ADR-0035) and publishes it
