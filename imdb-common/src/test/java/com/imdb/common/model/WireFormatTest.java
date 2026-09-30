@@ -5,6 +5,7 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 /**
  * ADR-0024: the producer writes with {@code toJson()} and the consumers read with
@@ -70,9 +71,45 @@ public class WireFormatTest {
     }
 
     @Test(expected = JSONException.class)
-    public void missingFieldIsRejected() {
-        // org.json drops null values on put, so an Actor with a null field produces a
-        // record the consumer can't parse. Pinned here so the behaviour is visible.
-        Actor.fromJson(new Actor("i", "n", "bd", "bp", null).toJson());
+    public void missingRequiredFieldIsRejected() {
+        // org.json drops null values on put, so a null required field is absent on the wire.
+        Actor.fromJson(new Actor("i", null, "bd", "bp", "g").toJson());
+    }
+
+    @Test
+    public void missingOptionalFieldsComeBackNull() {
+        // ADR-0032 relaxed the contract: only id, name and birthDate are required.
+        Actor actor = Actor.fromJson(new Actor("i", "n", "bd", null, null).toJson());
+
+        assertNull(actor.getBirthPlace());
+        assertNull(actor.getGender());
+        assertNull(actor.getWikidataId());
+        assertNull(actor.getSitelinks());
+    }
+
+    @Test
+    public void indexEntryRoundTrip() {
+        Actor sent = Actor.fromIndex("nm0915208", "Q132616", "Naomi Watts", "1968-09-28", null, 97, "3489");
+
+        Actor received = Actor.fromJson(sent.toJson());
+
+        assertEquals("nm0915208", received.getId());
+        assertEquals("Q132616", received.getWikidataId());
+        assertEquals("Naomi Watts", received.getName());
+        assertEquals("1968-09-28", received.getBirthDate());
+        assertNull(received.getDeathDate());
+        assertEquals(Integer.valueOf(97), received.getSitelinks());
+        assertEquals("3489", received.getTmdbId());
+    }
+
+    @Test
+    public void indexEntryWireFieldNames() {
+        JSONObject json = new JSONObject(Actor.fromIndex("i", "q", "n", "bd", "dd", 7, "t").toJson());
+
+        assertEquals("q", json.getString("wikidataId"));
+        assertEquals("dd", json.getString("deathDate"));
+        assertEquals(7, json.getInt("sitelinks"));
+        assertEquals("t", json.getString("tmdbId"));
+        assertEquals(7, json.length()); // id, name, birthDate + the four index fields
     }
 }
