@@ -1,0 +1,14 @@
+# Only the POMs and module sources are needed to build the images.
+**/target/
+.git/
+.idea/
+**/.idea/
+.claude/
+docs/
+*.md
+*.iml
+.env
+secrets.properties
+Dockerfile
+docker-compose.yml
+.dockerignore

@@ -1,0 +1,150 @@
+# Local development stack (ADR-0021, as implemented by ADR-0034). Not a production setup.
+#
+#   docker compose up -d --build                  infrastructure + schema/seed + both consumers
+#   docker compose --profile producer up -d       also the producer (needs IMDB_API_KEYS)
+#   docker compose down -v                        stop and delete all data (clean slate)
+#
+# Host ports: Kafka localhost:9092, Cassandra localhost:9042, so the modules can also be run
+# from the IDE or with `mvn exec:java` against this stack using the default config.properties.
+
+name: imdb-streaming-pipeline
+
+x-app: &app
+  build:
+    context: .
+  environment: &app-env
+    KAFKA_BROKER: kafka:19092
+    CASSANDRA_HOST: cassandra
+
+services:
+
+  kafka:
+    image: apache/kafka:4.0.2
+    ports:
+      - "9092:9092"
+    environment:
+      # Single-node KRaft: this node is both broker and controller (no ZooKeeper).
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # INTERNAL for containers (kafka:19092), HOST for the host machine (localhost:9092).
+      KAFKA_LISTENERS: INTERNAL://:19092,HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topics are created explicitly by kafka-init, with a known partition count.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 15s
+      retries: 12
+      start_period: 20s
+
+  kafka-init:
+    image: apache/kafka:4.0.2
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      # More than one partition from the start, so consumer instances can scale out
+      # (architecture §9). Keys are entity IDs, so per-entity ordering holds (ADR-0004).
+      TOPIC_PARTITIONS: "3"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        for topic in ActorTopic NewsTopic; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists \
+            --topic "$$topic" --partitions "$$TOPIC_PARTITIONS" --replication-factor 1
+        done
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --describe
+    restart: "no"
+
+  cassandra:
+    image: cassandra:4.1
+    ports:
+      - "9042:9042"
+    environment:
+      CASSANDRA_CLUSTER_NAME: imdb
+      # The default heap is sized for a real server; this stack has to fit in a few GB.
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+    volumes:
+      - cassandra-data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'describe keyspaces' > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+  # One-shot: keyspace + tables + CSV seed data. Idempotent (IF NOT EXISTS + upserts).
+  schema-init:
+    <<: *app
+    build:
+      context: .
+      target: stream-processor
+    image: imdb-streaming-pipeline/stream-processor:dev
+    command: ["cassandra.SchemaInitializer"]
+    depends_on:
+      cassandra:
+        condition: service_healthy
+    restart: "no"
+
+  actor-consumer:
+    <<: *app
+    build:
+      context: .
+      target: stream-processor
+    image: imdb-streaming-pipeline/stream-processor:dev
+    command: ["ActorConsumer"]
+    depends_on: &consumer-deps
+      kafka-init:
+        condition: service_completed_successfully
+      schema-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  news-consumer:
+    <<: *app
+    build:
+      context: .
+      target: stream-processor
+    image: imdb-streaming-pipeline/stream-processor:dev
+    command: ["NewsConsumer"]
+    depends_on: *consumer-deps
+    restart: unless-stopped
+
+  kafka-producer:
+    <<: *app
+    profiles: ["producer"]
+    build:
+      context: .
+      target: kafka-producer
+    image: imdb-streaming-pipeline/kafka-producer:dev
+    command: ["ProducerApplication"]
+    environment:
+      <<: *app-env
+      # From the host shell or a git-ignored .env; never baked into the image (ADR-0013).
+      IMDB_API_KEYS: ${IMDB_API_KEYS:-}
+    volumes:
+      # The actor cache is appended to at runtime (ADR-0012); keep it on the host.
+      - ./kafka-producer/src/main/resources/actor:/app/src/main/resources/actor
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  kafka-data:
+  cassandra-data:
