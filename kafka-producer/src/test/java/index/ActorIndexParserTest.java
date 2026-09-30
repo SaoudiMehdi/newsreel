@@ -115,4 +115,12 @@ public class ActorIndexParserTest {
         assertTrue(q.contains("GROUP BY ?p"));
         assertTrue(q.contains("STRSTARTS(?imdbId, \"nm\")"));
     }
+
+    @Test
+    public void queryFallsBackToTheMulLabel() {
+        String q = WikidataActorQuery.build(5);
+
+        assertTrue(q.contains("LANG(?mulLabel) = \"mul\""));
+        assertTrue(q.contains("COALESCE(?enLabel, ?mulLabel)"));
+    }
 }

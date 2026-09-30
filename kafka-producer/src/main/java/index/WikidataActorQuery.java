@@ -2,8 +2,12 @@ package index;
 
 /**
  * The actor-index query (ADR-0032, ADR-0035): humans with an actor / film actor /
- * television actor occupation, an IMDb person id, a day-precision birth date, an English
+ * television actor occupation, an IMDb person id, a day-precision birth date, a name
  * label and at least {@code minSitelinks} Wikipedia sitelinks.
+ *
+ * The name is the English label, or else the {@code mul} label: Wikidata now keeps a name
+ * that is the same in every language under {@code mul} and drops the redundant {@code en}
+ * one. Requiring {@code en} lost about 5% of well-known actors, Anne Hathaway among them.
  *
  * One row per person: GROUP BY with deterministic aggregates collapses the duplicates that
  * several occupations, IMDb ids or birth-date statements would otherwise produce.
@@ -34,7 +38,10 @@ public final class WikidataActorQuery {
                   ?p p:P569 ?st . ?st psv:P569 ?v . ?v wikibase:timeValue ?dobValue . ?v wikibase:timePrecision 11 .
                   ?p wikibase:sitelinks ?linkCount .
                   FILTER(xsd:integer(?linkCount) >= MIN_SITELINKS)
-                  ?p rdfs:label ?label . FILTER(LANG(?label) = "en")
+                  OPTIONAL { ?p rdfs:label ?enLabel . FILTER(LANG(?enLabel) = "en") }
+                  OPTIONAL { ?p rdfs:label ?mulLabel . FILTER(LANG(?mulLabel) = "mul") }
+                  BIND(COALESCE(?enLabel, ?mulLabel) AS ?label)
+                  FILTER(BOUND(?label))
                   OPTIONAL { ?p wdt:P570 ?dodValue . }
                   OPTIONAL { ?p wdt:P4985 ?tmdbId . }
                 }
