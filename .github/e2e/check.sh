@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# End-to-end checks for the stack started by `docker compose up -d --build` (ADR-0040).
+# Each stage waits for the data it expects, and fails with a message naming the stage.
+set -euo pipefail
+
+KS=imdb_keyspace2
+MIN_ACTORS=${MIN_ACTORS:-70000}   # the index held ~79,700 actors in September 2026
+SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/null}
+
+cql() {
+  docker compose exec -T cassandra cqlsh --request-timeout=120 -e "$1"
+}
+
+# First number on a line of its own in cqlsh's output (the count(*) value).
+count() {
+  cql "SELECT count(*) FROM $KS.$1" 2>/dev/null | awk '/^ *[0-9]+ *$/ { print $1; exit }'
+}
+
+# wait_for <description> <timeout seconds> <command...>: retries every 15 s until the
+# command succeeds.
+wait_for() {
+  local what=$1 timeout=$2; shift 2
+  local start=$SECONDS
+  until "$@"; do
+    if (( SECONDS - start > timeout )); then
+      echo "::error::Timed out after ${timeout}s waiting for: $what"
+      return 1
+    fi
+    sleep 15
+  done
+  echo "OK after $(( SECONDS - start ))s: $what"
+}
+
+at_least() { # at_least <table> <n>
+  local n
+  n=$(count "$1")
+  echo "  $1: ${n:-?} rows (want >= $2)"
+  [[ -n "$n" && "$n" -ge "$2" ]]
+}
+
+echo "== 1. Index: index-sync builds the actor index from Wikidata and publishes it"
+if ! timeout 900 docker compose wait index-sync; then
+  echo "::error::index-sync failed or didn't finish in 15 min (QLever unreachable or its answer rejected: see its log)"
+  exit 1
+fi
+
+echo "== 2. Actors: actor-consumer writes the index to Cassandra"
+wait_for "at least $MIN_ACTORS actors in Cassandra" 1200 at_least actors "$MIN_ACTORS"
+actors=$(count actors)
+
+echo "== 3. Birthdays: today's actors are one partition read"
+today=$(date -u +%m-%d)
+born_today() {
+  local n
+  n=$(cql "SELECT count(*) FROM $KS.actors_by_birthday WHERE monthDay = '$today'" | awk '/^ *[0-9]+ *$/ { print $1; exit }')
+  echo "  actors_by_birthday['$today']: ${n:-?} rows"
+  [[ -n "$n" && "$n" -ge 1 ]]
+}
+wait_for "actors born on $today" 300 born_today
+cql "SELECT name, birthDate, sitelinks FROM $KS.actors_by_birthday WHERE monthDay = '$today' LIMIT 5"
+
+echo "== 4. News: feed-poller publishes articles, news-matcher stores the matched ones"
+wait_for "at least one matched article" 900 at_least news 1
+news=$(count news)
+links=$(count news_by_actor)
+
+echo "== 5. Roles: every stored actor link is labelled subject or mentioned (ADR-0039)"
+roles=$(cql "SELECT role FROM $KS.news_by_actor LIMIT 5000" | awk 'NR > 3 && NF == 1 { print $1 }' | sort | uniq -c)
+echo "$roles"
+if ! grep -q ' subject$' <<<"$roles"; then
+  echo "::error::no news_by_actor row has role = subject"
+  exit 1
+fi
+if grep -qv -E ' (subject|mentioned)$' <<<"$roles"; then
+  echo "::error::news_by_actor has rows whose role isn't subject or mentioned (null means NewsMatcher didn't set it)"
+  exit 1
+fi
+cql "SELECT idActor, role, title FROM $KS.news_by_actor LIMIT 10"
+
+{
+  echo "### End-to-end result"
+  echo
+  echo "| Stage | Result |"
+  echo "|---|---|"
+  echo "| Actors in Cassandra | $actors |"
+  echo "| Born today ($today) | yes |"
+  echo "| Matched articles (\`news\`) | $news |"
+  echo "| Actor links (\`news_by_actor\`) | $links |"
+  echo "| Roles | $(echo $roles | tr -s ' ') |"
+} >> "$SUMMARY"
+echo "All end-to-end checks passed."

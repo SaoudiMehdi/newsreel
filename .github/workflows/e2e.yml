@@ -1,0 +1,64 @@
+# Runs the whole pipeline (docker-compose.yml) on a GitHub-hosted runner and checks what
+# lands in Cassandra (ADR-0040). The owner's laptop can't run the stack, so this is where
+# "it works end to end" is proven.
+#
+# It uses live external sources (QLever for the actor index, 7 public RSS feeds), so a
+# failure can be theirs: the step names and the logs say which stage failed.
+name: End-to-end
+
+on:
+  pull_request:
+    paths:
+      - "**/src/main/**"
+      - "**/pom.xml"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".github/workflows/e2e.yml"
+      - ".github/e2e/**"
+  push:
+    branches: [develop]
+    paths:
+      - "**/src/main/**"
+      - "**/pom.xml"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".github/workflows/e2e.yml"
+      - ".github/e2e/**"
+  workflow_dispatch:
+  schedule:
+    # Mondays 05:00 UTC: notices QLever or feed changes even when nothing is merged.
+    - cron: "0 5 * * 1"
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build images and start the stack
+        run: docker compose up -d --build
+
+      - name: Check the pipeline end to end
+        run: bash .github/e2e/check.sh
+
+      - name: Container status and logs
+        if: always()
+        run: |
+          docker compose ps -a
+          for s in kafka-init schema-init index-sync feed-poller actor-consumer news-matcher; do
+            echo "::group::$s"
+            docker compose logs --no-color --tail=200 "$s"
+            echo "::endgroup::"
+          done
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
