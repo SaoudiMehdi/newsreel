@@ -194,10 +194,16 @@ Only a record that can't be decoded is skipped.
   "J. T. Walsh", and single-word names are skipped.
 - Writes matched articles to `news` and `news_by_actor`. Unmatched articles stay in Kafka
   only, so they can be re-matched later.
+- Labels each actor link `subject` (named in the headline) or `mentioned` (named only in the
+  summary). When two matched actors share a name, only the one with more Wikipedia pages is
+  stored ([ADR-0039](docs/adr/0039-free-rule-based-role-classifier.md)).
 
-Matching only on names has two known gaps. An article that merely *mentions* an actor is
-filed under them, and two actors who share a name both get it. Headlines using a spelling
-other than the index label are missed.
+On 36 real articles these rules raised precision on "this article is about the actor" from
+60% to 81%, at no cost (measured with the `eval` module). Known gaps: a subject named only
+in the summary is labelled `mentioned`, a namesake is caught only if both people are indexed,
+and headlines using a spelling other than the index label are missed. For how this compares
+with the paid Claude alternative, see
+[docs/news-role-comparison.md](docs/news-role-comparison.md).
 
 **SchemaInitializer** — one-off setup:
 ```
@@ -254,6 +260,7 @@ Only articles that matched at least one actor are stored.
 | `publishedAt` (clustering, DESC) | text | ISO-8601 UTC, so it sorts chronologically |
 | `newsId` (clustering) | text | `news.id` |
 | `title`, `link`, `source` | text | Denormalised for the listing |
+| `role` | text | `subject` or `mentioned` ([ADR-0039](docs/adr/0039-free-rule-based-role-classifier.md)); null on rows written before it |
 
 `SELECT * FROM news_by_actor WHERE idActor = 'nm0004266' LIMIT 10` gives an actor's latest
 articles from one partition.

@@ -259,6 +259,7 @@ ActorConsumer / NewsMatcher   (main + JVM shutdown hook → shutdown() → consu
 | `ActorConsumer` | `ActorConsumer.java` | `ActorTopic` → `actors` (only the fields a record carries) and `actors_by_birthday` (stale row deleted on change) |
 | `NewsMatcher` | `NewsMatcher.java` | `NewsTopic` → match against the whole index → `news`, `news_by_actor`; unmatched articles not stored |
 | `NameIndex`, `Tokens` | `matcher/` | Names → IMDb ids; every run of 2–6 consecutive tokens is looked up, so the cost grows with the article, not the ~78k names ([ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)) |
+| `RoleClassifier` | `matcher/` | Labels each match `subject` (named in the title) or `mentioned` (summary only); of several matched actors with the same name, keeps the one with most sitelinks ([ADR-0039](adr/0039-free-rule-based-role-classifier.md)) |
 | `ActorIndexLoader` | `matcher/ActorIndexLoader.java` | Replays the compacted `ActorTopic` into `NameIndex`, signals ready when caught up, then applies updates and tombstones |
 | `CommitAfterWriteLoop` | `consumer/CommitAfterWriteLoop.java` | Shared poll → handle → commit loop: retry transient, skip poison (§7.2) |
 | `CassandraConnector` | `cassandra/CassandraConnector.java` | `AutoCloseable` wrapper over `Cluster`/`Session`; owns the `cassandra.keyspace` setting (validated, used by every statement) |
@@ -409,7 +410,7 @@ erDiagram
 | `actors` | `idActor` | — | Actor profile by ID; a record writes only the fields it carries, so a missing optional field never erases a stored value |
 | `actors_by_birthday` | `monthDay` | `sitelinks DESC`, `idActor` | Actors born on a given day, most notable first; the consumer deletes a stale row when sitelinks or the birth date change ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)) |
 | `news` | `id` | — | Article by ID (matched articles only) |
-| `news_by_actor` | `idActor` | `publishedAt DESC`, `newsId` | Latest news for an actor ([ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)) |
+| `news_by_actor` | `idActor` | `publishedAt DESC`, `newsId` | Latest news for an actor ([ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)); each row's `role` is `subject` or `mentioned` ([ADR-0039](adr/0039-free-rule-based-role-classifier.md)) |
 
 Almost every column is `text`, including dates and counts: a deliberate
 "store what the source gave us" choice that keeps ingestion immune to upstream format
