@@ -1,6 +1,6 @@
 # Local development stack (ADR-0021, as implemented by ADR-0034). Not a production setup.
 #
-#   docker compose up -d --build                  the whole pipeline: infrastructure, schema + seed,
+#   docker compose up -d --build                  the whole pipeline: infrastructure, schema,
 #                                                 actor index, feed poller, actor consumer, news matcher
 #   docker compose run --rm index-sync            refresh the actor index (daily)
 #   docker compose down -v                        stop and delete all data (clean slate)
@@ -97,7 +97,7 @@ services:
       retries: 20
       start_period: 60s
 
-  # One-shot: keyspace + tables + CSV seed data. Idempotent (IF NOT EXISTS + upserts).
+  # One-shot: keyspace + tables. Idempotent (IF NOT EXISTS; missing columns are added).
   schema-init:
     <<: *app
     build:

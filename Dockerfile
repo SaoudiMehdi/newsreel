@@ -25,9 +25,6 @@ ENTRYPOINT ["java", "-cp", "app/*:lib/*"]
 FROM runtime AS stream-processor
 COPY --from=build /src/stream-processor/target/stream-processor-*.jar app/
 COPY --from=build /src/stream-processor/target/lib/ lib/
-# config.properties uses paths relative to the module directory (CSV seed data,
-# stopwords.txt), so the resources are laid out the same way under /app.
-COPY stream-processor/src/main/resources/ src/main/resources/
 RUN chown -R app:app /app
 USER app
 # Main class; docker-compose.yml overrides it per service.
@@ -37,7 +34,6 @@ CMD ["ActorConsumer"]
 FROM runtime AS kafka-producer
 COPY --from=build /src/kafka-producer/target/kafka-producer-*.jar app/
 COPY --from=build /src/kafka-producer/target/lib/ lib/
-COPY kafka-producer/src/main/resources/ src/main/resources/
 RUN chown -R app:app /app
 USER app
 CMD ["ProducerApplication"]
