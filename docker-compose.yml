@@ -67,6 +67,11 @@ services:
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists \
             --topic "$$topic" --partitions "$$TOPIC_PARTITIONS" --replication-factor 1
         done
+        # ActorTopic holds the actor index keyed by IMDb id: compaction keeps the latest
+        # version of every actor, so replaying it rebuilds Cassandra (ADR-0032). Applied
+        # with --alter too, so an existing topic created before this is converted.
+        /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:19092 --alter \
+          --entity-type topics --entity-name ActorTopic --add-config cleanup.policy=compact
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --describe
     restart: "no"
 
@@ -124,6 +129,21 @@ services:
     command: ["NewsConsumer"]
     depends_on: *consumer-deps
     restart: unless-stopped
+
+  # One-shot: builds the actor index from Wikidata (via QLever, ADR-0035) and publishes it
+  # to ActorTopic. No API key needed, only outbound HTTPS. Re-run daily:
+  #   docker compose run --rm index-sync
+  index-sync:
+    <<: *app
+    build:
+      context: .
+      target: kafka-producer
+    image: imdb-streaming-pipeline/kafka-producer:dev
+    command: ["IndexSync"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: "no"
 
   kafka-producer:
     <<: *app
