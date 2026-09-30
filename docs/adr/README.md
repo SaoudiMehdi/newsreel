@@ -101,6 +101,7 @@ feed into.
 | [0030](0030-datastax-driver-4-migration.md) | Migrate to the DataStax Java Driver 4.x | Proposed — not urgent | — |
 | [0032](0032-wikidata-actor-index.md) | Build the actor index and birthdays from Wikidata | Proposed | 0027 (as actor/birthday source), 0011, 0012 |
 | [0033](0033-news-first-rss-ingestion.md) | Ingest news continuously from RSS feeds and match actors locally | Proposed | 0014, 0015, 0028 (per-actor search; LLM deferred) |
+| [0038](0038-llm-article-enrichment.md) | Enrich matched articles with one structured Claude call | Proposed | — (deferred step of 0033/0036; replaces 0028's enrichment design) |
 
 ---
 
