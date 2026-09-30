@@ -149,7 +149,6 @@ graph LR
 |---|---|---|
 | Wikidata (via QLever) | Upstream, pulled daily | One query for the whole index; a research service with no uptime guarantee ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)) |
 | Entertainment feeds | Upstream, polled every 15 min | Conditional GET; the list is configuration and needs curating ([ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)) |
-| imdb8 API (legacy) | Only the manual `DataSeedRunner` | Not part of the live pipeline; due to be removed |
 | Downstream consumers | Read Cassandra directly today | No API layer yet |
 | Operator | Runs each process manually, or the whole stack with `docker compose up` | Compose is local dev tooling, not orchestration ([ADR-0021](adr/0021-docker-compose-local-environment.md), [ADR-0034](adr/0034-docker-compose-kraft-java21.md)) |
 
@@ -165,7 +164,6 @@ graph TB
     subgraph ingest["kafka-producer"]
         IS["IndexSync<br/>(daily job)"]
         PA["ProducerApplication → FeedPoller<br/>(long-running, every 15 min)"]
-        SEED["DataSeedRunner<br/>(legacy, manual)"]
     end
 
     subgraph kafka["Apache Kafka"]
@@ -179,7 +177,6 @@ graph TB
         INIT["SchemaInitializer<br/>(one-off)"]
     end
 
-    CSV[("Seed CSVs<br/>src/main/resources")]
     CASS[("Cassandra<br/>imdb_keyspace2")]
 
     WD -->|"HTTPS, one query"| IS
@@ -191,8 +188,6 @@ graph TB
     TN -->|"poll · commit after write"| NM
     ASC -->|"actors, actors_by_birthday"| CASS
     NM -->|"news, news_by_actor"| CASS
-    SEED -.->|"imdb8 API → write"| CSV
-    CSV -.->|"bulk seed"| INIT
     INIT -->|"DDL + CQL"| CASS
 
     style ingest fill:#fff4e6,stroke:#d68910
@@ -206,11 +201,10 @@ graph TB
 |---|---|---|---|
 | `kafka-producer` (index) | `IndexSync` | Daily: one SPARQL query to QLever (live Wikidata) → about 79.7k actors → compacted `ActorTopic` | [ADR-0032](adr/0032-wikidata-actor-index.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md) |
 | `kafka-producer` | `ProducerApplication` (`FeedPoller`) | Poll the entertainment feeds every 15 min; publish each new article to `NewsTopic` | [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md) |
-| `kafka-producer` (legacy) | `api.DataSeedRunner` | One-off imdb8 pulls into the seed CSVs. Not part of the live pipeline; due to be removed | [ADR-0012](adr/0012-csv-local-cache-tier.md) |
 | Kafka | external | Durable, replayable log; `ActorTopic` compacted so it *is* the actor index | [ADR-0003](adr/0003-kafka-as-ingestion-buffer.md), [ADR-0004](adr/0004-topic-per-entity-keyed-by-id.md), [ADR-0032](adr/0032-wikidata-actor-index.md) |
 | `stream-processor` | `ActorConsumer` | `ActorTopic` → `actors`, `actors_by_birthday`; consumer group `imdb-actor-consumer` | [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md) |
 | `stream-processor` | `NewsMatcher` | `NewsTopic` → match against the actor index → `news`, `news_by_actor`; consumer group `imdb-news-matcher` | [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md) |
-| `stream-processor` (setup) | `cassandra.SchemaInitializer` | Keyspace + tables (adding new columns to existing tables) + CSV seed data | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
+| `stream-processor` (setup) | `cassandra.SchemaInitializer` | Keyspace + tables (adding new columns to existing tables); no seed data ([ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)) | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | Cassandra | external | Serving store | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 
 The build is a Maven multi-module project: a root parent POM that manages every
@@ -242,8 +236,6 @@ IndexSync (daily)                     ProducerApplication ──▶ FeedPoller (
 | `IndexSync`, `index/*` | `IndexSync.java`, `index/` | `WikidataActorQuery` (QLever SPARQL, `en` then `mul` label), `SparqlClient` (JDK HTTP), `ActorIndexParser` (rejects truncated or inconsistent responses as a whole); `--dry-run` without Kafka |
 | `FeedPoller`, `feed/*` | `FeedPoller.java`, `feed/` | `FeedFetcher` (ETag / Last-Modified), `FeedParser` (RSS + Atom, XXE-safe, HTML stripped, weekday-tolerant dates), `SeenArticles` (last 20k ids); `--once --dry-run` without Kafka |
 | `KafkaProducers` | `KafkaProducers.java` | The one producer configuration: `acks=all`, idempotent |
-| `api/actor/*`, `api/movie/*`, `ImdbApiClient` | `api/` | Legacy imdb8 clients, used only by `DataSeedRunner` |
-| `util/{Movie,SimpleDate,CsvPaths,CsvFiles}` | `util/` | Seed-data helpers (legacy), not on the wire |
 | `AppConfig`, `Actor`, `Article`, `Topics` | `imdb-common` | Shared config loader and wire contract, see §4.3 |
 
 ### 4.2 stream-processor
@@ -270,10 +262,9 @@ ActorConsumer / NewsMatcher   (main + JVM shutdown hook → shutdown() → consu
 | `ActorIndexLoader` | `matcher/ActorIndexLoader.java` | Replays the compacted `ActorTopic` into `NameIndex`, signals ready when caught up, then applies updates and tombstones |
 | `CommitAfterWriteLoop` | `consumer/CommitAfterWriteLoop.java` | Shared poll → handle → commit loop: retry transient, skip poison (§7.2) |
 | `CassandraConnector` | `cassandra/CassandraConnector.java` | `AutoCloseable` wrapper over `Cluster`/`Session`; owns the `cassandra.keyspace` setting (validated, used by every statement) |
-| `SchemaInitializer` | `cassandra/SchemaInitializer.java` | Sequences `KeyspaceCreator` → `TableCreator` → `CsvDataLoader` |
+| `SchemaInitializer` | `cassandra/SchemaInitializer.java` | Sequences `KeyspaceCreator` → `TableCreator` |
 | `KeyspaceCreator` | | `SimpleStrategy`, RF=1: single-node dev topology |
 | `TableCreator`, `BirthdayKey` | `cassandra/` | `CREATE TABLE IF NOT EXISTS` for every table (adding new columns to an existing `actors`); `BirthdayKey` computes `actors_by_birthday` keys and stale rows |
-| `CsvDataLoader` | | Row-by-row prepared-statement inserts from four seed CSVs |
 | `AppConfig`, `Actor`, `Article`, `Topics` | `imdb-common` | Shared config loader and wire contract, see §4.3 |
 
 ### 4.3 imdb-common
@@ -281,7 +272,7 @@ ActorConsumer / NewsMatcher   (main + JVM shutdown hook → shutdown() → consu
 | Component | File | Role |
 |---|---|---|
 | `AppConfig`, `EnvOverride` | `config/` | Classpath `config.properties` loader, fails fast in a static initialiser; any key can be overridden by an environment variable (`kafka.broker` → `KAFKA_BROKER`). Each deployable ships its own `config.properties`; this module ships none |
-| `Actor`, `Article` | `model/*.java` | Wire models of `ActorTopic` and `NewsTopic`. `toJson()` is what the producers write; `fromJson()` is what the consumers read ([ADR-0005](adr/0005-json-wire-format.md)). `News` remains only for the legacy imdb8 clients |
+| `Actor`, `Article` | `model/*.java` | Wire models of `ActorTopic` and `NewsTopic`. `toJson()` is what the producers write; `fromJson()` is what the consumers read ([ADR-0005](adr/0005-json-wire-format.md)). |
 | `ActorFields`, `ArticleFields` | `contract/*.java` | JSON field-name constants, used only by the codec |
 | `Topics` | `contract/Topics.java` | Topic names: config key plus one shared default |
 | `*WireFormatTest` | `src/test/…` | Round trips through the real codec, plus golden tests pinning the literal field names ([ADR-0031](adr/0031-shared-module-owns-wire-codec.md)) |
@@ -361,13 +352,12 @@ one interval. There is no schedule to replay: the wall-clock scheduler
 ```
 SchemaInitializer
   └─ KeyspaceCreator   CREATE KEYSPACE <cassandra.keyspace, default imdb_keyspace2> (SimpleStrategy, RF=1)
-  └─ TableCreator      movies, topRatedMovies, actors (+ new columns), actors_by_birthday,
-                       actorMovies, news, news_by_actor
-  └─ CsvDataLoader     knownMovies.csv, topRatedMovies.csv,
-                       mostPopularCelebs.csv, actorKnownFor.csv
+  └─ TableCreator      actors (+ any missing columns), actors_by_birthday, news, news_by_actor
 ```
 
-Each step opens and closes its own `CassandraConnector`.
+Each step opens and closes its own `CassandraConnector`. There is no seed data: the actor
+index arrives through `IndexSync` and the news through `FeedPoller`, both via Kafka
+([ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)).
 
 ---
 
@@ -380,7 +370,6 @@ Each step opens and closes its own `CassandraConnector`.
 | Sources | Wikidata (via QLever), entertainment RSS feeds | External, public | Actor index, news |
 | Event log | Kafka: `ActorTopic` compacted, `NewsTopic` retention-bounded | Compacted / retention | The actor index itself; replay horizon for re-matching news |
 | Serving | Cassandra `imdb_keyspace2` | RF=1 (dev) | Single-partition reads |
-| Seed (legacy) | CSV under `src/main/resources` | Committed to git | Movie / filmography seed data loaded by `SchemaInitializer` ([ADR-0012](adr/0012-csv-local-cache-tier.md)); due to be removed |
 
 ### 6.2 Logical model
 
@@ -388,8 +377,6 @@ Each step opens and closes its own `CassandraConnector`.
 erDiagram
     ACTOR ||--o{ NEWS_BY_ACTOR : "mentioned in"
     NEWS ||--o{ NEWS_BY_ACTOR : "mentions"
-    ACTOR }o--o{ MOVIE : "known for (seed data)"
-    MOVIE ||--o| TOP_RATED : "ranked in"
 
     ACTOR {
         text idActor PK
@@ -399,8 +386,6 @@ erDiagram
         text wikidataId
         text sitelinks
         text tmdbId
-        text birthPlace "imdb8 records only"
-        text gender "imdb8 records only"
     }
     NEWS {
         text id PK "SHA-256 of link"
@@ -415,32 +400,18 @@ erDiagram
         text publishedAt
         text newsId
     }
-    MOVIE {
-        text idMovie PK
-        text title
-        text rating
-        text releaseDate
-        text runningTimeInMinutes
-    }
-    TOP_RATED {
-        text idMovie PK
-        text ranking
-    }
 ```
 
 ### 6.3 Physical tables and the queries they serve
 
 | Table | Partition key | Clustering | Query it answers |
 |---|---|---|---|
-| `actors` | `idActor` | — | Actor profile by ID; each source writes only its own fields (imdb8: birthPlace/gender; index: wikidataId/deathDate/sitelinks/tmdbId) |
+| `actors` | `idActor` | — | Actor profile by ID; a record writes only the fields it carries, so a missing optional field never erases a stored value |
 | `actors_by_birthday` | `monthDay` | `sitelinks DESC`, `idActor` | Actors born on a given day, most notable first; the consumer deletes a stale row when sitelinks or the birth date change ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)) |
 | `news` | `id` | — | Article by ID (matched articles only) |
 | `news_by_actor` | `idActor` | `publishedAt DESC`, `newsId` | Latest news for an actor ([ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)) |
-| `movies` | `idMovie` | — | Movie metadata by ID (seed) |
-| `topRatedMovies` | `idMovie` | — | Is this movie in the top 250, and where (seed) |
-| `actorMovies` | `idActor` | `idMovie` | Filmography for an actor (seed) |
 
-Almost every column is `text`, including ratings, dates and rankings: a deliberate
+Almost every column is `text`, including dates and counts: a deliberate
 "store what the source gave us" choice that keeps ingestion immune to upstream format
 drift and pushes parsing to read time
 ([ADR-0008](adr/0008-cassandra-query-first-data-model.md)). The one exception is
@@ -449,7 +420,9 @@ which sorts chronologically.
 
 The "born today" view is two single-partition reads: `actors_by_birthday` for today's
 `MM-DD`, then `news_by_actor` for each of those actors. `newsTable` (imdb8 news with
-word-frequency tags) is no longer created or written; existing data is left in place.
+word-frequency tags), `movies`, `topRatedMovies` and `actorMovies` (fed only by the imdb8 CSV
+seed tier) are no longer created or written; on an existing install their data is left in
+place ([ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)).
 
 ---
 
@@ -608,13 +581,13 @@ graph LR
 | Concern | Current state | Decision |
 |---|---|---|
 | Configuration | `config.properties` on the classpath per module, fail-fast static loader, defaults in code; any key can be overridden by an environment variable (`kafka.broker` → `KAFKA_BROKER`) | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0034](adr/0034-docker-compose-kraft-java21.md) |
-| Secrets | None needed by the live pipeline (Wikidata and RSS are public). `IMDB_API_KEYS` / `IMDB_API_KEY` only for the legacy `DataSeedRunner`, from env vars only | [ADR-0013](adr/0013-env-vars-for-secrets.md) |
+| Secrets | None: every source is public (Wikidata via QLever, RSS feeds). The imdb8 API keys are gone with the provider ([ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)); environment variables remain the rule for any future secret | [ADR-0013](adr/0013-env-vars-for-secrets.md) |
 | Logging | SLF4J 2 with Logback in both modules, configured by each module's `logback.xml` | — |
 | Serialization | JSON strings via `org.json` (codec in `imdb-common`), `String` (de)serializers | [ADR-0005](adr/0005-json-wire-format.md) |
 | Lifecycle | JVM shutdown hook in each process. Producer: `shutdown()` → `flush()` + `close()` in `finally`. Consumers: `shutdown()` → `consumer.wakeup()` → `close()` in `finally` | — |
 | Metrics | None | [ADR-0023](adr/0023-observability-stack.md) |
 | Tracing | None | [ADR-0023](adr/0023-observability-stack.md) |
-| Tests | JUnit 4: wire format (`imdb-common`), CSV writes (`kafka-producer`), consumer commit/retry loop against `MockConsumer` (`stream-processor`); no integration tests | — |
+| Tests | JUnit 4 (60 tests): wire formats (`imdb-common`), index query and parser, feed fetch/parse (local HTTP server) (`kafka-producer`), name matching, index loading and the commit/retry loop against `MockConsumer` (`stream-processor`); no integration tests | — |
 | Build | Maven multi-module (parent POM + `imdb-common`), Java 21, one `mvn clean install` at the root | [ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
 | Packaging | `mvn package` + `exec:java` on the host; or two Java 21 images from one multi-stage `Dockerfile` (module jar + dependencies on the classpath, no fat jar), run by `docker-compose.yml`, not yet run end-to-end | [ADR-0034](adr/0034-docker-compose-kraft-java21.md) |
 
@@ -672,7 +645,7 @@ graph LR
   (config-driven), seed and prune writes replace files atomically via
   `util.CsvFiles`, and the strays are gone. Still open: `addActorToFile()` appends
   one row directly, without a temp file. Cache-tier context:
-  [ADR-0012](adr/0012-csv-local-cache-tier.md)
+  [ADR-0012](adr/0012-csv-local-cache-tier.md). (The whole CSV tier was later removed: [ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md).)
 - ~~Failed records are skipped, not retried~~ — **fixed**. A failed record used to be
   left uncommitted while the next success in its partition committed past it, so
   Cassandra outages lost data. `CommitAfterWriteLoop` now rewinds, pauses and retries on
@@ -683,7 +656,7 @@ graph LR
   partition read. → [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)
 - ~~Per-actor API calls, quota, key rotation, rate-limit heuristic~~ — **gone from the live
   pipeline**. The index is one Wikidata query a day and news comes from public feeds; the
-  imdb8 client survives only in the legacy `DataSeedRunner`.
+  imdb8 client and its seed tier are removed entirely ([ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)).
   → [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md)
 
 **Remaining**, ordered by impact:
@@ -703,8 +676,8 @@ graph LR
 5. **Poison records exist only in the log.** A record that can't be decoded is logged
    and deliberately skipped. There's no dead-letter topic to inspect or replay it from.
    → [§7.2](#72-where-the-guarantee-breaks-failed-records), [ADR-0020](adr/0020-dead-letter-topic.md)
-6. **Legacy code still in the repository.** The imdb8 clients, `DataSeedRunner`, the seed
-   CSVs and the `News` model are no longer used by the live pipeline.
+6. **No movie data.** Movie metadata, the top-250 ranking and filmographies came only from
+   the imdb8 CSV seed tier, now removed. A new source would be its own decision. → [ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)
 7. **`SimpleStrategy` RF=1** — no replication, single point of data loss.
 
 ---
@@ -987,3 +960,8 @@ Cassandra yet. `NewsProducer` still selects actors the old way until 0033 replac
 query now falls back to Wikidata's `mul` label (79.7k actors). Sections 1–12 above
 describe this system. What's left: an end-to-end run, and removing the legacy imdb8 code
 and seed CSVs.
+
+**Status (2026-09-30, latest):** the imdb8 provider, `DataSeedRunner`, the CSV seed tier and
+the `News` model are removed ([0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)). The
+pipeline has no API key or unofficial provider left. What remains is an end-to-end run and
+scheduling `IndexSync`.

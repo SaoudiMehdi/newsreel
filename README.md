@@ -53,7 +53,7 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 **[`docs/architecture.md`](docs/architecture.md)**
 
 📋 **Architecture decisions** — why each choice was made, what was rejected, and what it costs:
-**[`docs/adr/`](docs/adr/README.md)** (36 records; the index marks which are in force, proposed, or superseded).
+**[`docs/adr/`](docs/adr/README.md)** (37 records; the index marks which are in force, proposed, or superseded).
 
 ---
 
@@ -65,10 +65,8 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 | Apache Kafka | 4.0.2 | Distributed message broker + plain consumer client (ADR-0026, ADR-0029) |
 | Apache Cassandra | 3.x | Distributed NoSQL database |
 | Cassandra Java Driver | 3.11.5 | Cassandra client — EOL, migration tracked in [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md) |
-| Unirest | 1.4.9 | HTTP client — abandoned coordinates, not upgraded (these clients are retired outright by [ADR-0027](docs/adr/0027-tmdb-as-sole-data-provider.md)) |
 | org.json | 20250107 | Kafka wire-format codec (`imdb-common`) and API response parsing |
 | Jackson Databind | 2.18.11 | Not used by our code: a runtime dependency of the Cassandra driver 3.x, version-pinned via the Jackson BOM |
-| OpenCSV | 5.10 | CSV parsing |
 | SLF4J + Logback | 2.0.16 / 1.5.12 | Structured logging |
 | Maven | 3.x | Multi-module build; every version managed in the root `pom.xml` (ADR-0024, ADR-0031) |
 
@@ -91,9 +89,9 @@ imdb-streaming-pipeline/
 │   └── src/
 │       ├── main/java/com/imdb/common/
 │       │   ├── config/AppConfig.java              # config.properties loader (one copy)
-│       │   ├── contract/{ActorFields,ArticleFields,NewsFields}  # JSON field-name constants
+│       │   ├── contract/{ActorFields,ArticleFields}  # JSON field-name constants
 │       │   ├── contract/Topics.java               # Topic names + shared defaults
-│       │   └── model/{Actor,Article,News}.java    # Wire models with toJson()/fromJson() (News: legacy imdb8)
+│       │   └── model/{Actor,Article}.java    # Wire models with toJson()/fromJson()
 │       └── test/java/…/*WireFormatTest.java       # Producer → consumer round trips
 │
 ├── kafka-producer/                  # Maven module — data ingestion
@@ -103,30 +101,7 @@ imdb-streaming-pipeline/
 │       ├── index/                   # WikidataActorQuery, SparqlClient, ActorIndexParser
 │       ├── FeedPoller.java          # RSS/Atom feeds → NewsTopic every 15 min (ADR-0033/0036)
 │       ├── feed/                    # FeedFetcher (conditional GET), FeedParser (RSS + Atom), SeenArticles
-│       ├── KafkaProducers.java      # The one producer configuration (idempotent, acks=all)
-│       ├── api/                     # Legacy imdb8 clients: only DataSeedRunner uses them now
-│       │   ├── ImdbApiClient.java   # HTTP client with retry + key rotation
-│       │   ├── DataSeedRunner.java  # Utility to seed static CSV data
-│       │   ├── actor/
-│       │   │   ├── ActorBiographyClient.java    # GET /actors/get-bio
-│       │   │   ├── ActorBornTodayClient.java    # GET /actors/list-born-today
-│       │   │   ├── ActorNewsClient.java         # GET /actors/get-all-news
-│       │   │   ├── ActorKnownForClient.java     # GET /actors/get-known-for
-│       │   │   ├── FilmographyClient.java       # GET /actors/get-all-filmography
-│       │   │   └── PopularCelebsClient.java     # GET /actors/list-most-popular-celebs
-│       │   └── movie/
-│       │       ├── MovieMetadataClient.java     # GET /title/get-meta-data
-│       │       ├── MovieRatingClient.java       # GET /title/get-ratings
-│       │       ├── TopRatedMoviesClient.java    # GET /title/get-top-rated-movies
-│       │       ├── SimilarMoviesClient.java     # GET /title/get-more-like-this
-│       │       ├── ComingSoonTvShowsClient.java # GET /title/get-coming-soon-tv-shows
-│       │       └── PopularGenresClient.java     # GET /title/list-popular-genres
-│       ├── util/
-│       │   ├── Movie.java        # Movie domain model (producer-only, not on the wire)
-│       │   └── SimpleDate.java   # Date wrapper (month/day comparison)
-│       └── work/
-│           ├── ApiKeyRotator.java # Rotates API keys on rate limit
-│           └── NewsGetter.java    # Legacy news fetching utility
+│       └── KafkaProducers.java      # The one producer configuration (idempotent, acks=all)
 │
 ├── stream-processor/                 # Maven module — stream processing
 │   └── src/main/java/
@@ -135,16 +110,15 @@ imdb-streaming-pipeline/
 │       ├── consumer/CommitAfterWriteLoop.java # Shared poll → handle → commit loop (retry vs skip)
 │       ├── matcher/                 # NameIndex, Tokens, ActorIndexLoader (index from ActorTopic)
 │       └── cassandra/
-│           ├── SchemaInitializer.java  # Entry point — creates keyspace + tables + seeds data
+│           ├── SchemaInitializer.java  # Entry point — creates keyspace + tables
 │           ├── CassandraConnector.java # Cluster connection (AutoCloseable)
 │           ├── KeyspaceCreator.java    # CREATE KEYSPACE
 │           ├── TableCreator.java       # CREATE TABLE (+ adds new columns to existing tables)
-│           ├── BirthdayKey.java        # actors_by_birthday key + stale-row detection
-│           └── CsvDataLoader.java      # Bulk load from CSV files
+│           └── BirthdayKey.java        # actors_by_birthday key + stale-row detection
 │
 ├── docs/
 │   ├── architecture.md              # Global architecture — C4 views, semantics, limitations
-│   └── adr/                         # Architecture decision records (0001–0036)
+│   └── adr/                         # Architecture decision records (0001–0037)
 │       ├── README.md                # Index + how to write one
 │       └── 0000-template.md
 │
@@ -160,12 +134,13 @@ imdb-streaming-pipeline/
 
 The Kafka wire contract and the shared config loader. Both deployables depend on it.
 
-- `Actor` / `News` carry their own codec. The producer publishes `toJson()`, and the
-  consumers parse with `fromJson()`, so both sides run the same code and a field rename
-  can't silently break one of them (ADR-0031)
-- `WireFormatTest` round-trips both models and pins the literal field names. Changing one
-  would break records already on the topic, so it fails the build
-- `AppConfig` loads the running module's own `config.properties`; `imdb-common` ships none
+- `Actor` (ActorTopic) and `Article` (NewsTopic) carry their own codec. The producers publish
+  `toJson()`, and the consumers parse with `fromJson()`, so both sides run the same code and
+  a field rename can't silently break one of them (ADR-0031)
+- `WireFormatTest` and `ArticleWireFormatTest` round-trip both models and pin the literal
+  field names. Changing one would break records already on the topic, so it fails the build
+- `AppConfig` loads the running module's own `config.properties` (`imdb-common` ships
+  none); any key can be overridden by an environment variable
 - Only dependency: `org.json`. Keep it small: any change here rebuilds both deployables
 
 ### kafka-producer
@@ -194,23 +169,6 @@ keyed by a hash of its link ([ADR-0033](docs/adr/0033-news-first-rss-ingestion.m
 
 No actor is looked up here: matching happens downstream, in `NewsMatcher`.
 
-**Legacy seed data (`DataSeedRunner`, imdb8 API, needs `IMDB_API_KEYS`):** one-off API calls
-that populate the CSVs `SchemaInitializer` loads. Nothing in the live pipeline uses the imdb8
-API any more; this is due to be removed:
-
-| Client | Output CSV |
-|---|---|
-| `PopularCelebsClient` | `actor/mostPopularCelebs.csv` |
-| `TopRatedMoviesClient` | `movie/topRatedMovies.csv` |
-| `FilmographyClient` | `movie_actor/allFilmography.csv` |
-| `ActorKnownForClient` | `movie_actor/actorKnownFor.csv` |
-| `MovieMetadataClient` | `movie/knownMovies.csv` |
-
-Paths come from the `csv.*` keys in `config.properties`, read through `util.CsvPaths`. Each
-step rebuilds its file from scratch. The prune steps (`deleteMoviesNotInList`,
-`deleteCelebsWithoutMovie`) filter the canonical files in place. All of these writes go
-through `util.CsvFiles.replace()` (temp file + atomic move), so an interrupted run leaves
-the previous file intact.
 
 ---
 
@@ -243,7 +201,7 @@ other than the index label are missed.
 
 **SchemaInitializer** — one-off setup:
 ```
-KeyspaceCreator → TableCreator → CsvDataLoader
+KeyspaceCreator → TableCreator
 ```
 
 ---
@@ -258,14 +216,13 @@ KeyspaceCreator → TableCreator → CsvDataLoader
 | `idActor` (PK) | text | IMDb actor ID (e.g. `nm0000123`) |
 | `name` | text | Full name |
 | `birthDate` | text | ISO date string |
-| `birthPlace` | text | City, country (imdb8 records only) |
-| `gender` | text | `male` / `female` (imdb8 records only) |
-| `wikidataId` | text | Wikidata item, e.g. `Q132616` (index records only) |
-| `deathDate` | text | ISO date, if deceased (index records only) |
-| `sitelinks` | text | Wikipedia sitelink count, the notability measure (index records only) |
-| `tmdbId` | text | TMDB person id, kept for later enrichment (index records only) |
+| `wikidataId` | text | Wikidata item, e.g. `Q132616` |
+| `deathDate` | text | ISO date, if deceased |
+| `sitelinks` | text | Wikipedia sitelink count, the notability measure |
+| `tmdbId` | text | TMDB person id, kept for later enrichment |
 
-Each record writes only the fields it carries, so the two sources never blank each other out.
+Each record writes only the fields it carries, so a missing optional field never erases a
+stored value.
 
 #### `actors_by_birthday`
 | Column | Type | Description |
@@ -277,27 +234,6 @@ Each record writes only the fields it carries, so the two sources never blank ea
 
 `SELECT * FROM actors_by_birthday WHERE monthDay = '09-28'` gives today's actors, most
 notable first, from one partition ([ADR-0032](docs/adr/0032-wikidata-actor-index.md)).
-
-#### `movies`
-| Column | Type | Description |
-|---|---|---|
-| `idMovie` (PK) | text | IMDb title ID (e.g. `tt0000123`) |
-| `rating` | text | IMDb rating (0–10) |
-| `title` | text | Movie title |
-| `releaseDate` | text | Release date |
-| `runningTimeInMinutes` | text | Duration |
-
-#### `topRatedMovies`
-| Column | Type | Description |
-|---|---|---|
-| `idMovie` (PK) | text | IMDb title ID |
-| `ranking` | text | Position in top 250 |
-
-#### `actorMovies`
-| Column | Type | Description |
-|---|---|---|
-| `idActor` (PK) | text | IMDb actor ID |
-| `idMovie` (PK) | text | IMDb title ID |
 
 #### `news`
 | Column | Type | Description |
@@ -322,8 +258,10 @@ Only articles that matched at least one actor are stored.
 `SELECT * FROM news_by_actor WHERE idActor = 'nm0004266' LIMIT 10` gives an actor's latest
 articles from one partition.
 
-`newsTable` (imdb8 news with word-frequency tags) is no longer created or written. Existing
-data is left in place.
+**No longer created or written:** `newsTable` (imdb8 news with word-frequency tags), and
+`movies`, `topRatedMovies` and `actorMovies`, whose only source was the imdb8 CSV seed tier
+([ADR-0037](docs/adr/0037-remove-imdb8-and-csv-seed-tier.md)). On an existing install the
+tables and their data are left in place, not dropped.
 
 ---
 
@@ -362,10 +300,10 @@ data is left in place.
 
 ## Configuration
 
-Both modules read `src/main/resources/config.properties`. Any key can be overridden by an
-environment variable named after it: `kafka.broker` → `KAFKA_BROKER`, `news.pollMinutes` →
-`NEWS_POLLMINUTES`. The live pipeline needs **no API key**. `IMDB_API_KEYS` is only used by
-the legacy `DataSeedRunner`, and never goes in a properties file.
+Both modules read `src/main/resources/config.properties` (packed into the jar). Any key can
+be overridden by an environment variable named after it: `kafka.broker` → `KAFKA_BROKER`,
+`news.pollMinutes` → `NEWS_POLLMINUTES`. **No API key or secret is needed anywhere**; every
+source is public.
 
 ### kafka-producer — `config.properties`
 
@@ -374,24 +312,14 @@ kafka.broker=localhost:9092
 kafka.topic.actor=ActorTopic
 kafka.topic.news=NewsTopic
 
-# Actor index (ADR-0032/0035): IndexSync queries Wikidata through QLever
+# Actor index (ADR-0032, ADR-0035): IndexSync queries Wikidata through QLever
 index.endpoint=https://qlever.dev/api/wikidata
 index.minSitelinks=5
 index.timeoutSeconds=120
 
-# News (ADR-0033/0036): FeedPoller polls these feeds (comma-separated) every news.pollMinutes
+# News (ADR-0033, ADR-0036): FeedPoller polls these feeds (comma-separated) every news.pollMinutes
 news.feeds=https://variety.com/feed/,https://deadline.com/feed/,https://www.hollywoodreporter.com/feed/,https://www.indiewire.com/feed/,https://collider.com/feed/,https://screenrant.com/feed/,https://www.etonline.com/news/rss
 news.pollMinutes=15
-
-# Legacy imdb8 seed data (DataSeedRunner only); keys come from IMDB_API_KEYS / IMDB_API_KEY
-api.host=imdb8.p.rapidapi.com
-api.retry.max=3
-api.retry.sleep.seconds=2
-csv.actors=src/main/resources/actor/mostPopularCelebs.csv
-csv.topRated=src/main/resources/movie/topRatedMovies.csv
-csv.movies=src/main/resources/movie/knownMovies.csv
-csv.actorMovies=src/main/resources/movie_actor/actorKnownFor.csv
-csv.filmography=src/main/resources/movie_actor/allFilmography.csv
 ```
 
 ### stream-processor — `config.properties`
@@ -407,14 +335,8 @@ kafka.consumer.group.news=imdb-news-matcher
 
 cassandra.host=localhost
 cassandra.port=9042
-# Used by every statement (schema creation, bulk load, both consumers)
+# Used by every statement (schema creation and both consumers)
 cassandra.keyspace=imdb_keyspace2
-
-# Seed data loaded by SchemaInitializer
-csv.actors=src/main/resources/actor/mostPopularCelebs.csv
-csv.movies=src/main/resources/movie/knownMovies.csv
-csv.topRated=src/main/resources/movie/topRatedMovies.csv
-csv.actorMovies=src/main/resources/movie_actor/actorKnownFor.csv
 ```
 
 ---
@@ -428,7 +350,7 @@ JVMs), and outbound HTTPS. This has been built and statically validated, but not
 end-to-end; see [ADR-0034](docs/adr/0034-docker-compose-kraft-java21.md).
 
 ```bash
-docker compose up -d --build        # everything: Kafka (KRaft), topics, Cassandra + seed data,
+docker compose up -d --build        # everything: Kafka (KRaft), topics, Cassandra schema,
                                     # actor index, feed poller, actor consumer, news matcher
 docker compose run --rm index-sync  # refresh the actor index (daily)
 docker compose logs -f news-matcher
@@ -475,8 +397,8 @@ mvn compile exec:java -Dexec.mainClass="cassandra.SchemaInitializer"
 
 #### 4. Run
 
-Run each entry point from its module's directory; the seed CSV paths in
-`config.properties` are relative to it.
+Run each entry point with Maven from its module's directory (`mvn exec:java` runs the module
+in the current directory).
 
 ```bash
 # Consumers first (each in its own terminal)
@@ -498,15 +420,6 @@ mvn exec:java -Dexec.mainClass="IndexSync"  -Dexec.args="--dry-run"          # f
 mvn exec:java -Dexec.mainClass="FeedPoller" -Dexec.args="--once --dry-run"   # poll the feeds once
 ```
 
-#### 5. (Optional, legacy) Re-seed static data from the imdb8 API
-
-```bash
-cd kafka-producer
-mvn exec:java -Dexec.mainClass="api.DataSeedRunner"
-```
-Needs `IMDB_API_KEYS` (from [rapidapi.com](https://rapidapi.com), **IMDb8**). Uncomment the
-desired steps inside `DataSeedRunner.main()` before running. Due to be removed with the imdb8 clients.
-
 ---
 
 ## Known Limitations
@@ -515,8 +428,8 @@ The most important ones, stated plainly. Full list with analysis in
 [`docs/architecture.md §12`](docs/architecture.md#12-known-limitations).
 
 **Resolved:** consumer restarts no longer lose data, Spark and the old Kafka client are
-gone, failed writes are retried instead of skipped, and there is now a "news by actor"
-query (`news_by_actor`).
+gone, failed writes are retried instead of skipped, there is now a "news by actor" query
+(`news_by_actor`), and the unofficial, key-metered imdb8 provider is gone entirely.
 
 1. **Nothing here has run end-to-end yet.** Every component is unit-tested, and the index
    and feeds have been checked live without Kafka. But no full run against Kafka and
@@ -532,6 +445,10 @@ query (`news_by_actor`).
 5. **Records that can't be decoded are logged and skipped**, with no dead-letter path.
    Cassandra failures are retried with backoff, and nothing commits past them.
 6. **No integration tests, no metrics, and `IndexSync` isn't scheduled** (run it daily by hand).
+7. **No movie data.** Movie metadata, the top-250 ranking and filmographies came only from
+   the imdb8 CSV seed tier, which is removed. Bringing them back needs a source, such as TMDB
+   credits (via `tmdbId`) or IMDb's public `title.*` datasets
+   ([ADR-0037](docs/adr/0037-remove-imdb8-and-csv-seed-tier.md)).
 
 ---
 
@@ -540,7 +457,7 @@ query (`news_by_actor`).
 | Document | Contents |
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Why the architecture exists, C4 views, runtime sequences, data architecture, delivery semantics, failure modes, scaling model, quality attributes, known limitations, target architecture |
-| [`docs/adr/`](docs/adr/README.md) | 36 architecture decision records |
+| [`docs/adr/`](docs/adr/README.md) | 37 architecture decision records |
 
 ### Already implemented
 
@@ -552,6 +469,7 @@ query (`news_by_actor`).
 | Docker Compose: the whole pipeline in one command (**not yet run end-to-end**) | [0021](docs/adr/0021-docker-compose-local-environment.md), as amended by [0034](docs/adr/0034-docker-compose-kraft-java21.md) |
 | Actor index and birthdays from Wikidata via QLever: compacted `ActorTopic`, `actors_by_birthday` | [0032](docs/adr/0032-wikidata-actor-index.md), as amended by [0035](docs/adr/0035-qlever-for-the-actor-index.md) and [0036](docs/adr/0036-feedpoller-and-newsmatcher.md) (`mul` labels) |
 | News-first: RSS `FeedPoller` → `NewsTopic` → `NewsMatcher` → `news`, `news_by_actor`; `NewsProducer`, `NewsConsumer` and the tags removed | [0033](docs/adr/0033-news-first-rss-ingestion.md), as implemented by [0036](docs/adr/0036-feedpoller-and-newsmatcher.md) |
+| Remove the imdb8 provider and the CSV seed tier: no API key or unofficial provider left; `movies` / `topRatedMovies` / `actorMovies` no longer created | [0037](docs/adr/0037-remove-imdb8-and-csv-seed-tier.md) |
 
 ### Planned work
 
@@ -564,8 +482,7 @@ matching done locally. It replaced the earlier TMDB + per-actor news search + LL
 | Order | Change | ADR |
 |---|---|---|
 | 1 | Run the stack end-to-end (on a machine or CI runner with enough memory) | [0034](docs/adr/0034-docker-compose-kraft-java21.md) |
-| 2 | Remove the legacy imdb8 clients, `DataSeedRunner`, the CSV tier and the `News` model | [0012](docs/adr/0012-csv-local-cache-tier.md), [0033](docs/adr/0033-news-first-rss-ingestion.md) |
-| 3 | Schedule `IndexSync` daily | [0035](docs/adr/0035-qlever-for-the-actor-index.md) |
+| 2 | Schedule `IndexSync` daily | [0035](docs/adr/0035-qlever-for-the-actor-index.md) |
 | — | Migrate to the DataStax Java Driver 4.x — not urgent, tracked so it isn't forgotten | [0030](docs/adr/0030-datastax-driver-4-migration.md) |
 | deferred | LLM relevance call inside `NewsMatcher`, only if measured precision is poor | [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md) |
 | deferred | Dead-letter topic | [0020](docs/adr/0020-dead-letter-topic.md) |
