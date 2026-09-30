@@ -152,6 +152,12 @@ services:
       target: kafka-producer
     image: imdb-streaming-pipeline/kafka-producer:dev
     command: ["IndexSync"]
+    environment:
+      <<: *app-env
+      # The whole QLever answer (~80k actors) is parsed in memory as one JSON tree, which
+      # needs ~300-500 MB; the image default of 256 MB fails with OutOfMemoryError.
+      # Measured 2026-09-30. Streaming the parse would remove this (a later change).
+      JAVA_TOOL_OPTIONS: -Xmx768m
     depends_on:
       kafka-init:
         condition: service_completed_successfully
