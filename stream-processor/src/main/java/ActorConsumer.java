@@ -30,9 +30,9 @@ import java.util.Properties;
  * backoff instead of committing past the record, and only a record that can never be
  * decoded is skipped. Replays are safe because writes are idempotent upserts (ADR-0009).
  *
- * Two producers feed ActorTopic: the imdb8 NewsProducer (birthPlace, gender) and the
- * Wikidata IndexSync (wikidataId, deathDate, sitelinks, tmdbId; ADR-0032). Each record
- * writes only the fields it carries into {@code actors}. Index records are also written to
+ * ActorTopic is fed by the Wikidata IndexSync (ADR-0032). Each record writes only the fields
+ * it carries into {@code actors} (unset columns aren't written, so a record without e.g. a
+ * tmdbId doesn't erase one). Records with sitelinks are also written to
  * {@code actors_by_birthday}, where a changed sitelinks count or corrected birth date means
  * a new key, so the previous row is deleted first (see {@link BirthdayKey}).
  */
@@ -78,8 +78,8 @@ public class ActorConsumer implements Runnable {
             Session session = connector.getSession();
             String ks = CassandraConnector.KEYSPACE;
             PreparedStatement upsertActor = session.prepare(
-                "INSERT INTO " + ks + ".actors (idActor, name, birthDate, birthPlace, gender, " +
-                "wikidataId, deathDate, sitelinks, tmdbId) VALUES (?,?,?,?,?,?,?,?,?)");
+                "INSERT INTO " + ks + ".actors (idActor, name, birthDate, " +
+                "wikidataId, deathDate, sitelinks, tmdbId) VALUES (?,?,?,?,?,?,?)");
             PreparedStatement previousActor = session.prepare(
                 "SELECT birthDate, sitelinks FROM " + ks + ".actors WHERE idActor = ?");
             PreparedStatement insertBirthday = session.prepare(
@@ -109,17 +109,15 @@ public class ActorConsumer implements Runnable {
                 }
 
                 // Bind only the fields this record carries. Unset variables aren't written, so an
-                // imdb8 record doesn't erase Wikidata fields and vice versa (null would delete).
+                // optional field missing from this record doesn't erase a stored value (null would delete).
                 BoundStatement upsert = upsertActor.bind();
                 setIfPresent(upsert, 0, actor.getId());
                 setIfPresent(upsert, 1, actor.getName());
                 setIfPresent(upsert, 2, actor.getBirthDate());
-                setIfPresent(upsert, 3, actor.getBirthPlace());
-                setIfPresent(upsert, 4, actor.getGender());
-                setIfPresent(upsert, 5, actor.getWikidataId());
-                setIfPresent(upsert, 6, actor.getDeathDate());
-                setIfPresent(upsert, 7, actor.getSitelinks() == null ? null : actor.getSitelinks().toString());
-                setIfPresent(upsert, 8, actor.getTmdbId());
+                setIfPresent(upsert, 3, actor.getWikidataId());
+                setIfPresent(upsert, 4, actor.getDeathDate());
+                setIfPresent(upsert, 5, actor.getSitelinks() == null ? null : actor.getSitelinks().toString());
+                setIfPresent(upsert, 6, actor.getTmdbId());
                 session.execute(upsert);
 
                 log.debug("Actor upserted: {} (partition={} offset={})", actor.getId(), record.partition(), record.offset());

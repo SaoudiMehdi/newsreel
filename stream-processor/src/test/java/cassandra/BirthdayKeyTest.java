@@ -15,7 +15,7 @@ public class BirthdayKeyTest {
 
     @Test
     public void notIndexableWithoutSitelinksOrAValidDate() {
-        assertNull("imdb8 records carry no sitelinks", BirthdayKey.of("nm1", "1968-09-28", null));
+        assertNull("records without sitelinks aren't indexed", BirthdayKey.of("nm1", "1968-09-28", null));
         assertNull(BirthdayKey.of("nm1", "1968", 10));
         assertNull(BirthdayKey.of("nm1", "1968-02-30", 10));
         assertNull(BirthdayKey.of("nm1", null, 10));

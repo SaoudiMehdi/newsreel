@@ -13,7 +13,7 @@ public record BirthdayKey(String monthDay, int sitelinks, String idActor) {
 
     /**
      * @return the key for an actor, or null when the actor can't be indexed by birthday
-     *         (no sitelinks, e.g. an imdb8 record, or no valid full birth date)
+     *         (no sitelinks, or no valid full birth date)
      */
     public static BirthdayKey of(String idActor, String birthDate, Integer sitelinks) {
         if (idActor == null || birthDate == null || sitelinks == null) return null;
@@ -28,8 +28,8 @@ public record BirthdayKey(String monthDay, int sitelinks, String idActor) {
 
     /**
      * The row to delete before writing {@code next}, or null if there is nothing stale.
-     * A record that can't be indexed (next == null) never removes an existing entry: an
-     * imdb8 record for the same actor must not erase the Wikidata one.
+     * A record that can't be indexed (next == null) never removes an existing entry: a
+     * record without sitelinks for the same actor must not erase the indexed one.
      */
     public static BirthdayKey stale(BirthdayKey previous, BirthdayKey next) {
         if (previous == null || next == null || previous.equals(next)) return null;

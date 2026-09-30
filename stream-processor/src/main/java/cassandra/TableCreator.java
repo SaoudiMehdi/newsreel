@@ -17,18 +17,13 @@ public class TableCreator {
         try (CassandraConnector connector = new CassandraConnector()) {
             connector.connectdb(host, port);
 
-            connector.getSession().execute(
-                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".movies " +
-                "(idMovie text, rating text, title text, releaseDate text, runningTimeInMinutes text, " +
-                "PRIMARY KEY (idMovie))");
-
-            connector.getSession().execute(
-                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".topRatedMovies " +
-                "(idMovie text, ranking text, PRIMARY KEY (idMovie))");
-
+            // movies, topRatedMovies and actorMovies are no longer created: their only source
+            // was the imdb8 CSV seed tier, removed in ADR-0037. Existing data is left in place.
+            // birthPlace / gender existed only for imdb8 records; old tables keep the columns,
+            // new ones don't get them.
             connector.getSession().execute(
                 "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".actors " +
-                "(idActor text, name text, birthDate text, birthPlace text, gender text, " +
+                "(idActor text, name text, birthDate text, " +
                 "wikidataId text, deathDate text, sitelinks text, tmdbId text, " +
                 "PRIMARY KEY (idActor))");
             // Tables created before ADR-0032 lack the index columns; CREATE IF NOT EXISTS
@@ -42,10 +37,6 @@ public class TableCreator {
                 "(monthDay text, sitelinks int, idActor text, name text, birthDate text, deathDate text, " +
                 "PRIMARY KEY ((monthDay), sitelinks, idActor)) " +
                 "WITH CLUSTERING ORDER BY (sitelinks DESC, idActor ASC)");
-
-            connector.getSession().execute(
-                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".actorMovies " +
-                "(idActor text, idMovie text, PRIMARY KEY (idActor, idMovie))");
 
             // ADR-0033: articles matched by NewsMatcher. Replaces newsTable (per-actor imdb8
             // news with word-frequency tags), which is no longer written; existing data is
