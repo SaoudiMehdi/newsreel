@@ -1,15 +1,16 @@
 # Global Architecture
 
-> Status: reflects the code on `develop` as of 2026-09-27.
+> Status: reflects the code on `develop` as of 2026-09-30.
 > Every numbered decision below links to the ADR that records it. See [`docs/adr/`](adr/README.md).
 
-> **A full redesign (v2) is proposed and not yet implemented** — see
-> [§14](#14-the-v2-redesign-proposed-full-rewrite). It drops Spark, replaces the
-> unofficial data provider with TMDB, and right-sizes the enrichment agent for the
-> project's confirmed personal, non-commercial scope. Sections 1–13 below describe the
-> still-currently-running system unless a section says otherwise; §13's Structured
-> Streaming / Avro path is superseded in part by §14 — see the note at the top of §14 for
-> exactly what survives.
+> **Sections 1–12 describe the system as it runs today**: plain Kafka consumers (Spark was
+> removed by [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md)), Java 21, a
+> parent POM with a shared `imdb-common` module, and still the imdb8 provider with its
+> CSV cache. **§13 and §14 are proposals.** §14 is the v2 redesign, and
+> [§14.6](#146-revision-after-the-data-source-spike-proposed-2026-09-28) revises it
+> to be news-first (Wikidata actor index + RSS ingestion) after a data-source spike. §13's
+> Structured Streaming / Avro path is superseded in part by §14; see the note at the top
+> of §14 for exactly what survives.
 
 ## Table of Contents
 
@@ -71,12 +72,17 @@ crash in the processing layer costs a replay, not a re-fetch. It also decouples
 deployment: the producer and the consumers are restarted independently.
 → [ADR-0003](adr/0003-kafka-as-ingestion-buffer.md)
 
-**Why a stream processor (Spark) and not a plain Kafka consumer?**
-Honest answer: at today's volume a plain `KafkaConsumer` loop would be sufficient. Spark
-is chosen for where the enrichment step is going — per-record NLP over a growing corpus,
-windowed aggregation of trending topics, joins against the reference tables. Those need a
-partitioned execution model, and retrofitting one later means rewriting the consumers.
-→ [ADR-0006](adr/0006-spark-streaming-dstream-api.md), [ADR-0018](adr/0018-migrate-to-structured-streaming.md)
+**Why plain Kafka consumers and not a stream processor?**
+The processing is per-record and stateless: parse, derive tags, upsert. There are no
+windows, joins or aggregations. Spark was originally picked for enrichment work that
+might need them ([ADR-0006](adr/0006-spark-streaming-dstream-api.md)), but it ran in
+`local[*]` and collected every batch to the driver, so it did no distributed work while
+adding a restart-data-loss bug and an end-of-life dependency stack. A `KafkaConsumer` loop
+per topic in a consumer group already gives what's needed: parallelism across
+partitions, offsets committed after the write, and scale-out by adding instances. If
+stateful processing is ever needed, Kafka Streams is the next step, not a cluster
+framework.
+→ [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md) (supersedes 0006, 0007, 0010 and 0018)
 
 **Why Cassandra and not PostgreSQL?**
 The serving workload is overwhelmingly "give me everything about this ID" — a partition
@@ -158,8 +164,8 @@ graph TB
     end
 
     subgraph proc["stream-processor"]
-        ASC["ActorStreamConsumer<br/>JVM process · local[*]"]
-        NSC["NewsStreamConsumer<br/>JVM process · local[*]"]
+        ASC["ActorConsumer<br/>JVM process · KafkaConsumer"]
+        NSC["NewsConsumer<br/>JVM process · KafkaConsumer"]
         INIT["SchemaInitializer<br/>(manual, one-off)"]
     end
 
@@ -175,8 +181,8 @@ graph TB
     NP --> AP
     AP -->|"produce"| TA
     NP -->|"produce"| TN
-    TA -->|"direct stream"| ASC
-    TN -->|"direct stream"| NSC
+    TA -->|"poll · commit after write"| ASC
+    TN -->|"poll · commit after write"| NSC
     ASC -->|"CQL"| CASS
     NSC -->|"CQL"| CASS
     CSV -.->|"bulk seed"| INIT
@@ -194,8 +200,8 @@ graph TB
 | `kafka-producer` | `ProducerApplication` | Poll the API, cache actors locally, publish actor and news events on a wall-clock schedule | [ADR-0012](adr/0012-csv-local-cache-tier.md), [ADR-0014](adr/0014-wall-clock-news-replay-scheduler.md) |
 | `kafka-producer` (batch) | `api.DataSeedRunner` | One-off bulk pulls into CSV. Not part of the streaming path | [ADR-0012](adr/0012-csv-local-cache-tier.md) |
 | Kafka | external | Durable, replayable decoupling buffer | [ADR-0003](adr/0003-kafka-as-ingestion-buffer.md), [ADR-0004](adr/0004-topic-per-entity-keyed-by-id.md) |
-| `stream-processor` | `ActorStreamConsumer` | `ActorTopic` → `actors` table | [ADR-0017](adr/0017-one-spark-application-per-topic.md) |
-| `stream-processor` | `NewsStreamConsumer` | `NewsTopic` → tag extraction → `newsTable` | [ADR-0015](adr/0015-frequency-based-tag-extraction.md) |
+| `stream-processor` | `ActorConsumer` | `ActorTopic` → `actors` table; consumer group `imdb-actor-consumer` | [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md), [ADR-0017](adr/0017-one-spark-application-per-topic.md) (one process per topic, carried forward) |
+| `stream-processor` | `NewsConsumer` | `NewsTopic` → tag extraction → `newsTable`; consumer group `imdb-news-consumer` | [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md), [ADR-0015](adr/0015-frequency-based-tag-extraction.md) |
 | `stream-processor` (setup) | `cassandra.SchemaInitializer` | Keyspace + tables + CSV bulk load | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | Cassandra | external | Serving store | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 
@@ -242,18 +248,21 @@ lives in exactly one place.
 ### 4.2 stream-processor
 
 ```
-ActorStreamConsumer / NewsStreamConsumer
+ActorConsumer / NewsConsumer   (main + JVM shutdown hook → shutdown() → consumer.wakeup())
     │
-    ├─ SparkConf(local[*]) ─▶ JavaStreamingContext(20 s batch)
-    ├─ ssc.checkpoint(dir)
-    ├─ CassandraConnector.connectdb() ─▶ Session.prepare(INSERT …)   ← driver-side
-    ├─ KafkaUtils.createDirectStream(…)                              ← ADR-0007
-    └─ stream.foreachRDD(rdd -> rdd.collect().forEach(insert))        ← ADR-0010
+    ├─ KafkaConsumer(group.id, enable.auto.commit=false, auto.offset.reset=earliest)
+    ├─ CassandraConnector.connectdb() ─▶ Session.prepare(INSERT …)
+    └─ loop: poll(500 ms)
+         └─ per record: Actor/News.fromJson()          ← imdb-common codec (ADR-0031)
+                        [News only: processBody() → top-10 tags, ADR-0015]
+                        session.execute(bound INSERT)   ← idempotent upsert (ADR-0009)
+                        commitSync(offset + 1)          ← only after the write (ADR-0026)
 ```
 
 | Component | File | Role |
 |---|---|---|
-| `CassandraConnector` | `cassandra/CassandraConnector.java` | `AutoCloseable` wrapper over `Cluster`/`Session` |
+| `ActorConsumer`, `NewsConsumer` | `ActorConsumer.java`, `NewsConsumer.java` | One process per topic, each its own consumer group; per-record decode → upsert → commit |
+| `CassandraConnector` | `cassandra/CassandraConnector.java` | `AutoCloseable` wrapper over `Cluster`/`Session`; owns the `cassandra.keyspace` setting (validated, used by every statement) |
 | `SchemaInitializer` | `cassandra/SchemaInitializer.java` | Sequences `KeyspaceCreator` → `TableCreator` → `CsvDataLoader` |
 | `KeyspaceCreator` | | `SimpleStrategy`, RF=1 — single-node dev topology |
 | `TableCreator` | | Five `CREATE TABLE IF NOT EXISTS`, all columns `text` |
@@ -317,7 +326,7 @@ never re-fetched on subsequent years. Only the news call repeats daily.
 sequenceDiagram
     participant NP as NewsProducer
     participant K as Kafka
-    participant NSC as NewsStreamConsumer
+    participant NSC as NewsConsumer
     participant CASS as Cassandra
 
     loop every second
@@ -330,13 +339,13 @@ sequenceDiagram
         end
     end
 
-    loop every 20 s batch
-        NSC->>K: fetch offset range for NewsTopic
+    loop poll(500 ms)
+        NSC->>K: poll NewsTopic (group imdb-news-consumer)
         K-->>NSC: records
-        Note over NSC: rdd.collect() → driver
         loop each record
-            Note over NSC: processBody(): tokenise → drop stopwords → top 10 by frequency
+            Note over NSC: News.fromJson() → processBody(): tokenise → drop stopwords → top 10 by frequency
             NSC->>CASS: BoundStatement upsert into newsTable
+            NSC->>K: commitSync(offset + 1)
         end
     end
 ```
@@ -349,7 +358,7 @@ bounded daily API response into a stream spread across the day
 
 ```
 SchemaInitializer
-  └─ KeyspaceCreator   CREATE KEYSPACE imdb_keyspace2 (SimpleStrategy, RF=1)
+  └─ KeyspaceCreator   CREATE KEYSPACE <cassandra.keyspace, default imdb_keyspace2> (SimpleStrategy, RF=1)
   └─ TableCreator      movies, topRatedMovies, actors, actorMovies, newsTable
   └─ CsvDataLoader     knownMovies.csv, topRatedMovies.csv,
                        mostPopularCelebs.csv, actorKnownFor.csv
@@ -440,10 +449,10 @@ query-first model needs a second table partitioned by `id_actor` and clustered b
 
 | Hop | Mechanism | Guarantee |
 |---|---|---|
-| API → producer | `MAX_RETRIES=3`, 2 s sleep, key rotation | Best-effort; returns `null` when exhausted |
-| Producer → Kafka | `acks=all`, `retries=3`, async callback | At-least-once (no `enable.idempotence` → a retried send can duplicate) |
-| Kafka → Spark | Direct stream, offset ranges per batch | At-least-once *within* a running application |
-| Spark → Cassandra | Prepared `INSERT` on the primary key | Idempotent upsert — replays converge |
+| API → producer | `api.retry.max=3`, 2 s sleep, key rotation | Best-effort; returns `null` when exhausted |
+| Producer → Kafka | `acks=all`, `retries=3`, `enable.idempotence=true`, async callback | At-least-once without retry duplicates; a send that fails after its retries is logged and lost |
+| Kafka → consumer | `poll()`, auto-commit off, `commitSync(offset + 1)` after each successful write | At-least-once for records that succeed, **including across restarts**; see §7.2 for records that fail |
+| Consumer → Cassandra | Prepared `INSERT` on the primary key | Idempotent upsert: replays converge |
 
 **End to end: at-least-once, made safe by idempotent writes.** Because every write is a
 full-row upsert keyed by an immutable IMDb ID, processing the same record twice yields
@@ -451,21 +460,36 @@ the identical row. This is the load-bearing property of the whole design
 ([ADR-0009](adr/0009-at-least-once-with-idempotent-upserts.md)) — it is what makes
 exactly-once machinery unnecessary.
 
-### 7.2 Where the guarantee breaks: restart
+<!-- Old anchor kept on purpose: ADRs 0006, 0009, 0018 and 0022 link to it and ADR files are never edited. -->
+<a id="72-where-the-guarantee-breaks-restart"></a>
 
-`ssc.checkpoint(dir)` is called, but the contexts are built with
-`new JavaStreamingContext(...)` rather than `JavaStreamingContext.getOrCreate(...)`, and
-no `auto.offset.reset` is configured. So:
+### 7.2 Where the guarantee breaks: failed records
 
-- checkpointed offsets are written but **never read back on restart**;
-- a restarted consumer resumes from the **latest** offset;
-- records produced while the consumer was down are **skipped, not replayed**.
+**Restarts are safe.** Offsets are committed only after the Cassandra write succeeds, so
+a consumer that crashes or is restarted resumes from its last committed offset and
+replays anything after it. A new consumer group starts from the earliest retained offset
+(`auto.offset.reset=earliest`). Replays are duplicates, not gaps, and the idempotent
+upsert absorbs them. This is what
+[ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md) fixed; under Spark, a
+restart resumed from the *latest* offset and silently skipped everything produced while
+the consumer was down.
 
-So the practical semantics are at-least-once while running, and *at-most-once across a
-restart*. Recovery is therefore a **gap**, not a duplicate — which is the opposite of what
-the idempotent-upsert design is built to absorb. Closing this is the single highest-value
-correctness fix, and it is what
-[ADR-0018](adr/0018-migrate-to-structured-streaming.md) is primarily motivated by.
+**A record that fails is skipped, not retried.** When decoding or the write throws, the
+consumer logs the error, does not commit that record, and moves on to the next one. But
+Kafka offsets are per partition, not per record: as soon as a *later* record in the same
+partition succeeds, its `commitSync(offset + 1)` moves the group's committed offset past
+the failed record. The failed record is then never redelivered, even after a restart.
+It's only replayed if the consumer restarts before any later record in that partition
+succeeds. For example, while Cassandra is down, every record fails and nothing is
+committed; restarting the consumer *before* Cassandra returns replays them, but letting
+it keep running means the first success after recovery commits past all of them.
+
+So the effective semantics are **at-least-once for records that succeed, at-most-once
+for records that fail**. The in-code comment ("redelivered on restart") describes the
+first case only. Fixing it means stopping on failure rather than moving on: seek back to
+the failed offset and retry with backoff, or route the record to a dead-letter topic
+([ADR-0020](adr/0020-dead-letter-topic.md)) and then commit. See
+[§12](#12-known-limitations).
 
 ### 7.3 Ordering
 
@@ -476,10 +500,13 @@ preserves per-entity ordering when partitions are added later.
 
 ### 7.4 Error handling
 
-Both consumers wrap per-record work in `try { … } catch (Exception e) { log.error(…) }`.
-A malformed record is logged and dropped — the batch still commits. That keeps a single
-bad record from wedging the stream, at the cost of silent data loss;
-[ADR-0020](adr/0020-dead-letter-topic.md) proposes routing these to a dead-letter topic.
+Both consumers wrap per-record work in `try { … } catch (Exception e) { log.error(…) }`
+and don't commit a record that fails. That keeps one bad record from wedging the stream,
+but, as §7.2 explains, the next successful record in the partition commits past it, so a
+failure is effectively a drop. That's right for a poison record (malformed JSON will never
+parse). It's wrong for a transient failure (Cassandra briefly down), which should be
+retried. [ADR-0020](adr/0020-dead-letter-topic.md) proposes a dead-letter topic that
+separates the two.
 
 ---
 
@@ -491,11 +518,10 @@ bad record from wedging the stream, at the cost of silent data loss;
 | Quota response looks like success | `isRateLimited()` inspects `body[0].message` — heuristic, brittle if the API changes shape | — | Should key off HTTP 429 / `x-ratelimit-*` headers |
 | Kafka broker down at startup | `KafkaProducer` construction succeeds; `send()` callbacks fail | `log.error` per record | Records lost after `retries=3` |
 | Kafka down mid-run | Producer buffers, then blocks on `max.block.ms`, then throws | — | No circuit breaker |
-| Cassandra down | `session.execute()` throws inside the per-record `catch` | `log.error` per record | Whole batch of records lost; no retry, no DLQ |
-| Malformed JSON | Caught per record, dropped | `log.error` | Silent loss ([ADR-0020](adr/0020-dead-letter-topic.md)) |
-| Consumer restart | Resumes at latest offset | — | Data gap (see [§7.2](#72-where-the-guarantee-breaks-restart)) |
-| Both consumers started | Both resolve `spark.checkpoint.dir` to `/tmp/spark-checkpoint` | — | **Shared checkpoint directory — two contexts, one dir** (see [§12](#12-known-limitations)) |
-| Driver OOM on a large batch | `rdd.collect()` pulls the whole batch into driver heap | JVM OOM | Unbounded by design ([ADR-0010](adr/0010-driver-side-cassandra-writes.md)) |
+| Cassandra down | `session.execute()` throws inside the per-record `catch`; nothing is committed, but the consumer keeps polling | `log.error` per record | Replayed only if the consumer restarts **before** Cassandra recovers; otherwise the first success afterwards commits past every failed record ([§7.2](#72-where-the-guarantee-breaks-failed-records)) |
+| Malformed JSON | `fromJson()` throws, caught per record, not committed | `log.error` | Skipped once a later record commits: correct for a poison record, but invisible ([ADR-0020](adr/0020-dead-letter-topic.md)) |
+| Consumer crash / restart | Resumes from the last committed offset; uncommitted records are replayed | — | None: duplicates, absorbed by the idempotent upsert |
+| Consumer group rebalance | Partitions move between instances; the new owner starts from the committed offset | — | Duplicates of in-flight records, absorbed by the upsert |
 | CSV write fails | Actor published to Kafka but not cached → re-fetched next year | `log.error` | Cost is quota, not correctness |
 | Clock skew / process restart mid-day | `newsMap.remove(timeKey)` already consumed the minute; a restart rebuilds the map and re-emits | — | Duplicates, absorbed by idempotent upsert |
 
@@ -505,39 +531,45 @@ bad record from wedging the stream, at the cost of silent data loss;
 
 ### 9.1 Today
 
-Everything is single-node: `local[*]` Spark, one Kafka broker, `SimpleStrategy` RF=1
-Cassandra, one producer thread, single-partition topics. Throughput ceiling is set by the
-API quota long before any component saturates.
+Everything is single-node: one Kafka broker, single-partition topics, one instance of each
+consumer, `SimpleStrategy` RF=1 Cassandra, and one producer thread. The throughput ceiling
+is set by the API quota long before any component saturates.
 
 ### 9.2 Scaling path, in dependency order
 
 ```mermaid
 graph LR
-    A["Increase topic<br/>partitions"] --> B["Spark: rdd.foreachPartition<br/>instead of collect()"]
-    B --> C["Submit to a real<br/>Spark cluster (YARN/K8s)"]
+    A["Increase topic<br/>partitions"] --> B["Run more consumer<br/>instances per group"]
+    B --> C["Batch commits<br/>(per poll, not per record)"]
     C --> D["Cassandra: NetworkTopologyStrategy<br/>RF≥3, LOCAL_QUORUM"]
-    D --> E["Producer: shard the<br/>actor keyspace across instances"]
+    D --> E["Producer: replace per-actor<br/>API calls (§14.6)"]
 ```
 
 1. **Partitions first.** Keying is already correct ([ADR-0004](adr/0004-topic-per-entity-keyed-by-id.md)),
    so raising the partition count is a config change that preserves per-entity ordering.
-2. **Then fix the write path.** `rdd.collect()` makes the driver the bottleneck and caps
-   parallelism at 1 regardless of partition count. `foreachPartition` with a
-   per-partition session — or the Spark Cassandra connector — unblocks it.
-   ([ADR-0010](adr/0010-driver-side-cassandra-writes.md) → [ADR-0018](adr/0018-migrate-to-structured-streaming.md))
-3. **Then a real cluster.** `local[*]` must become a `spark-submit` target.
+2. **Then more consumer instances.** Each consumer is a member of a consumer group, so
+   starting N instances of `ActorConsumer` or `NewsConsumer` spreads the partitions across
+   them automatically, up to one instance per partition. No code change is needed, because
+   neither consumer keeps state between records
+   ([ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md)).
+3. **Then batch the commits.** Each record costs a synchronous Cassandra write *and* a
+   synchronous `commitSync`, a broker round trip. Committing once per poll batch, and
+   executing writes asynchronously within a batch, removes most of that per-record
+   latency. It should come with the §7.2 fix, since both change the commit logic.
 4. **Then replication.** RF=1 means any node loss is data loss.
-5. **Producer scale-out is last** — it is quota-bound, not CPU-bound. Sharding it
-   requires distributed coordination of which actor IDs each instance owns, replacing the
-   local CSV cache with shared state.
+5. **Producer scale-out is last.** Today it's quota-bound, not CPU-bound: every actor costs
+   API calls, and discovery state lives in a node-local CSV. §14.6 removes both: an index
+   synced in bulk from Wikidata, and news ingested per feed rather than per actor.
 
 ### 9.3 Constraints worth naming
 
-- **Spark 1.6 / Scala 2.10** cannot run on a modern cluster or JDK
-  ([ADR-0006](adr/0006-spark-streaming-dstream-api.md)). This gates steps 2 and 3.
-- **`stopwords.contains(w)`** is a `List` lookup — O(571) per token. A `HashSet` is a
-  one-line fix ([ADR-0015](adr/0015-frequency-based-tag-extraction.md)).
-- **CSV cache is node-local**, so producer instances cannot share discovery state.
+- **Per-record synchronous commit and write** (see step 3): fine at tens of records a day,
+  and the first thing to change under real volume.
+- **The CSV cache is node-local**, so producer instances can't share discovery state
+  ([ADR-0012](adr/0012-csv-local-cache-tier.md); retired by §14.6).
+- **The Cassandra driver is the end-of-life 3.x line**
+  ([ADR-0030](adr/0030-datastax-driver-4-migration.md)). It isn't a scaling blocker at
+  this size, but it limits which Cassandra features and security fixes are available.
 
 ---
 
@@ -547,9 +579,9 @@ graph LR
 |---|---|---|
 | Configuration | `config.properties` on the classpath per module, fail-fast static loader, defaults in code | [ADR-0013](adr/0013-env-vars-for-secrets.md) |
 | Secrets | `IMDB_API_KEYS` / `IMDB_API_KEY` env vars only; never in the properties file or git | [ADR-0013](adr/0013-env-vars-for-secrets.md) |
-| Logging | SLF4J everywhere; Logback in the producer, `slf4j-simple` in the processor (avoids Spark 1.6's log4j binding) | — |
+| Logging | SLF4J 2 with Logback in both modules, configured by each module's `logback.xml` | — |
 | Serialization | JSON strings via `org.json` (codec in `imdb-common`), `String` (de)serializers | [ADR-0005](adr/0005-json-wire-format.md) |
-| Lifecycle | JVM shutdown hook → `producer.shutdown()` → `flush()` + `close()` in `finally` | — |
+| Lifecycle | JVM shutdown hook in each process. Producer: `shutdown()` → `flush()` + `close()` in `finally`. Consumers: `shutdown()` → `consumer.wakeup()` → `close()` in `finally` | — |
 | Metrics | None | [ADR-0023](adr/0023-observability-stack.md) |
 | Tracing | None | [ADR-0023](adr/0023-observability-stack.md) |
 | Tests | JUnit 4; wire-format tests in `imdb-common` only | — |
@@ -562,25 +594,22 @@ graph LR
 
 | Attribute | Target | Achieved | Evidence |
 |---|---|---|---|
-| Ingestion latency | Near-real-time | 1 s scheduler tick + up to 20 s batch → **≈20 s p99 end to end** | `spark.batch.duration.ms=20000` |
-| Serving latency | < 100 ms point read | Met — single-partition CQL read | Data model [§6.3](#63-physical-tables-and-the-queries-they-serve) |
-| Durability | No loss once in Kafka | Met while running; **not met across restart** | [§7.2](#72-where-the-guarantee-breaks-restart) |
+| Ingestion latency | Near-real-time | 1 s scheduler tick + ≤500 ms poll + one write and one commit per record → **about 1–2 s end to end** (estimated from the loop timings, not measured) | `NewsProducer` 1 s tick; `poll(Duration.ofMillis(500))` |
+| Serving latency | < 100 ms point read | Met: single-partition CQL read | Data model [§6.3](#63-physical-tables-and-the-queries-they-serve) |
+| Durability | No loss once in Kafka | Met across restarts; **not met for records that fail**: they're skipped once a later record commits | [§7.2](#72-where-the-guarantee-breaks-failed-records) |
 | Availability | Best-effort, dev-grade | Single node everywhere, RF=1 | [§9.1](#91-today) |
 | Upstream cost | Minimise API calls | Met — CSV cache + key rotation | [ADR-0011](adr/0011-api-key-pool-rotation.md), [ADR-0012](adr/0012-csv-local-cache-tier.md) |
 | Operability | — | **Weak**: no metrics, no health checks, manual startup | [ADR-0023](adr/0023-observability-stack.md) |
-| Evolvability | — | **Weak on the wire**: no schema contract | [ADR-0005](adr/0005-json-wire-format.md) → [ADR-0019](adr/0019-avro-and-schema-registry.md) |
+| Evolvability | — | **Adequate on the wire**: one shared codec and golden field-name tests, but no schema registry or versioning | [ADR-0031](adr/0031-shared-module-owns-wire-codec.md); [ADR-0019](adr/0019-avro-and-schema-registry.md) if needed |
 
 ---
 
 ## 12. Known limitations
 
-> **Update (ADR-0026, ADR-0029):** Spark has been removed in favour of plain Kafka
-> consumers, and both modules moved to Java 21 with refreshed dependencies. Several
-> items below that this section originally listed as current bugs are now **resolved**
-> — marked inline — but sections 1–11 above have not yet been fully rewritten to match
-> (they still narrate the Spark-based system as current). Treat §1–11 as describing the
-> system *before* ADR-0026, and this section plus the ADRs themselves as the source of
-> truth for what's actually true today.
+> **Update (ADR-0026, ADR-0029, ADR-0031):** Spark has been removed in favour of plain
+> Kafka consumers, both modules moved to Java 21, and the build became a parent POM with
+> a shared `imdb-common`. Items this section originally listed as current bugs are marked
+> **resolved** below. Since 2026-09-30, §1–11 above also describe the current system.
 
 **Resolved:**
 
@@ -626,8 +655,11 @@ graph LR
    in `ImdbApiClient`/`ApiKeyRotator` — both apply to the imdb8 client, which
    [ADR-0027](adr/0027-tmdb-as-sole-data-provider.md) retires outright, so neither is
    being hardened in place. → [ADR-0011](adr/0011-api-key-pool-rotation.md)
-4. **Failed records vanish.** Per-record `catch` + `log.error` with no DLQ.
-   → [ADR-0020](adr/0020-dead-letter-topic.md)
+4. **Failed records are skipped, not retried.** A record that throws isn't committed,
+   but the next successful record in the same partition commits past it, so it's never
+   redelivered, even though the code comment says it will be. Transient failures (such as
+   Cassandra briefly down) are therefore lost too, not just poison records.
+   → [§7.2](#72-where-the-guarantee-breaks-failed-records), [ADR-0020](adr/0020-dead-letter-topic.md)
 5. **Almost no tests.** Only the wire format is tested (`imdb-common`); the producer
    and consumers have none.
 6. **`SimpleStrategy` RF=1** — no replication, single point of data loss.

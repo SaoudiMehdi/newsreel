@@ -343,12 +343,14 @@ kafka.broker=localhost:9092
 kafka.topic.actor=ActorTopic
 kafka.topic.news=NewsTopic
 
+# One consumer group per consumer (ADR-0026) — offsets are committed after each write
+kafka.consumer.group.actor=imdb-actor-consumer
+kafka.consumer.group.news=imdb-news-consumer
+
 cassandra.host=localhost
 cassandra.port=9042
+# Used by every statement (schema creation, bulk load, both consumers)
 cassandra.keyspace=imdb_keyspace2
-
-spark.batch.duration.ms=20000
-spark.checkpoint.dir=/tmp/spark-checkpoint
 
 csv.actors=src/main/resources/actor/mostPopularCelebs.csv
 csv.movies=src/main/resources/movie/knownMovies.csv
