@@ -395,6 +395,10 @@ be run from their own directories.
 mvn clean install
 ```
 
+GitHub Actions runs the same build on every pull request (`CI`). It also runs the whole
+Compose stack and checks what reaches Cassandra (`End-to-end`) on pull requests that
+change code, and weekly ([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md)).
+
 #### 3. Initialize the Cassandra schema
 
 ```bash

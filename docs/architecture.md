@@ -662,12 +662,17 @@ graph LR
 
 **Remaining**, ordered by impact:
 
-1. **Nothing has run end-to-end.** Each component is unit-tested, and a scratch check ran
-   the live feeds against the live index without Kafka (36 of 67 articles matched), but no
-   full run against Kafka and Cassandra has happened ([ADR-0034](adr/0034-docker-compose-kraft-java21.md)).
-2. **Matching is name-only.** Mentions count as matches, namesakes both get the article,
-   spellings other than the index label are missed, and single-word names are skipped.
-   → [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)
+1. **End-to-end runs only in CI.** The `End-to-end` GitHub Actions workflow starts the
+   whole Compose stack and checks the index, birthdays, matched news and roles in
+   Cassandra, on code PRs and weekly
+   ([ADR-0040](adr/0040-end-to-end-checks-in-github-actions.md)). It depends on live
+   QLever and feeds, and there's still no long-running deployment.
+2. **Matching is name-based.** Mentions are labelled (`subject` / `mentioned`), and a
+   namesake is dropped when a better-known actor has the same name
+   ([ADR-0039](adr/0039-free-rule-based-role-classifier.md): 81% precision on "about this
+   actor", vs 60% before). Still missed: subjects named only in the summary, namesakes
+   whose counterpart isn't indexed, other spellings and single-word names.
+   → [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md), [comparison](news-role-comparison.md)
 3. **The index favours "notable people who acted"** (politicians outrank actors by
    sitelinks), depends on QLever with no fallback, never removes anyone, and `IndexSync`
    isn't scheduled. → [ADR-0035](adr/0035-qlever-for-the-actor-index.md)
