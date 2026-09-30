@@ -14,9 +14,9 @@ public class KeyspaceCreator {
         try (CassandraConnector connector = new CassandraConnector()) {
             connector.connectdb(host, port);
             connector.getSession().execute(
-                "CREATE KEYSPACE IF NOT EXISTS imdb_keyspace2 WITH " +
+                "CREATE KEYSPACE IF NOT EXISTS " + CassandraConnector.KEYSPACE + " WITH " +
                 "replication = {'class':'SimpleStrategy','replication_factor':1}");
-            log.info("Keyspace imdb_keyspace2 created (or already exists).");
+            log.info("Keyspace {} created (or already exists).", CassandraConnector.KEYSPACE);
         }
     }
 }

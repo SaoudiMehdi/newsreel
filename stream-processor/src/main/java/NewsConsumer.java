@@ -37,10 +37,9 @@ import java.util.stream.Stream;
  *
  * Tag extraction is still the stopword-filtered word-frequency approach from ADR-0015,
  * kept here as a working placeholder so this module stays functional without any new
- * API keys. ADR-0028 proposes replacing this with one inline LLM call that both
- * disambiguates the article against the actor and produces entities/summary/sentiment/
- * category — that change needs a general news API and an LLM provider key and is a
- * separate pass, not part of this one.
+ * API keys. ADR-0033 (proposed) replaces this whole class with a NewsMatcher that
+ * matches RSS articles against the Wikidata actor index (ADR-0032) and drops the tags;
+ * ADR-0028's inline LLM call is deferred, not planned.
  */
 public class NewsConsumer implements Runnable {
 
@@ -63,8 +62,8 @@ public class NewsConsumer implements Runnable {
         if (consumer != null) consumer.wakeup();
     }
 
-    // TODO(ADR-0028): replace with an inline agent call — relevance decision plus
-    // entities/summary/sentiment/category — instead of word-frequency counting.
+    // TODO(ADR-0033): removed along with this class when NewsMatcher lands — the feed's
+    // own summary replaces word-frequency tags.
     private String processBody(String body) {
         Map<String, Integer> freq = new HashMap<>();
         Stream.of(body.toLowerCase().split("[^a-zA-Z]"))
@@ -108,7 +107,7 @@ public class NewsConsumer implements Runnable {
             connector.connectdb(CASSANDRA_HOST, CASSANDRA_PORT);
 
             final String insertQuery =
-                "INSERT INTO imdb_keyspace2.newsTable (id, body, head, link, id_actor, publishTime, common_words) VALUES (?,?,?,?,?,?,?)";
+                "INSERT INTO " + CassandraConnector.KEYSPACE + ".newsTable (id, body, head, link, id_actor, publishTime, common_words) VALUES (?,?,?,?,?,?,?)";
             PreparedStatement ps = connector.getSession().prepare(insertQuery);
 
             while (running) {

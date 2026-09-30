@@ -33,7 +33,7 @@ public class CsvDataLoader {
     }
 
     public void insertMovies(CassandraConnector connector) {
-        final String query = "INSERT INTO imdb_keyspace2.movies (idMovie, rating, title, releaseDate, runningTimeInMinutes) VALUES (?,?,?,?,?)";
+        final String query = "INSERT INTO " + CassandraConnector.KEYSPACE + ".movies (idMovie, rating, title, releaseDate, runningTimeInMinutes) VALUES (?,?,?,?,?)";
         PreparedStatement ps = connector.getSession().prepare(query);
         try (CSVReader csv = new CSVReader(new FileReader(MOVIES_PATH))) {
             List<String[]> rows = csv.readAll();
@@ -48,7 +48,7 @@ public class CsvDataLoader {
     }
 
     public void insertTopRatedMovies(CassandraConnector connector) {
-        final String query = "INSERT INTO imdb_keyspace2.topRatedMovies (idMovie, ranking) VALUES (?,?)";
+        final String query = "INSERT INTO " + CassandraConnector.KEYSPACE + ".topRatedMovies (idMovie, ranking) VALUES (?,?)";
         PreparedStatement ps = connector.getSession().prepare(query);
         try (CSVReader csv = new CSVReader(new FileReader(TOP_RATED_PATH))) {
             List<String[]> rows = csv.readAll();
@@ -63,7 +63,7 @@ public class CsvDataLoader {
     }
 
     public void insertActors(CassandraConnector connector) {
-        final String query = "INSERT INTO imdb_keyspace2.actors (idActor, name, birthDate, birthPlace, gender) VALUES (?,?,?,?,?)";
+        final String query = "INSERT INTO " + CassandraConnector.KEYSPACE + ".actors (idActor, name, birthDate, birthPlace, gender) VALUES (?,?,?,?,?)";
         PreparedStatement ps = connector.getSession().prepare(query);
         try (CSVReader csv = new CSVReader(new FileReader(MOST_POPULAR_PATH))) {
             List<String[]> rows = csv.readAll();
@@ -78,7 +78,7 @@ public class CsvDataLoader {
     }
 
     public void insertActorMovieLinks(CassandraConnector connector) {
-        final String query = "INSERT INTO imdb_keyspace2.actorMovies (idActor, idMovie) VALUES (?,?)";
+        final String query = "INSERT INTO " + CassandraConnector.KEYSPACE + ".actorMovies (idActor, idMovie) VALUES (?,?)";
         PreparedStatement ps = connector.getSession().prepare(query);
         try (CSVReader csv = new CSVReader(new FileReader(ALL_KNOWN_FOR_PATH))) {
             List<String[]> rows = csv.readAll();

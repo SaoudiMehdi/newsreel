@@ -15,25 +15,25 @@ public class TableCreator {
             connector.connectdb(host, port);
 
             connector.getSession().execute(
-                "CREATE TABLE IF NOT EXISTS imdb_keyspace2.movies " +
+                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".movies " +
                 "(idMovie text, rating text, title text, releaseDate text, runningTimeInMinutes text, " +
                 "PRIMARY KEY (idMovie))");
 
             connector.getSession().execute(
-                "CREATE TABLE IF NOT EXISTS imdb_keyspace2.topRatedMovies " +
+                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".topRatedMovies " +
                 "(idMovie text, ranking text, PRIMARY KEY (idMovie))");
 
             connector.getSession().execute(
-                "CREATE TABLE IF NOT EXISTS imdb_keyspace2.actors " +
+                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".actors " +
                 "(idActor text, name text, birthDate text, birthPlace text, gender text, " +
                 "PRIMARY KEY (idActor))");
 
             connector.getSession().execute(
-                "CREATE TABLE IF NOT EXISTS imdb_keyspace2.actorMovies " +
+                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".actorMovies " +
                 "(idActor text, idMovie text, PRIMARY KEY (idActor, idMovie))");
 
             connector.getSession().execute(
-                "CREATE TABLE IF NOT EXISTS imdb_keyspace2.newsTable " +
+                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".newsTable " +
                 "(id text, body text, head text, link text, id_actor text, publishTime text, common_words text, " +
                 "PRIMARY KEY (id))");
 

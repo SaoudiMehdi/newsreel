@@ -69,7 +69,7 @@ public class ActorConsumer implements Runnable {
             connector.connectdb(CASSANDRA_HOST, CASSANDRA_PORT);
 
             final String insertQuery =
-                "INSERT INTO imdb_keyspace2.actors (idActor, name, birthDate, birthPlace, gender) VALUES (?,?,?,?,?)";
+                "INSERT INTO " + CassandraConnector.KEYSPACE + ".actors (idActor, name, birthDate, birthPlace, gender) VALUES (?,?,?,?,?)";
             PreparedStatement ps = connector.getSession().prepare(insertQuery);
 
             while (running) {
