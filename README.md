@@ -51,7 +51,7 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 **[`docs/architecture.md`](docs/architecture.md)**
 
 📋 **Architecture decisions** — why each choice was made, what was rejected, and what it costs:
-**[`docs/adr/`](docs/adr/README.md)** (34 records; the index marks which are in force, proposed, or superseded).
+**[`docs/adr/`](docs/adr/README.md)** (35 records; the index marks which are in force, proposed, or superseded).
 
 ---
 
@@ -97,6 +97,8 @@ imdb-streaming-pipeline/
 ├── kafka-producer/                  # Maven module — data ingestion
 │   └── src/main/java/
 │       ├── ProducerApplication.java # Entry point
+│       ├── IndexSync.java           # Entry point — actor index from Wikidata via QLever (ADR-0032/0035)
+│       ├── index/                   # WikidataActorQuery, SparqlClient, ActorIndexParser
 │       ├── ActorProducer.java       # Kafka producer — actor events
 │       ├── NewsProducer.java        # Kafka producer — news events (main loop)
 │       ├── api/
@@ -136,7 +138,7 @@ imdb-streaming-pipeline/
 │
 ├── docs/
 │   ├── architecture.md              # Global architecture — C4 views, semantics, limitations
-│   └── adr/                         # Architecture decision records (0001–0034)
+│   └── adr/                         # Architecture decision records (0001–0035)
 │       ├── README.md                # Index + how to write one
 │       └── 0000-template.md
 │
@@ -162,7 +164,16 @@ The Kafka wire contract and the shared config loader. Both deployables depend on
 
 ### kafka-producer
 
-Responsible for all data ingestion from the IMDb Alternative API.
+Responsible for data ingestion: the actor index from Wikidata, and news from the IMDb
+Alternative API (being replaced, see [ADR-0033](docs/adr/0033-news-first-rss-ingestion.md)).
+
+**Actor index (`IndexSync`, run daily):** one SPARQL query to [QLever](https://qlever.dev)
+(live Wikidata) returns every person with an actor occupation, an IMDb id, a full birth
+date and at least `index.minSitelinks` Wikipedia sitelinks: about 79,000 people, in 6–13 s.
+Each one is published to the compacted `ActorTopic`, keyed by IMDb id. A truncated or
+inconsistent response is rejected as a whole, and nothing is published.
+`--dry-run` fetches and parses without Kafka
+([ADR-0032](docs/adr/0032-wikidata-actor-index.md), [ADR-0035](docs/adr/0035-qlever-for-the-actor-index.md)).
 
 **Real-time flow (streaming):**
 1. `ProducerApplication` starts `NewsProducer` in a dedicated thread with a JVM shutdown hook
@@ -243,8 +254,25 @@ KeyspaceCreator → TableCreator → CsvDataLoader
 | `idActor` (PK) | text | IMDb actor ID (e.g. `nm0000123`) |
 | `name` | text | Full name |
 | `birthDate` | text | ISO date string |
-| `birthPlace` | text | City, country |
-| `gender` | text | `male` / `female` |
+| `birthPlace` | text | City, country (imdb8 records only) |
+| `gender` | text | `male` / `female` (imdb8 records only) |
+| `wikidataId` | text | Wikidata item, e.g. `Q132616` (index records only) |
+| `deathDate` | text | ISO date, if deceased (index records only) |
+| `sitelinks` | text | Wikipedia sitelink count, the notability measure (index records only) |
+| `tmdbId` | text | TMDB person id, kept for later enrichment (index records only) |
+
+Each record writes only the fields it carries, so the two sources never blank each other out.
+
+#### `actors_by_birthday`
+| Column | Type | Description |
+|---|---|---|
+| `monthDay` (partition key) | text | `MM-DD` |
+| `sitelinks` (clustering, DESC) | int | Notability; an `int` so it sorts numerically |
+| `idActor` (clustering) | text | IMDb actor ID |
+| `name`, `birthDate`, `deathDate` | text | Denormalised for the birthday view |
+
+`SELECT * FROM actors_by_birthday WHERE monthDay = '09-28'` gives today's actors, most
+notable first, from one partition ([ADR-0032](docs/adr/0032-wikidata-actor-index.md)).
 
 #### `movies`
 | Column | Type | Description |
@@ -284,7 +312,7 @@ KeyspaceCreator → TableCreator → CsvDataLoader
 
 | Topic | Producer | Consumer | Message format | Key |
 |---|---|---|---|---|
-| `ActorTopic` | `ActorProducer` | `ActorConsumer` | JSON (Actor) | `idActor` |
+| `ActorTopic` (compacted) | `IndexSync`, `ActorProducer` | `ActorConsumer` | JSON (Actor) | `idActor` |
 | `NewsTopic` | `NewsProducer` | `NewsConsumer` | JSON (News) | news `id` |
 
 **Actor JSON example:**
@@ -336,6 +364,11 @@ csv.movies=src/main/resources/movie/knownMovies.csv
 csv.actorMovies=src/main/resources/movie_actor/actorKnownFor.csv
 csv.filmography=src/main/resources/movie_actor/allFilmography.csv
 actors.max=6
+
+# Actor index (ADR-0032/0035)
+index.endpoint=https://qlever.dev/api/wikidata
+index.minSitelinks=5
+index.timeoutSeconds=120
 ```
 
 ### stream-processor — `config.properties`
@@ -372,7 +405,8 @@ JVMs). This has been built and statically validated, but not yet run end-to-end;
 [ADR-0034](docs/adr/0034-docker-compose-kraft-java21.md).
 
 ```bash
-docker compose up -d --build                    # Kafka (KRaft), topics, Cassandra + seed data, both consumers
+docker compose up -d --build                    # Kafka (KRaft), topics, Cassandra + seed data, actor index, both consumers
+docker compose run --rm index-sync             # refresh the actor index (daily; outbound HTTPS to QLever)
 IMDB_API_KEYS=key1,key2 docker compose --profile producer up -d   # also run the producer
 docker compose logs -f actor-consumer news-consumer
 docker compose down -v                          # stop and delete all data
@@ -412,8 +446,8 @@ bin/zookeeper-server-start.sh config/zookeeper.properties
 bin/kafka-server-start.sh config/server.properties
 
 # Create topics
-bin/kafka-topics.sh --create --topic ActorTopic --bootstrap-server localhost:9092 --partitions 1 --replication-factor 1
-bin/kafka-topics.sh --create --topic NewsTopic  --bootstrap-server localhost:9092 --partitions 1 --replication-factor 1
+bin/kafka-topics.sh --create --topic ActorTopic --bootstrap-server localhost:9092 --partitions 3 --replication-factor 1 --config cleanup.policy=compact   # compacted: keeps the latest record per actor
+bin/kafka-topics.sh --create --topic NewsTopic  --bootstrap-server localhost:9092 --partitions 3 --replication-factor 1
 
 # Cassandra
 cassandra -f
@@ -443,6 +477,10 @@ Run each entry point from its module's directory. The CSV and stopword paths in
 
 
 ```bash
+# Once, then daily — build the actor index from Wikidata (no API key needed)
+cd kafka-producer
+mvn exec:java -Dexec.mainClass="IndexSync"                       # add -Dexec.args=--dry-run to only fetch and parse
+
 # Terminal 1 — start Kafka producer (real-time streaming)
 cd kafka-producer
 mvn exec:java -Dexec.mainClass="ProducerApplication"
@@ -490,7 +528,7 @@ one driver thread, and Spark/Scala 2.10/the old Kafka client are gone entirely.
 | Document | Contents |
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Why the architecture exists, C4 views, runtime sequences, data architecture, delivery semantics, failure modes, scaling model, quality attributes, known limitations, target architecture |
-| [`docs/adr/`](docs/adr/README.md) | 34 architecture decision records |
+| [`docs/adr/`](docs/adr/README.md) | 35 architecture decision records |
 
 ### Already implemented
 
@@ -513,7 +551,7 @@ collected history. This replaces the earlier TMDB + per-actor news search + LLM 
 | Order | Change | ADR |
 |---|---|---|
 | 1 | Docker Compose: local Kafka + Cassandra in one command — **written, not yet run end-to-end** | [0021](docs/adr/0021-docker-compose-local-environment.md), as amended by [0034](docs/adr/0034-docker-compose-kraft-java21.md) |
-| 2 | Actor index and birthdays from Wikidata; compacted `ActorTopic`; `actors_by_birthday` | [0032](docs/adr/0032-wikidata-actor-index.md) |
+| 2 | Actor index and birthdays from Wikidata; compacted `ActorTopic`; `actors_by_birthday` — **built (IndexSync via QLever), not yet run end-to-end**; `NewsProducer` still picks actors the old way until 0033 | [0032](docs/adr/0032-wikidata-actor-index.md), as amended by [0035](docs/adr/0035-qlever-for-the-actor-index.md) |
 | 3 | News-first: RSS `FeedPoller` → `NewsMatcher` → `news_by_actor`; retire the imdb8 clients and CSV tier | [0033](docs/adr/0033-news-first-rss-ingestion.md) |
 | — | Migrate to the DataStax Java Driver 4.x — not urgent, tracked so it isn't forgotten | [0030](docs/adr/0030-datastax-driver-4-migration.md) |
 | deferred | LLM relevance call inside `NewsMatcher`, only if measured precision is poor | [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md) |

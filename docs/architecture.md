@@ -199,6 +199,7 @@ graph TB
 |---|---|---|---|
 | `kafka-producer` | `ProducerApplication` | Poll the API, cache actors locally, publish actor and news events on a wall-clock schedule | [ADR-0012](adr/0012-csv-local-cache-tier.md), [ADR-0014](adr/0014-wall-clock-news-replay-scheduler.md) |
 | `kafka-producer` (batch) | `api.DataSeedRunner` | One-off bulk pulls into CSV. Not part of the streaming path | [ADR-0012](adr/0012-csv-local-cache-tier.md) |
+| `kafka-producer` (index) | `IndexSync` | Daily: one SPARQL query to QLever (live Wikidata) → about 79k actors → compacted `ActorTopic` | [ADR-0032](adr/0032-wikidata-actor-index.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md) |
 | Kafka | external | Durable, replayable decoupling buffer | [ADR-0003](adr/0003-kafka-as-ingestion-buffer.md), [ADR-0004](adr/0004-topic-per-entity-keyed-by-id.md) |
 | `stream-processor` | `ActorConsumer` | `ActorTopic` → `actors` table; consumer group `imdb-actor-consumer` | [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md), [ADR-0017](adr/0017-one-spark-application-per-topic.md) (one process per topic, carried forward) |
 | `stream-processor` | `NewsConsumer` | `NewsTopic` → tag extraction → `newsTable`; consumer group `imdb-news-consumer` | [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md), [ADR-0015](adr/0015-frequency-based-tag-extraction.md) |
@@ -239,6 +240,7 @@ ProducerApplication ──▶ NewsProducer (Runnable, own thread + shutdown hook
 | `ApiKeyRotator` | `work/ApiKeyRotator.java` | Standalone key-health probe against a fixed test URL |
 | `api/actor/*`, `api/movie/*` | 12 clients | One class per API endpoint, each returning domain objects or writing CSV |
 | `util/{Movie,SimpleDate}` | | Producer-only models (not on the wire) |
+| `IndexSync`, `index/*` | `IndexSync.java`, `index/` | `WikidataActorQuery` (QLever SPARQL), `SparqlClient` (JDK HTTP), `ActorIndexParser` (rejects truncated or inconsistent responses as a whole); `--dry-run` without Kafka |
 | `AppConfig`, `Actor`, `News`, `Topics` | `imdb-common` | Shared config loader and wire contract, see §4.3 |
 
 The one-class-per-endpoint layout is what makes [ADR-0011](adr/0011-api-key-pool-rotation.md)
@@ -425,7 +427,8 @@ erDiagram
 
 | Table | Partition key | Clustering | Query it answers |
 |---|---|---|---|
-| `actors` | `idActor` | — | Actor profile by ID |
+| `actors` | `idActor` | — | Actor profile by ID; each source writes only its own fields (imdb8: birthPlace/gender; index: wikidataId/deathDate/sitelinks/tmdbId) |
+| `actors_by_birthday` | `monthDay` | `sitelinks DESC`, `idActor` | Actors born on a given day, most notable first; the consumer deletes a stale row when sitelinks or the birth date change ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)) |
 | `movies` | `idMovie` | — | Movie metadata by ID |
 | `topRatedMovies` | `idMovie` | — | Is this movie in the top 250, and where |
 | `actorMovies` | `idActor` | `idMovie` | Filmography for an actor |
@@ -948,3 +951,10 @@ filmographies until a later decision brings them back.
 since everything after it needs a local Kafka and Cassandra. Then 0032 (`IndexSync` +
 `ActorConsumer`), then 0033 (`FeedPoller`, then `NewsMatcher`). The imdb8 clients and the
 CSV tier are removed last, once nothing reads them.
+
+**Status (2026-09-30):** Docker Compose is written ([0034](adr/0034-docker-compose-kraft-java21.md)),
+and 0032 is built as amended by [0035](adr/0035-qlever-for-the-actor-index.md). Wikidata's
+own query service couldn't return the index (the full query and the per-month fallback
+both came back truncated after 60 s), so `IndexSync` queries QLever instead: one query
+returns about 79k actors in 6–13 s. Neither has been run end-to-end against Kafka and
+Cassandra yet. `NewsProducer` still selects actors the old way until 0033 replaces it.

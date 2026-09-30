@@ -79,6 +79,7 @@ feed into.
 | [0029](0029-java-21-and-dependency-refresh.md) | Upgrade to Java 21 and refresh dependency versions | **Accepted** |
 | [0031](0031-shared-module-owns-wire-codec.md) | Implement ADR-0024 with parent-managed versions and a codec-owning shared module | **Accepted** — implements and amends 0024 |
 | [0034](0034-docker-compose-kraft-java21.md) | Implement ADR-0021 with KRaft Kafka and Java 21 images | **Accepted** — implements and amends 0021; not yet run end-to-end |
+| [0035](0035-qlever-for-the-actor-index.md) | Query the actor index through QLever | **Accepted** — implements and amends 0032; not yet run end-to-end |
 
 ### Proposed — not implemented
 
