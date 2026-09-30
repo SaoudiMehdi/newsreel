@@ -1,8 +1,12 @@
 # Local development stack (ADR-0021, as implemented by ADR-0034). Not a production setup.
 #
-#   docker compose up -d --build                  infrastructure + schema/seed + both consumers
-#   docker compose --profile producer up -d       also the producer (needs IMDB_API_KEYS)
+#   docker compose up -d --build                  the whole pipeline: infrastructure, schema + seed,
+#                                                 actor index, feed poller, actor consumer, news matcher
+#   docker compose run --rm index-sync            refresh the actor index (daily)
 #   docker compose down -v                        stop and delete all data (clean slate)
+#
+# No API key is needed anywhere: the index comes from Wikidata via QLever and the news from
+# public RSS feeds (ADR-0032 to ADR-0036). Only outbound HTTPS is required.
 #
 # Host ports: Kafka localhost:9092, Cassandra localhost:9042, so the modules can also be run
 # from the IDE or with `mvn exec:java` against this stack using the default config.properties.
@@ -120,13 +124,14 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  news-consumer:
+  # Matches every NewsTopic article against the actor index read from ActorTopic (ADR-0033).
+  news-matcher:
     <<: *app
     build:
       context: .
       target: stream-processor
     image: imdb-streaming-pipeline/stream-processor:dev
-    command: ["NewsConsumer"]
+    command: ["NewsMatcher"]
     depends_on: *consumer-deps
     restart: unless-stopped
 
@@ -145,21 +150,15 @@ services:
         condition: service_completed_successfully
     restart: "no"
 
-  kafka-producer:
+  # Polls the entertainment RSS feeds every news.pollMinutes into NewsTopic (ADR-0033).
+  # No API key needed, only outbound HTTPS.
+  feed-poller:
     <<: *app
-    profiles: ["producer"]
     build:
       context: .
       target: kafka-producer
     image: imdb-streaming-pipeline/kafka-producer:dev
     command: ["ProducerApplication"]
-    environment:
-      <<: *app-env
-      # From the host shell or a git-ignored .env; never baked into the image (ADR-0013).
-      IMDB_API_KEYS: ${IMDB_API_KEYS:-}
-    volumes:
-      # The actor cache is appended to at runtime (ADR-0012); keep it on the host.
-      - ./kafka-producer/src/main/resources/actor:/app/src/main/resources/actor
     depends_on:
       kafka-init:
         condition: service_completed_successfully
