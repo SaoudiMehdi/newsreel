@@ -41,12 +41,6 @@
             <artifactId>cassandra-driver-extras</artifactId>
         </dependency>
 
-        <!-- CSV -->
-        <dependency>
-            <groupId>com.opencsv</groupId>
-            <artifactId>opencsv</artifactId>
-        </dependency>
-
         <!-- Logging -->
         <dependency>
             <groupId>org.slf4j</groupId>

@@ -29,11 +29,9 @@
              in DEBUG logs) -->
         <kafka.version>4.0.2</kafka.version>
         <cassandra-driver.version>3.11.5</cassandra-driver.version>
-        <unirest.version>1.4.9</unirest.version>
         <!-- 2.18.11: fixes Dependabot alerts #66-#75 (first fully patched release: 2.18.10) -->
         <jackson.version>2.18.11</jackson.version>
         <orgjson.version>20250107</orgjson.version>
-        <opencsv.version>5.10</opencsv.version>
         <slf4j.version>2.0.16</slf4j.version>
         <logback.version>1.5.12</logback.version>
         <junit.version>4.13.2</junit.version>
@@ -73,16 +71,6 @@
                 <version>${cassandra-driver.version}</version>
             </dependency>
 
-            <!-- HTTP client — NOT bumped: com.mashape.unirest is an abandoned coordinate
-                 (superseded years ago by com.konghq:unirest-java, itself a breaking API
-                 change). Not worth migrating: these client classes are retired outright by
-                 ADR-0027 (TMDB swap), which is where the replacement HTTP client is chosen. -->
-            <dependency>
-                <groupId>com.mashape.unirest</groupId>
-                <artifactId>unirest-java</artifactId>
-                <version>${unirest.version}</version>
-            </dependency>
-
             <!-- Jackson isn't used by our code: it's a runtime dependency of
                  cassandra-driver-core 3.x. Managed here (via the BOM, so databind, core and
                  annotations stay on one patch release) because the driver's own declared
@@ -98,11 +86,6 @@
                 <groupId>org.json</groupId>
                 <artifactId>json</artifactId>
                 <version>${orgjson.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.opencsv</groupId>
-                <artifactId>opencsv</artifactId>
-                <version>${opencsv.version}</version>
             </dependency>
 
             <dependency>
