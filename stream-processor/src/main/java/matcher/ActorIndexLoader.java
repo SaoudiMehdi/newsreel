@@ -80,7 +80,8 @@ public final class ActorIndexLoader implements Runnable {
         }
         try {
             Actor actor = Actor.fromJson(record.value());
-            index.put(actor.getId(), actor.getName());
+            Integer sitelinks = actor.getSitelinks();
+            index.put(actor.getId(), actor.getName(), sitelinks == null ? 0 : sitelinks);
         } catch (RuntimeException e) {
             // A record that can't be decoded can't be matched; the index is best-effort.
             log.debug("Skipping undecodable actor record {}@{}: {}", record.partition(), record.offset(), e.getMessage());

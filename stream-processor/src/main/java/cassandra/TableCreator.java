@@ -50,9 +50,11 @@ public class TableCreator {
             // UTC text, which sorts chronologically.
             connector.getSession().execute(
                 "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".news_by_actor " +
-                "(idActor text, publishedAt text, newsId text, title text, link text, source text, " +
+                "(idActor text, publishedAt text, newsId text, title text, link text, source text, role text, " +
                 "PRIMARY KEY ((idActor), publishedAt, newsId)) " +
                 "WITH CLUSTERING ORDER BY (publishedAt DESC, newsId ASC)");
+            // ADR-0039: subject or mentioned. Rows written before it have no role.
+            addMissingColumns(connector, "news_by_actor", "role");
 
             log.info("All tables created (or already exist).");
         }

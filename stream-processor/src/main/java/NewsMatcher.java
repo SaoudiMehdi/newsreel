@@ -8,6 +8,8 @@ import com.imdb.common.model.Article;
 import consumer.CommitAfterWriteLoop;
 import matcher.ActorIndexLoader;
 import matcher.NameIndex;
+import matcher.RoleClassifier;
+import matcher.RoleClassifier.Role;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.errors.WakeupException;
@@ -19,7 +21,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -32,7 +35,9 @@ import java.util.concurrent.TimeUnit;
  * - The actor index is read from the compacted ActorTopic into memory ({@link ActorIndexLoader})
  *   and kept up to date while this runs.
  * - Matched articles go to {@code news} (by id) and {@code news_by_actor} (one row per actor,
- *   newest first). Unmatched articles are not stored: they stay in NewsTopic until retention,
+ *   newest first), with each actor's {@code role}: subject or mentioned ({@link RoleClassifier},
+ *   ADR-0039). A namesake that loses to a better-known actor of the same name isn't stored.
+ *   Unmatched articles are not stored: they stay in NewsTopic until retention,
  *   so growing the index and resetting this consumer group re-matches them (ADR-0002).
  * - Records go through {@link CommitAfterWriteLoop}, as in ActorConsumer.
  */
@@ -96,27 +101,33 @@ public class NewsMatcher implements Runnable {
             PreparedStatement insertNews = session.prepare(
                 "INSERT INTO " + ks + ".news (id, link, title, summary, source, publishedAt) VALUES (?,?,?,?,?,?)");
             PreparedStatement insertNewsByActor = session.prepare(
-                "INSERT INTO " + ks + ".news_by_actor (idActor, publishedAt, newsId, title, link, source) VALUES (?,?,?,?,?,?)");
+                "INSERT INTO " + ks + ".news_by_actor (idActor, publishedAt, newsId, title, link, source, role) VALUES (?,?,?,?,?,?,?)");
 
             loop = new CommitAfterWriteLoop("NewsMatcher", consumer, record -> {
                 Article article = Article.fromJson(record.value());
                 // Title and summary are matched separately, so a name can't be formed from
                 // the last word of the title and the first word of the summary.
-                Set<String> actors = new LinkedHashSet<>(index.match(article.title()));
-                actors.addAll(index.match(article.summary()));
+                Set<String> inTitle = index.match(article.title());
+                Set<String> inSummary = index.match(article.summary());
+                Map<String, Role> actors = RoleClassifier.classify(inTitle, inSummary, index);
                 if (actors.isEmpty()) {
                     log.debug("No actor in: {}", article.title());
                     return;
                 }
                 String publishedAt = article.publishedAt() != null ? article.publishedAt()
                         : Instant.ofEpochMilli(record.timestamp()).truncatedTo(ChronoUnit.SECONDS).toString();
-                for (String idActor : actors) {
-                    session.execute(insertNewsByActor.bind(idActor, publishedAt, article.id(),
-                                                           article.title(), article.link(), article.source()));
+                for (Map.Entry<String, Role> actor : actors.entrySet()) {
+                    session.execute(insertNewsByActor.bind(actor.getKey(), publishedAt, article.id(),
+                                                           article.title(), article.link(), article.source(),
+                                                           actor.getValue().value()));
                 }
                 session.execute(insertNews.bind(article.id(), article.link(), article.title(),
                                                 article.summary(), article.source(), publishedAt));
                 log.info("Matched {} actor(s) {} in: {}", actors.size(), actors, article.title());
+                Set<String> dropped = new HashSet<>(inTitle);
+                dropped.addAll(inSummary);
+                dropped.removeAll(actors.keySet());
+                if (!dropped.isEmpty()) log.info("Dropped namesake(s) {} in: {}", dropped, article.title());
             }, e -> e instanceof DriverException, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
 
             if (running) loop.run();

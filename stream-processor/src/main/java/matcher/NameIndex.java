@@ -15,8 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * ADR-0033 flagged one regex per name as too slow beyond a few thousand names.
  *
  * Single-word names ("Zendaya", "Madonna") are not indexed in v1: the spike's only false
- * positive was one. Two actors with the same name both match; telling them apart is left
- * to a later step (ADR-0028's LLM call is deferred).
+ * positive was one. Two actors with the same name both match; {@link RoleClassifier} keeps
+ * the better-known one, using the Wikipedia sitelinks stored here (ADR-0039).
  */
 public final class NameIndex {
 
@@ -24,6 +24,7 @@ public final class NameIndex {
 
     private final Map<String, Set<String>> idsByName = new ConcurrentHashMap<>();
     private final Map<String, String> nameById = new ConcurrentHashMap<>();
+    private final Map<String, Integer> sitelinksById = new ConcurrentHashMap<>();
 
     /**
      * Adds or updates an actor. A renamed actor is removed from its old name.
@@ -31,6 +32,15 @@ public final class NameIndex {
      * @return false if the name can't be matched (one word, or longer than {@link #MAX_NAME_TOKENS})
      */
     public boolean put(String idActor, String name) {
+        return put(idActor, name, 0);
+    }
+
+    /**
+     * Adds or updates an actor with its Wikipedia sitelink count, used to rank namesakes.
+     *
+     * @return false if the name can't be matched (one word, or longer than {@link #MAX_NAME_TOKENS})
+     */
+    public boolean put(String idActor, String name, int sitelinks) {
         List<String> tokens = Tokens.ofName(name);
         String key = Tokens.key(tokens);
         String previous = nameById.get(idActor);
@@ -39,21 +49,34 @@ public final class NameIndex {
         }
         if (tokens.size() < 2 || tokens.size() > MAX_NAME_TOKENS) {
             nameById.remove(idActor);
+            sitelinksById.remove(idActor);
             return false;
         }
         idsByName.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(idActor);
         nameById.put(idActor, key);
+        sitelinksById.put(idActor, sitelinks);
         return true;
     }
 
     /** Removes an actor, e.g. on a tombstone in the compacted ActorTopic. */
     public void remove(String idActor) {
         String key = nameById.remove(idActor);
+        sitelinksById.remove(idActor);
         if (key != null) remove(idActor, key);
     }
 
     public int size() {
         return nameById.size();
+    }
+
+    /** @return the indexed name key of an actor (tokens joined by spaces), or null */
+    public String nameKey(String idActor) {
+        return nameById.get(idActor);
+    }
+
+    /** @return the actor's Wikipedia sitelink count, 0 if unknown */
+    public int sitelinks(String idActor) {
+        return sitelinksById.getOrDefault(idActor, 0);
     }
 
     /** @return the IMDb ids of every indexed actor whose full name appears in the text */
