@@ -1,0 +1,151 @@
+package consumer;
+
+import org.apache.kafka.clients.consumer.CommitFailedException;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.RebalanceInProgressException;
+import org.apache.kafka.common.errors.WakeupException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Duration;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/**
+ * The poll → handle → commit loop shared by ActorConsumer and NewsConsumer (ADR-0026).
+ *
+ * An offset is committed only once its record is handled, and a record is never
+ * committed past while it can still succeed. Failures split two ways:
+ *
+ * - Transient (isTransient: e.g. Cassandra unreachable): the partition is rewound to the
+ *   failed record and paused, with exponential backoff. Later records in that partition
+ *   wait, so nothing commits past the failure, and the record is retried until it
+ *   succeeds. Other partitions keep flowing.
+ * - Anything else (e.g. malformed JSON): retrying can never succeed, so the record is
+ *   logged and deliberately committed past instead of wedging the partition.
+ *
+ * Before this class, a failed record was simply not committed, and the next successful
+ * record in the same partition committed past it, so transient failures were lost too.
+ */
+public final class CommitAfterWriteLoop {
+
+    @FunctionalInterface
+    public interface RecordHandler {
+        void handle(ConsumerRecord<String, String> record) throws Exception;
+    }
+
+    private static final Logger log = LoggerFactory.getLogger(CommitAfterWriteLoop.class);
+
+    private final String name;
+    private final Consumer<String, String> consumer;
+    private final RecordHandler handler;
+    private final Predicate<Exception> isTransient;
+    private final Duration pollTimeout;
+    private final Duration initialBackoff;
+    private final Duration maxBackoff;
+
+    private final Set<TopicPartition> paused = new HashSet<>();
+    private Duration nextBackoff;
+    private long resumeAtNanos;
+    private volatile boolean running = true;
+
+    public CommitAfterWriteLoop(String name, Consumer<String, String> consumer, RecordHandler handler,
+                                Predicate<Exception> isTransient, Duration pollTimeout,
+                                Duration initialBackoff, Duration maxBackoff) {
+        this.name = name;
+        this.consumer = consumer;
+        this.handler = handler;
+        this.isTransient = isTransient;
+        this.pollTimeout = pollTimeout;
+        this.initialBackoff = initialBackoff;
+        this.maxBackoff = maxBackoff;
+        this.nextBackoff = initialBackoff;
+    }
+
+    /** Polls until {@link #stop()} is called. */
+    public void run() {
+        try {
+            while (running) {
+                pollOnce();
+            }
+        } catch (WakeupException e) {
+            if (running) throw e; // woken up without being asked to stop
+        }
+    }
+
+    /** Safe to call from another thread, e.g. a JVM shutdown hook. */
+    public void stop() {
+        running = false;
+        consumer.wakeup();
+    }
+
+    void pollOnce() {
+        resumeIfDue();
+        ConsumerRecords<String, String> records = consumer.poll(pollTimeout);
+        for (TopicPartition partition : records.partitions()) {
+            for (ConsumerRecord<String, String> record : records.records(partition)) {
+                if (!process(partition, record)) {
+                    break; // partition rewound and paused: the rest of its batch is re-fetched later
+                }
+            }
+        }
+    }
+
+    /** @return false if the partition was rewound and paused, true to continue with it */
+    private boolean process(TopicPartition partition, ConsumerRecord<String, String> record) {
+        try {
+            handler.handle(record);
+            nextBackoff = initialBackoff;
+        } catch (WakeupException e) {
+            throw e;
+        } catch (Exception e) {
+            if (isTransient.test(e)) {
+                rewindAndPause(partition, record.offset(), e);
+                return false;
+            }
+            log.error("{}: skipping record {}@{} that can't be processed ({}): {}",
+                    name, partition, record.offset(), e.getClass().getSimpleName(), e.getMessage());
+        }
+        commit(partition, record.offset() + 1);
+        return true;
+    }
+
+    private void rewindAndPause(TopicPartition partition, long offset, Exception cause) {
+        consumer.seek(partition, offset);
+        consumer.pause(Set.of(partition));
+        paused.add(partition);
+        resumeAtNanos = System.nanoTime() + nextBackoff.toNanos();
+        log.warn("{}: transient failure at {}@{} ({}: {}); retrying in {} ms",
+                name, partition, offset, cause.getClass().getSimpleName(), cause.getMessage(), nextBackoff.toMillis());
+        Duration doubled = nextBackoff.multipliedBy(2);
+        nextBackoff = doubled.compareTo(maxBackoff) > 0 ? maxBackoff : doubled;
+    }
+
+    private void resumeIfDue() {
+        if (paused.isEmpty() || System.nanoTime() < resumeAtNanos) {
+            return;
+        }
+        // A rebalance may have revoked some of them; resume() rejects unassigned partitions.
+        Set<TopicPartition> stillAssigned = new HashSet<>(paused);
+        stillAssigned.retainAll(consumer.assignment());
+        consumer.resume(stillAssigned);
+        paused.clear();
+    }
+
+    private void commit(TopicPartition partition, long nextOffset) {
+        try {
+            consumer.commitSync(Map.of(partition, new OffsetAndMetadata(nextOffset)));
+        } catch (CommitFailedException | RebalanceInProgressException e) {
+            // The partition moved to another instance; it resumes from the last committed
+            // offset and replays this record, which the idempotent upsert absorbs (ADR-0009).
+            log.warn("{}: commit of {}@{} failed during a rebalance; the partition's new owner will replay it",
+                    name, partition, nextOffset - 1);
+        }
+    }
+}

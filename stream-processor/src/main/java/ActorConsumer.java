@@ -1,15 +1,12 @@
 import cassandra.CassandraConnector;
-import com.datastax.driver.core.BoundStatement;
 import com.datastax.driver.core.PreparedStatement;
+import com.datastax.driver.core.exceptions.DriverException;
 import com.imdb.common.config.AppConfig;
 import com.imdb.common.contract.Topics;
 import com.imdb.common.model.Actor;
+import consumer.CommitAfterWriteLoop;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.slf4j.Logger;
@@ -24,11 +21,10 @@ import java.util.Properties;
  * See ADR-0026: Spark was doing no distributed work here, so it's removed rather than
  * upgraded.
  *
- * The offset for a record is committed only after its Cassandra write succeeds. A crash
- * between poll and commit causes that record to be redelivered on restart rather than
- * silently skipped — this is what closes the restart-data-loss gap documented in
- * ADR-0007, and it's safe because writes are idempotent upserts (ADR-0009): reprocessing
- * a record produces the same row.
+ * Records go through {@link CommitAfterWriteLoop}: an offset is committed only after its
+ * Cassandra write succeeds, a Cassandra failure rewinds the partition and retries with
+ * backoff instead of committing past the record, and only a record that can never be
+ * decoded is skipped. Replays are safe because writes are idempotent upserts (ADR-0009).
  */
 public class ActorConsumer implements Runnable {
 
@@ -41,11 +37,12 @@ public class ActorConsumer implements Runnable {
     private static final int    CASSANDRA_PORT = AppConfig.getInt("cassandra.port",           9042);
 
     private volatile boolean running = true;
-    private KafkaConsumer<String, String> consumer;
+    private volatile CommitAfterWriteLoop loop;
 
     public void shutdown() {
         running = false;
-        if (consumer != null) consumer.wakeup();
+        CommitAfterWriteLoop current = loop;
+        if (current != null) current.stop();
     }
 
     private static KafkaConsumer<String, String> createConsumer() {
@@ -62,7 +59,7 @@ public class ActorConsumer implements Runnable {
     @Override
     public void run() {
         log.info("ActorConsumer starting (group={})", GROUP_ID);
-        consumer = createConsumer();
+        KafkaConsumer<String, String> consumer = createConsumer();
         consumer.subscribe(Collections.singletonList(TOPIC));
 
         try (CassandraConnector connector = new CassandraConnector()) {
@@ -72,36 +69,20 @@ public class ActorConsumer implements Runnable {
                 "INSERT INTO " + CassandraConnector.KEYSPACE + ".actors (idActor, name, birthDate, birthPlace, gender) VALUES (?,?,?,?,?)";
             PreparedStatement ps = connector.getSession().prepare(insertQuery);
 
-            while (running) {
-                ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(500));
-                for (ConsumerRecord<String, String> record : records) {
-                    try {
-                        Actor actor = Actor.fromJson(record.value());
+            loop = new CommitAfterWriteLoop("ActorConsumer", consumer, record -> {
+                Actor actor = Actor.fromJson(record.value());
+                connector.getSession().execute(ps.bind(actor.getId(), actor.getName(), actor.getBirthDate(),
+                                                       actor.getBirthPlace(), actor.getGender()));
+                log.info("Actor upserted: {} (partition={} offset={})", actor.getId(), record.partition(), record.offset());
+            }, e -> e instanceof DriverException, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
 
-                        BoundStatement bs = ps.bind(actor.getId(), actor.getName(), actor.getBirthDate(),
-                                                    actor.getBirthPlace(), actor.getGender());
-                        connector.getSession().execute(bs);
-
-                        commitRecord(record);
-                        log.info("Actor upserted: {} (partition={} offset={})", actor.getId(), record.partition(), record.offset());
-                    } catch (Exception e) {
-                        log.error("Failed to process actor record at offset {}: {}", record.offset(), e.getMessage());
-                        // no commit — record is redelivered on restart, safe under idempotent upsert
-                    }
-                }
-            }
+            if (running) loop.run();
         } catch (WakeupException e) {
             // expected on shutdown()
         } finally {
             consumer.close();
             log.info("ActorConsumer stopped cleanly.");
         }
-    }
-
-    private void commitRecord(ConsumerRecord<String, String> record) {
-        TopicPartition partition = new TopicPartition(record.topic(), record.partition());
-        OffsetAndMetadata offset = new OffsetAndMetadata(record.offset() + 1);
-        consumer.commitSync(Collections.singletonMap(partition, offset));
     }
 
     public static void main(String[] args) {

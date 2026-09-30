@@ -1,15 +1,12 @@
 import cassandra.CassandraConnector;
-import com.datastax.driver.core.BoundStatement;
 import com.datastax.driver.core.PreparedStatement;
+import com.datastax.driver.core.exceptions.DriverException;
 import com.imdb.common.config.AppConfig;
 import com.imdb.common.contract.Topics;
 import com.imdb.common.model.News;
+import consumer.CommitAfterWriteLoop;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.slf4j.Logger;
@@ -32,8 +29,8 @@ import java.util.stream.Stream;
 /**
  * Plain Kafka consumer for NewsTopic — replaces the Spark-based NewsStreamConsumer.
  * See ADR-0026: Spark was doing no distributed work here, so it's removed rather than
- * upgraded. Offset-commit-after-write semantics match ActorConsumer — see that class's
- * javadoc for why that closes the restart-data-loss gap.
+ * upgraded. Records go through {@link CommitAfterWriteLoop}, as in ActorConsumer: commit
+ * after the write, retry Cassandra failures with backoff, skip only undecodable records.
  *
  * Tag extraction is still the stopword-filtered word-frequency approach from ADR-0015,
  * kept here as a working placeholder so this module stays functional without any new
@@ -54,12 +51,13 @@ public class NewsConsumer implements Runnable {
     private static final int    TOP_WORDS      = 10;
 
     private volatile boolean running = true;
-    private KafkaConsumer<String, String> consumer;
+    private volatile CommitAfterWriteLoop loop;
     private Set<String> stopwords = Collections.emptySet();
 
     public void shutdown() {
         running = false;
-        if (consumer != null) consumer.wakeup();
+        CommitAfterWriteLoop current = loop;
+        if (current != null) current.stop();
     }
 
     // TODO(ADR-0033): removed along with this class when NewsMatcher lands — the feed's
@@ -100,7 +98,7 @@ public class NewsConsumer implements Runnable {
         }
 
         log.info("NewsConsumer starting (group={})", GROUP_ID);
-        consumer = createConsumer();
+        KafkaConsumer<String, String> consumer = createConsumer();
         consumer.subscribe(Collections.singletonList(TOPIC));
 
         try (CassandraConnector connector = new CassandraConnector()) {
@@ -110,37 +108,21 @@ public class NewsConsumer implements Runnable {
                 "INSERT INTO " + CassandraConnector.KEYSPACE + ".newsTable (id, body, head, link, id_actor, publishTime, common_words) VALUES (?,?,?,?,?,?,?)";
             PreparedStatement ps = connector.getSession().prepare(insertQuery);
 
-            while (running) {
-                ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(500));
-                for (ConsumerRecord<String, String> record : records) {
-                    try {
-                        News news          = News.fromJson(record.value());
-                        String commonWords = processBody(news.getBody());
+            loop = new CommitAfterWriteLoop("NewsConsumer", consumer, record -> {
+                News news          = News.fromJson(record.value());
+                String commonWords = processBody(news.getBody());
+                connector.getSession().execute(ps.bind(news.getId(), news.getBody(), news.getHead(), news.getLink(),
+                                                       news.getIdActor(), news.getPublishTime(), commonWords));
+                log.info("News upserted: {} (partition={} offset={})", news.getId(), record.partition(), record.offset());
+            }, e -> e instanceof DriverException, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
 
-                        BoundStatement bs = ps.bind(news.getId(), news.getBody(), news.getHead(), news.getLink(),
-                                                    news.getIdActor(), news.getPublishTime(), commonWords);
-                        connector.getSession().execute(bs);
-
-                        commitRecord(record);
-                        log.info("News upserted: {} (partition={} offset={})", news.getId(), record.partition(), record.offset());
-                    } catch (Exception e) {
-                        log.error("Failed to process news record at offset {}: {}", record.offset(), e.getMessage());
-                        // no commit — record is redelivered on restart, safe under idempotent upsert
-                    }
-                }
-            }
+            if (running) loop.run();
         } catch (WakeupException e) {
             // expected on shutdown()
         } finally {
             consumer.close();
             log.info("NewsConsumer stopped cleanly.");
         }
-    }
-
-    private void commitRecord(ConsumerRecord<String, String> record) {
-        TopicPartition partition = new TopicPartition(record.topic(), record.partition());
-        OffsetAndMetadata offset = new OffsetAndMetadata(record.offset() + 1);
-        consumer.commitSync(Collections.singletonMap(partition, offset));
     }
 
     public static void main(String[] args) {
