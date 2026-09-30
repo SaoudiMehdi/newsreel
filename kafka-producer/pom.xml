@@ -15,7 +15,7 @@
     <!-- Versions are managed in the parent POM (ADR-0024) -->
     <dependencies>
 
-        <!-- Wire contract: Actor/News models + JSON codec, AppConfig, topic names -->
+        <!-- Wire contract: Actor/Article models + JSON codec, AppConfig, topic names -->
         <dependency>
             <groupId>projet.stdt</groupId>
             <artifactId>imdb-common</artifactId>
@@ -27,23 +27,11 @@
             <artifactId>kafka-clients</artifactId>
         </dependency>
 
-        <!-- HTTP client — see the parent POM for why this isn't bumped -->
-        <dependency>
-            <groupId>com.mashape.unirest</groupId>
-            <artifactId>unirest-java</artifactId>
-        </dependency>
-
-        <!-- JSON — used directly by the API clients. Previously only arrived transitively
-             via unirest (at a 2016 version); declared so the managed version applies. -->
+        <!-- JSON — used directly by ActorIndexParser (SPARQL results). HTTP is the JDK's
+             java.net.http client, so there is no HTTP library dependency. -->
         <dependency>
             <groupId>org.json</groupId>
             <artifactId>json</artifactId>
-        </dependency>
-
-        <!-- CSV -->
-        <dependency>
-            <groupId>com.opencsv</groupId>
-            <artifactId>opencsv</artifactId>
         </dependency>
 
         <!-- Logging -->
