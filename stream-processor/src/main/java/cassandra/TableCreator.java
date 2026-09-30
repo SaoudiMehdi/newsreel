@@ -47,10 +47,21 @@ public class TableCreator {
                 "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".actorMovies " +
                 "(idActor text, idMovie text, PRIMARY KEY (idActor, idMovie))");
 
+            // ADR-0033: articles matched by NewsMatcher. Replaces newsTable (per-actor imdb8
+            // news with word-frequency tags), which is no longer written; existing data is
+            // left in place rather than dropped.
             connector.getSession().execute(
-                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".newsTable " +
-                "(id text, body text, head text, link text, id_actor text, publishTime text, common_words text, " +
+                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".news " +
+                "(id text, link text, title text, summary text, source text, publishedAt text, " +
                 "PRIMARY KEY (id))");
+
+            // "Latest news for actor X" as one single-partition read. publishedAt is ISO-8601
+            // UTC text, which sorts chronologically.
+            connector.getSession().execute(
+                "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".news_by_actor " +
+                "(idActor text, publishedAt text, newsId text, title text, link text, source text, " +
+                "PRIMARY KEY ((idActor), publishedAt, newsId)) " +
+                "WITH CLUSTERING ORDER BY (publishedAt DESC, newsId ASC)");
 
             log.info("All tables created (or already exist).");
         }

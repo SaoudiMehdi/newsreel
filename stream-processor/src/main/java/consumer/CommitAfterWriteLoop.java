@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * The poll → handle → commit loop shared by ActorConsumer and NewsConsumer (ADR-0026).
+ * The poll → handle → commit loop shared by ActorConsumer and NewsMatcher (ADR-0026).
  *
  * An offset is committed only once its record is handled, and a record is never
  * committed past while it can still succeed. Failures split two ways:

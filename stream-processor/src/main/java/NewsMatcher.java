@@ -1,0 +1,140 @@
+import cassandra.CassandraConnector;
+import com.datastax.driver.core.PreparedStatement;
+import com.datastax.driver.core.Session;
+import com.datastax.driver.core.exceptions.DriverException;
+import com.imdb.common.config.AppConfig;
+import com.imdb.common.contract.Topics;
+import com.imdb.common.model.Article;
+import consumer.CommitAfterWriteLoop;
+import matcher.ActorIndexLoader;
+import matcher.NameIndex;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.errors.WakeupException;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Matches every NewsTopic article against the whole actor index and stores the matches
+ * (ADR-0033). Replaces NewsConsumer: there's no per-actor news fetch any more; FeedPoller
+ * publishes every article from the feeds and the actor link is made here.
+ *
+ * - The actor index is read from the compacted ActorTopic into memory ({@link ActorIndexLoader})
+ *   and kept up to date while this runs.
+ * - Matched articles go to {@code news} (by id) and {@code news_by_actor} (one row per actor,
+ *   newest first). Unmatched articles are not stored: they stay in NewsTopic until retention,
+ *   so growing the index and resetting this consumer group re-matches them (ADR-0002).
+ * - Records go through {@link CommitAfterWriteLoop}, as in ActorConsumer.
+ */
+public class NewsMatcher implements Runnable {
+
+    private static final Logger log = LoggerFactory.getLogger(NewsMatcher.class);
+
+    private static final String BROKER         = AppConfig.get("kafka.broker",              "localhost:9092");
+    private static final String GROUP_ID       = AppConfig.get("kafka.consumer.group.news", "imdb-news-matcher");
+    private static final String CASSANDRA_HOST = AppConfig.get("cassandra.host",            "localhost");
+    private static final int    CASSANDRA_PORT = AppConfig.getInt("cassandra.port",         9042);
+
+    private volatile boolean running = true;
+    private volatile CommitAfterWriteLoop loop;
+    private volatile ActorIndexLoader loader;
+
+    public void shutdown() {
+        running = false;
+        CommitAfterWriteLoop currentLoop = loop;
+        if (currentLoop != null) currentLoop.stop();
+        ActorIndexLoader currentLoader = loader;
+        if (currentLoader != null) currentLoader.stop();
+    }
+
+    private static KafkaConsumer<String, String> createConsumer(String groupId) {
+        Properties props = new Properties();
+        props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, BROKER);
+        if (groupId != null) props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
+        props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        return new KafkaConsumer<>(props);
+    }
+
+    @Override
+    public void run() {
+        NameIndex index = new NameIndex();
+        loader = new ActorIndexLoader(createConsumer(null), Topics.actor(), index);
+        Thread loaderThread = new Thread(loader, "actor-index-loader");
+        loaderThread.setDaemon(true);
+        loaderThread.start();
+        try {
+            while (running && !loader.awaitReady(30, TimeUnit.SECONDS)) {
+                log.info("Waiting for the actor index ({} names loaded so far)...", index.size());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        if (!running) return;
+
+        log.info("NewsMatcher starting (group={}, {} matchable names)", GROUP_ID, index.size());
+        KafkaConsumer<String, String> consumer = createConsumer(GROUP_ID);
+        consumer.subscribe(Collections.singletonList(Topics.news()));
+
+        try (CassandraConnector connector = new CassandraConnector()) {
+            connector.connectdb(CASSANDRA_HOST, CASSANDRA_PORT);
+            Session session = connector.getSession();
+            String ks = CassandraConnector.KEYSPACE;
+            PreparedStatement insertNews = session.prepare(
+                "INSERT INTO " + ks + ".news (id, link, title, summary, source, publishedAt) VALUES (?,?,?,?,?,?)");
+            PreparedStatement insertNewsByActor = session.prepare(
+                "INSERT INTO " + ks + ".news_by_actor (idActor, publishedAt, newsId, title, link, source) VALUES (?,?,?,?,?,?)");
+
+            loop = new CommitAfterWriteLoop("NewsMatcher", consumer, record -> {
+                Article article = Article.fromJson(record.value());
+                // Title and summary are matched separately, so a name can't be formed from
+                // the last word of the title and the first word of the summary.
+                Set<String> actors = new LinkedHashSet<>(index.match(article.title()));
+                actors.addAll(index.match(article.summary()));
+                if (actors.isEmpty()) {
+                    log.debug("No actor in: {}", article.title());
+                    return;
+                }
+                String publishedAt = article.publishedAt() != null ? article.publishedAt()
+                        : Instant.ofEpochMilli(record.timestamp()).truncatedTo(ChronoUnit.SECONDS).toString();
+                for (String idActor : actors) {
+                    session.execute(insertNewsByActor.bind(idActor, publishedAt, article.id(),
+                                                           article.title(), article.link(), article.source()));
+                }
+                session.execute(insertNews.bind(article.id(), article.link(), article.title(),
+                                                article.summary(), article.source(), publishedAt));
+                log.info("Matched {} actor(s) {} in: {}", actors.size(), actors, article.title());
+            }, e -> e instanceof DriverException, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
+
+            if (running) loop.run();
+        } catch (WakeupException e) {
+            // expected on shutdown()
+        } finally {
+            consumer.close();
+            loader.stop();
+            log.info("NewsMatcher stopped cleanly.");
+        }
+    }
+
+    public static void main(String[] args) {
+        NewsMatcher matcher = new NewsMatcher();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            log.info("Shutdown signal received — stopping NewsMatcher...");
+            matcher.shutdown();
+        }, "shutdown-hook"));
+        matcher.run();
+    }
+}
