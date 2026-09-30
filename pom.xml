@@ -14,6 +14,8 @@
         <module>imdb-common</module>
         <module>kafka-producer</module>
         <module>stream-processor</module>
+        <!-- ADR-0038 phase 0: offline evaluation of the enrichment step. Not deployed. -->
+        <module>eval</module>
     </modules>
 
     <properties>

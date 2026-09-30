@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>projet.stdt</groupId>
+        <artifactId>imdb-streaming-pipeline</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
+    <!-- ADR-0038 phase 0: collects real matched articles, holds the verified labels, and
+         compares name-only matching with the Claude enrichment step. Offline tooling: it
+         reuses the pipeline's own feed, index and matching code, and is never deployed. -->
+    <artifactId>eval</artifactId>
+
+    <dependencies>
+        <!-- FeedFetcher / FeedParser, WikidataActorQuery / SparqlClient / ActorIndexParser -->
+        <dependency>
+            <groupId>projet.stdt</groupId>
+            <artifactId>kafka-producer</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- NameIndex / Tokens -->
+        <dependency>
+            <groupId>projet.stdt</groupId>
+            <artifactId>stream-processor</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>projet.stdt</groupId>
+            <artifactId>imdb-common</artifactId>
+        </dependency>
+        <!-- Claude API (ADR-0038). Used only by this offline eval for now. -->
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>2.34.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.json</groupId>
+            <artifactId>json</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
