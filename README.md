@@ -458,8 +458,8 @@ one driver thread, and Spark/Scala 2.10/the old Kafka client are gone entirely.
 2. **The Cassandra driver is still the EOL 3.x line** — deliberately not upgraded alongside
    everything else; it's a full API rewrite, not a version bump.
    → [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md)
-3. **Failed records are logged and dropped**, with no dead-letter path.
-4. **Almost no tests, and no metrics.** Only the wire format is tested (`imdb-common`).
+3. **Records that can't be decoded are logged and skipped**, with no dead-letter path. (Cassandra failures are retried with backoff; nothing commits past them.)
+4. **No integration tests, and no metrics.** Unit tests cover the wire format, CSV writes and the consumer commit/retry loop.
 
 ---
 

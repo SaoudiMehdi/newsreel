@@ -252,11 +252,12 @@ ActorConsumer / NewsConsumer   (main + JVM shutdown hook → shutdown() → cons
     │
     ├─ KafkaConsumer(group.id, enable.auto.commit=false, auto.offset.reset=earliest)
     ├─ CassandraConnector.connectdb() ─▶ Session.prepare(INSERT …)
-    └─ loop: poll(500 ms)
+    └─ CommitAfterWriteLoop: poll(500 ms)                ← consumer/CommitAfterWriteLoop.java
          └─ per record: Actor/News.fromJson()          ← imdb-common codec (ADR-0031)
                         [News only: processBody() → top-10 tags, ADR-0015]
                         session.execute(bound INSERT)   ← idempotent upsert (ADR-0009)
                         commitSync(offset + 1)          ← only after the write (ADR-0026)
+                        on DriverException: seek back + pause + backoff, retry (§7.2)
 ```
 
 | Component | File | Role |
@@ -451,7 +452,7 @@ query-first model needs a second table partitioned by `id_actor` and clustered b
 |---|---|---|
 | API → producer | `api.retry.max=3`, 2 s sleep, key rotation | Best-effort; returns `null` when exhausted |
 | Producer → Kafka | `acks=all`, `retries=3`, `enable.idempotence=true`, async callback | At-least-once without retry duplicates; a send that fails after its retries is logged and lost |
-| Kafka → consumer | `poll()`, auto-commit off, `commitSync(offset + 1)` after each successful write | At-least-once for records that succeed, **including across restarts**; see §7.2 for records that fail |
+| Kafka → consumer | `CommitAfterWriteLoop`: `poll()`, auto-commit off, `commitSync(offset + 1)` after each successful write; a Cassandra failure rewinds and pauses the partition, then retries with backoff | At-least-once, **including across restarts and Cassandra outages**; only records that can't be decoded are skipped (§7.2) |
 | Consumer → Cassandra | Prepared `INSERT` on the primary key | Idempotent upsert: replays converge |
 
 **End to end: at-least-once, made safe by idempotent writes.** Because every write is a
@@ -474,22 +475,32 @@ upsert absorbs them. This is what
 restart resumed from the *latest* offset and silently skipped everything produced while
 the consumer was down.
 
-**A record that fails is skipped, not retried.** When decoding or the write throws, the
-consumer logs the error, does not commit that record, and moves on to the next one. But
-Kafka offsets are per partition, not per record: as soon as a *later* record in the same
-partition succeeds, its `commitSync(offset + 1)` moves the group's committed offset past
-the failed record. The failed record is then never redelivered, even after a restart.
-It's only replayed if the consumer restarts before any later record in that partition
-succeeds. For example, while Cassandra is down, every record fails and nothing is
-committed; restarting the consumer *before* Cassandra returns replays them, but letting
-it keep running means the first success after recovery commits past all of them.
+**Transient failures are retried; nothing commits past them.** Kafka offsets are per
+partition, not per record, so committing any later record in a partition implicitly
+acknowledges every record before it. Both consumers therefore run through
+`consumer.CommitAfterWriteLoop`, which splits failures in two:
 
-So the effective semantics are **at-least-once for records that succeed, at-most-once
-for records that fail**. The in-code comment ("redelivered on restart") describes the
-first case only. Fixing it means stopping on failure rather than moving on: seek back to
-the failed offset and retry with backoff, or route the record to a dead-letter topic
-([ADR-0020](adr/0020-dead-letter-topic.md)) and then commit. See
-[§12](#12-known-limitations).
+| Failure | Classified by | What happens |
+|---|---|---|
+| **Transient**: Cassandra unreachable, timeouts, missing table | the handler throws a Cassandra `DriverException` | The partition is **rewound** to the failed record (`seek`) and **paused**. It resumes after an exponential backoff (1 s doubling to a 30 s cap, reset on the next success), and the same record is retried. Later records in that partition wait, so nothing commits past the failure. Other partitions keep flowing. |
+| **Poison**: malformed JSON, a missing required field | any other exception | Retrying can never succeed, so the record is logged at `ERROR` (partition, offset, exception) and **deliberately committed past**. |
+
+So a Cassandra outage now costs latency, not data: the consumer keeps polling, which
+keeps it in its group and lets it respond to shutdown, but it retries the same record
+until Cassandra returns. A permanent Cassandra-side error, such as a table that doesn't
+exist, also counts as transient. It is retried at the 30 s cap and logged at `WARN` every
+time, until someone fixes it (for example by running `SchemaInitializer`). That's
+deliberate: waiting is the right response to a fixable schema problem, and skipping would
+lose the data.
+
+The one remaining break is by design: **poison records are skipped**, and recorded only
+in the log. [ADR-0020](adr/0020-dead-letter-topic.md)'s dead-letter topic would keep them
+somewhere that can be inspected and replayed. See [§12](#12-known-limitations).
+
+*History:* before `CommitAfterWriteLoop`, a failed record was simply not committed and
+the loop moved on. The next successful record in the partition then committed past it,
+so transient failures were lost as well, even though the code comment claimed they would
+be "redelivered on restart".
 
 ### 7.3 Ordering
 
@@ -500,13 +511,14 @@ preserves per-entity ordering when partitions are added later.
 
 ### 7.4 Error handling
 
-Both consumers wrap per-record work in `try { … } catch (Exception e) { log.error(…) }`
-and don't commit a record that fails. That keeps one bad record from wedging the stream,
-but, as §7.2 explains, the next successful record in the partition commits past it, so a
-failure is effectively a drop. That's right for a poison record (malformed JSON will never
-parse). It's wrong for a transient failure (Cassandra briefly down), which should be
-retried. [ADR-0020](adr/0020-dead-letter-topic.md) proposes a dead-letter topic that
-separates the two.
+Per-record error handling lives in one place, `CommitAfterWriteLoop` (§7.2). Each
+consumer supplies only a handler (decode + write) and a rule saying which exceptions are
+transient: `e instanceof DriverException`. Transient failures pause and retry the
+partition; everything else is logged and skipped, so one malformed record can't wedge
+the stream. The loop is unit-tested against Kafka's `MockConsumer`, with no broker needed:
+retry, blocked commits, skip, backoff, per-partition isolation and shutdown.
+[ADR-0020](adr/0020-dead-letter-topic.md) would add a dead-letter topic for the skipped
+records.
 
 ---
 
@@ -518,8 +530,9 @@ separates the two.
 | Quota response looks like success | `isRateLimited()` inspects `body[0].message` — heuristic, brittle if the API changes shape | — | Should key off HTTP 429 / `x-ratelimit-*` headers |
 | Kafka broker down at startup | `KafkaProducer` construction succeeds; `send()` callbacks fail | `log.error` per record | Records lost after `retries=3` |
 | Kafka down mid-run | Producer buffers, then blocks on `max.block.ms`, then throws | — | No circuit breaker |
-| Cassandra down | `session.execute()` throws inside the per-record `catch`; nothing is committed, but the consumer keeps polling | `log.error` per record | Replayed only if the consumer restarts **before** Cassandra recovers; otherwise the first success afterwards commits past every failed record ([§7.2](#72-where-the-guarantee-breaks-failed-records)) |
-| Malformed JSON | `fromJson()` throws, caught per record, not committed | `log.error` | Skipped once a later record commits: correct for a poison record, but invisible ([ADR-0020](adr/0020-dead-letter-topic.md)) |
+| Cassandra down | `DriverException` → partition rewound and paused, retried with 1–30 s backoff; nothing commits past the failure | `log.warn` per retry | None for data; latency grows until Cassandra returns ([§7.2](#72-where-the-guarantee-breaks-failed-records)) |
+| Cassandra table/keyspace missing | Treated as transient: retried at the 30 s cap until the schema exists | `log.warn` every retry | That partition stalls until someone runs `SchemaInitializer`; no data lost |
+| Malformed JSON / missing field | `fromJson()` throws → logged and deliberately committed past | `log.error` with partition and offset | Record exists only in the log, not inspectable or replayable ([ADR-0020](adr/0020-dead-letter-topic.md)) |
 | Consumer crash / restart | Resumes from the last committed offset; uncommitted records are replayed | — | None: duplicates, absorbed by the idempotent upsert |
 | Consumer group rebalance | Partitions move between instances; the new owner starts from the committed offset | — | Duplicates of in-flight records, absorbed by the upsert |
 | CSV write fails | Actor published to Kafka but not cached → re-fetched next year | `log.error` | Cost is quota, not correctness |
@@ -555,7 +568,8 @@ graph LR
 3. **Then batch the commits.** Each record costs a synchronous Cassandra write *and* a
    synchronous `commitSync`, a broker round trip. Committing once per poll batch, and
    executing writes asynchronously within a batch, removes most of that per-record
-   latency. It should come with the §7.2 fix, since both change the commit logic.
+   latency. The change belongs in `CommitAfterWriteLoop`, and a batch commit must stop at
+   the first record that hasn't succeeded, to keep §7.2's guarantee.
 4. **Then replication.** RF=1 means any node loss is data loss.
 5. **Producer scale-out is last.** Today it's quota-bound, not CPU-bound: every actor costs
    API calls, and discovery state lives in a node-local CSV. §14.6 removes both: an index
@@ -584,7 +598,7 @@ graph LR
 | Lifecycle | JVM shutdown hook in each process. Producer: `shutdown()` → `flush()` + `close()` in `finally`. Consumers: `shutdown()` → `consumer.wakeup()` → `close()` in `finally` | — |
 | Metrics | None | [ADR-0023](adr/0023-observability-stack.md) |
 | Tracing | None | [ADR-0023](adr/0023-observability-stack.md) |
-| Tests | JUnit 4; wire-format tests in `imdb-common` only | — |
+| Tests | JUnit 4: wire format (`imdb-common`), CSV writes (`kafka-producer`), consumer commit/retry loop against `MockConsumer` (`stream-processor`); no integration tests | — |
 | Build | Maven multi-module (parent POM + `imdb-common`), Java 21, one `mvn clean install` at the root | [ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
 | Packaging | `mvn package` + `exec:java`; no fat JAR, no container | [ADR-0021](adr/0021-docker-compose-local-environment.md) |
 
@@ -596,7 +610,7 @@ graph LR
 |---|---|---|---|
 | Ingestion latency | Near-real-time | 1 s scheduler tick + ≤500 ms poll + one write and one commit per record → **about 1–2 s end to end** (estimated from the loop timings, not measured) | `NewsProducer` 1 s tick; `poll(Duration.ofMillis(500))` |
 | Serving latency | < 100 ms point read | Met: single-partition CQL read | Data model [§6.3](#63-physical-tables-and-the-queries-they-serve) |
-| Durability | No loss once in Kafka | Met across restarts; **not met for records that fail**: they're skipped once a later record commits | [§7.2](#72-where-the-guarantee-breaks-failed-records) |
+| Durability | No loss once in Kafka | Met across restarts and Cassandra outages; **deliberately not met for records that can't be decoded** (logged and skipped) | [§7.2](#72-where-the-guarantee-breaks-failed-records) |
 | Availability | Best-effort, dev-grade | Single node everywhere, RF=1 | [§9.1](#91-today) |
 | Upstream cost | Minimise API calls | Met — CSV cache + key rotation | [ADR-0011](adr/0011-api-key-pool-rotation.md), [ADR-0012](adr/0012-csv-local-cache-tier.md) |
 | Operability | — | **Weak**: no metrics, no health checks, manual startup | [ADR-0023](adr/0023-observability-stack.md) |
@@ -643,6 +657,11 @@ graph LR
   `util.CsvFiles`, and the strays are gone. Still open: `addActorToFile()` appends
   one row directly, without a temp file. Cache-tier context:
   [ADR-0012](adr/0012-csv-local-cache-tier.md)
+- ~~Failed records are skipped, not retried~~ — **fixed**. A failed record used to be
+  left uncommitted while the next success in its partition committed past it, so
+  Cassandra outages lost data. `CommitAfterWriteLoop` now rewinds, pauses and retries on
+  Cassandra errors, and skips only records that can't be decoded.
+  → [§7.2](#72-where-the-guarantee-breaks-failed-records)
 
 **Remaining**, ordered by impact:
 
@@ -655,13 +674,11 @@ graph LR
    in `ImdbApiClient`/`ApiKeyRotator` — both apply to the imdb8 client, which
    [ADR-0027](adr/0027-tmdb-as-sole-data-provider.md) retires outright, so neither is
    being hardened in place. → [ADR-0011](adr/0011-api-key-pool-rotation.md)
-4. **Failed records are skipped, not retried.** A record that throws isn't committed,
-   but the next successful record in the same partition commits past it, so it's never
-   redelivered, even though the code comment says it will be. Transient failures (such as
-   Cassandra briefly down) are therefore lost too, not just poison records.
+4. **Poison records exist only in the log.** A record that can't be decoded is logged
+   and deliberately skipped. There's no dead-letter topic to inspect or replay it from.
    → [§7.2](#72-where-the-guarantee-breaks-failed-records), [ADR-0020](adr/0020-dead-letter-topic.md)
-5. **Almost no tests.** Only the wire format is tested (`imdb-common`); the producer
-   and consumers have none.
+5. **No integration tests.** Unit tests cover the wire format, CSV writes and the
+   consumer commit/retry loop; nothing runs against a real Kafka or Cassandra yet.
 6. **`SimpleStrategy` RF=1** — no replication, single point of data loss.
 
 ---
