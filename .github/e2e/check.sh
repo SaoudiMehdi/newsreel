@@ -39,8 +39,21 @@ at_least() { # at_least <table> <n>
 }
 
 echo "== 1. Index: index-sync builds the actor index from Wikidata and publishes it"
-if ! timeout 900 docker compose wait index-sync; then
-  echo "::error::index-sync failed or didn't finish in 15 min (QLever unreachable or its answer rejected: see its log)"
+# `docker compose up -d` usually returns after index-sync has already exited (news-matcher
+# depends on it), and `docker compose wait` only sees running containers, so read the
+# one-shot container's state and exit code instead.
+index_sync_state() {
+  docker compose ps -a --format '{{.State}} {{.ExitCode}}' index-sync
+}
+index_sync_exited() {
+  local s
+  s=$(index_sync_state)
+  echo "  index-sync: ${s:-no container}"
+  [[ "$s" == exited* ]]
+}
+wait_for "index-sync to finish" 900 index_sync_exited
+if [[ "$(index_sync_state)" != "exited 0" ]]; then
+  echo "::error::index-sync failed (QLever unreachable, its answer rejected, or out of memory: see its log)"
   exit 1
 fi
 
