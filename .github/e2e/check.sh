@@ -11,9 +11,35 @@ cql() {
   docker compose exec -T cassandra cqlsh --request-timeout=120 -e "$1"
 }
 
-# First number on a line of its own in cqlsh's output (the count(*) value).
+# Runs a query, retrying 3 times; fails only if every attempt fails.
+cql_retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    cql "$1" && return 0
+    echo "  (query attempt $attempt failed)" >&2
+    sleep 5
+  done
+  return 1
+}
+
+# Runs a count(*) query and prints the number, or nothing if it fails. Never fails itself:
+# a full-table count can time out while a consumer is still writing, which must mean "try
+# again", not "abort the checks". Retries 3 times and shows cqlsh's error.
+count_query() {
+  local out attempt
+  for attempt in 1 2 3; do
+    if out=$(cql "$1" 2>&1); then
+      awk '/^ *[0-9]+ *$/ { print $1; exit }' <<<"$out"
+      return 0
+    fi
+    echo "  (count attempt $attempt failed: $(tail -1 <<<"$out"))" >&2
+    sleep 5
+  done
+  return 0
+}
+
 count() {
-  cql "SELECT count(*) FROM $KS.$1" 2>/dev/null | awk '/^ *[0-9]+ *$/ { print $1; exit }'
+  count_query "SELECT count(*) FROM $KS.$1"
 }
 
 # wait_for <description> <timeout seconds> <command...>: retries every 15 s until the
@@ -31,9 +57,12 @@ wait_for() {
   echo "OK after $(( SECONDS - start ))s: $what"
 }
 
+LAST=""  # the last count at_least read, reused for the summary
+
 at_least() { # at_least <table> <n>
   local n
   n=$(count "$1")
+  LAST=$n
   echo "  $1: ${n:-?} rows (want >= $2)"
   [[ -n "$n" && "$n" -ge "$2" ]]
 }
@@ -59,26 +88,29 @@ fi
 
 echo "== 2. Actors: actor-consumer writes the index to Cassandra"
 wait_for "at least $MIN_ACTORS actors in Cassandra" 1200 at_least actors "$MIN_ACTORS"
-actors=$(count actors)
+actors=$LAST
 
 echo "== 3. Birthdays: today's actors are one partition read"
 today=$(date -u +%m-%d)
 born_today() {
   local n
-  n=$(cql "SELECT count(*) FROM $KS.actors_by_birthday WHERE monthDay = '$today'" | awk '/^ *[0-9]+ *$/ { print $1; exit }')
+  n=$(count_query "SELECT count(*) FROM $KS.actors_by_birthday WHERE monthDay = '$today'")
   echo "  actors_by_birthday['$today']: ${n:-?} rows"
   [[ -n "$n" && "$n" -ge 1 ]]
 }
 wait_for "actors born on $today" 300 born_today
-cql "SELECT name, birthDate, sitelinks FROM $KS.actors_by_birthday WHERE monthDay = '$today' LIMIT 5"
+cql "SELECT name, birthDate, sitelinks FROM $KS.actors_by_birthday WHERE monthDay = '$today' LIMIT 5" || true
 
 echo "== 4. News: feed-poller publishes articles, news-matcher stores the matched ones"
 wait_for "at least one matched article" 900 at_least news 1
-news=$(count news)
+news=$LAST
 links=$(count news_by_actor)
 
 echo "== 5. Roles: every stored actor link is labelled subject or mentioned (ADR-0039)"
-roles=$(cql "SELECT role FROM $KS.news_by_actor LIMIT 5000" | awk 'NR > 3 && NF == 1 { print $1 }' | sort | uniq -c)
+if ! roles=$(cql_retry "SELECT role FROM $KS.news_by_actor LIMIT 5000" | awk 'NR > 3 && NF == 1 { print $1 }' | sort | uniq -c); then
+  echo "::error::couldn't read news_by_actor.role (cqlsh failed 3 times)"
+  exit 1
+fi
 echo "$roles"
 if ! grep -q ' subject$' <<<"$roles"; then
   echo "::error::no news_by_actor row has role = subject"
@@ -88,7 +120,7 @@ if grep -qv -E ' (subject|mentioned)$' <<<"$roles"; then
   echo "::error::news_by_actor has rows whose role isn't subject or mentioned (null means NewsMatcher didn't set it)"
   exit 1
 fi
-cql "SELECT idActor, role, title FROM $KS.news_by_actor LIMIT 10"
+cql "SELECT idActor, role, title FROM $KS.news_by_actor LIMIT 10" || true
 
 {
   echo "### End-to-end result"
