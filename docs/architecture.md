@@ -141,7 +141,7 @@ graph LR
 |---|---|---|
 | IMDb Alternative API | Upstream, pulled | Metered per key; key pool with rotation ([ADR-0011](adr/0011-api-key-pool-rotation.md)) |
 | Downstream consumers | Read Cassandra directly today | No API layer yet |
-| Operator | Runs each process manually | No orchestration yet ([ADR-0021](adr/0021-docker-compose-local-environment.md)) |
+| Operator | Runs each process manually, or the whole stack with `docker compose up` | Compose is local dev tooling, not orchestration ([ADR-0021](adr/0021-docker-compose-local-environment.md), [ADR-0034](adr/0034-docker-compose-kraft-java21.md)) |
 
 ---
 
@@ -591,7 +591,7 @@ graph LR
 
 | Concern | Current state | Decision |
 |---|---|---|
-| Configuration | `config.properties` on the classpath per module, fail-fast static loader, defaults in code | [ADR-0013](adr/0013-env-vars-for-secrets.md) |
+| Configuration | `config.properties` on the classpath per module, fail-fast static loader, defaults in code; any key can be overridden by an environment variable (`kafka.broker` → `KAFKA_BROKER`) | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0034](adr/0034-docker-compose-kraft-java21.md) |
 | Secrets | `IMDB_API_KEYS` / `IMDB_API_KEY` env vars only; never in the properties file or git | [ADR-0013](adr/0013-env-vars-for-secrets.md) |
 | Logging | SLF4J 2 with Logback in both modules, configured by each module's `logback.xml` | — |
 | Serialization | JSON strings via `org.json` (codec in `imdb-common`), `String` (de)serializers | [ADR-0005](adr/0005-json-wire-format.md) |
@@ -600,7 +600,7 @@ graph LR
 | Tracing | None | [ADR-0023](adr/0023-observability-stack.md) |
 | Tests | JUnit 4: wire format (`imdb-common`), CSV writes (`kafka-producer`), consumer commit/retry loop against `MockConsumer` (`stream-processor`); no integration tests | — |
 | Build | Maven multi-module (parent POM + `imdb-common`), Java 21, one `mvn clean install` at the root | [ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
-| Packaging | `mvn package` + `exec:java`; no fat JAR, no container | [ADR-0021](adr/0021-docker-compose-local-environment.md) |
+| Packaging | `mvn package` + `exec:java` on the host; or two Java 21 images from one multi-stage `Dockerfile` (module jar + dependencies on the classpath, no fat jar), run by `docker-compose.yml`, not yet run end-to-end | [ADR-0034](adr/0034-docker-compose-kraft-java21.md) |
 
 ---
 

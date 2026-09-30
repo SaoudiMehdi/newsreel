@@ -51,7 +51,7 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 **[`docs/architecture.md`](docs/architecture.md)**
 
 📋 **Architecture decisions** — why each choice was made, what was rejected, and what it costs:
-**[`docs/adr/`](docs/adr/README.md)** (33 records; the index marks which are in force, proposed, or superseded).
+**[`docs/adr/`](docs/adr/README.md)** (34 records; the index marks which are in force, proposed, or superseded).
 
 ---
 
@@ -82,6 +82,8 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 imdb-streaming-pipeline/
 │
 ├── pom.xml                          # Parent POM — modules, versions, plugin config (ADR-0024)
+├── Dockerfile                       # One Maven build stage, two Java 21 runtime images (ADR-0034)
+├── docker-compose.yml               # Local stack: Kafka (KRaft), Cassandra, init jobs, consumers
 │
 ├── imdb-common/                     # Maven module — shared wire contract + config
 │   └── src/
@@ -134,7 +136,7 @@ imdb-streaming-pipeline/
 │
 ├── docs/
 │   ├── architecture.md              # Global architecture — C4 views, semantics, limitations
-│   └── adr/                         # Architecture decision records (0001–0033)
+│   └── adr/                         # Architecture decision records (0001–0034)
 │       ├── README.md                # Index + how to write one
 │       └── 0000-template.md
 │
@@ -363,13 +365,33 @@ stopwords.path=src/main/resources/stopwords.txt
 
 ## Setup & Run
 
+### Option A: Docker Compose
+
+Needs Docker with **about 3 GB of memory available to it** (Kafka and Cassandra are both
+JVMs). This has been built and statically validated, but not yet run end-to-end; see
+[ADR-0034](docs/adr/0034-docker-compose-kraft-java21.md).
+
+```bash
+docker compose up -d --build                    # Kafka (KRaft), topics, Cassandra + seed data, both consumers
+IMDB_API_KEYS=key1,key2 docker compose --profile producer up -d   # also run the producer
+docker compose logs -f actor-consumer news-consumer
+docker compose down -v                          # stop and delete all data
+```
+
+Kafka is on `localhost:9092` and Cassandra on `localhost:9042`, so modules can also be run
+from the IDE against this stack. Any `config.properties` key can be overridden with an
+environment variable named after it: `kafka.broker` → `KAFKA_BROKER`,
+`cassandra.host` → `CASSANDRA_HOST`.
+
+### Option B: manual setup
+
 ### Prerequisites
 
 | Tool | Version |
 |---|---|
 | Java JDK | 21+ |
-| Apache Kafka | 3.7.x |
-| Apache Cassandra | 3.x |
+| Apache Kafka | 3.7+ (4.x runs in KRaft mode, without ZooKeeper) |
+| Apache Cassandra | 3.x or 4.x |
 | Maven | 3.6+ |
 
 ### 1. Set your API keys
@@ -468,7 +490,7 @@ one driver thread, and Spark/Scala 2.10/the old Kafka client are gone entirely.
 | Document | Contents |
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Why the architecture exists, C4 views, runtime sequences, data architecture, delivery semantics, failure modes, scaling model, quality attributes, known limitations, target architecture |
-| [`docs/adr/`](docs/adr/README.md) | 33 architecture decision records |
+| [`docs/adr/`](docs/adr/README.md) | 34 architecture decision records |
 
 ### Already implemented
 
@@ -490,7 +512,7 @@ collected history. This replaces the earlier TMDB + per-actor news search + LLM 
 
 | Order | Change | ADR |
 |---|---|---|
-| 1 | Docker Compose: local Kafka + Cassandra in one command | [0021](docs/adr/0021-docker-compose-local-environment.md) |
+| 1 | Docker Compose: local Kafka + Cassandra in one command — **written, not yet run end-to-end** | [0021](docs/adr/0021-docker-compose-local-environment.md), as amended by [0034](docs/adr/0034-docker-compose-kraft-java21.md) |
 | 2 | Actor index and birthdays from Wikidata; compacted `ActorTopic`; `actors_by_birthday` | [0032](docs/adr/0032-wikidata-actor-index.md) |
 | 3 | News-first: RSS `FeedPoller` → `NewsMatcher` → `news_by_actor`; retire the imdb8 clients and CSV tier | [0033](docs/adr/0033-news-first-rss-ingestion.md) |
 | — | Migrate to the DataStax Java Driver 4.x — not urgent, tracked so it isn't forgotten | [0030](docs/adr/0030-datastax-driver-4-migration.md) |
