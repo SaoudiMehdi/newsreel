@@ -1,5 +1,9 @@
+import cassandra.BirthdayKey;
 import cassandra.CassandraConnector;
+import com.datastax.driver.core.BoundStatement;
 import com.datastax.driver.core.PreparedStatement;
+import com.datastax.driver.core.Row;
+import com.datastax.driver.core.Session;
 import com.datastax.driver.core.exceptions.DriverException;
 import com.imdb.common.config.AppConfig;
 import com.imdb.common.contract.Topics;
@@ -25,6 +29,12 @@ import java.util.Properties;
  * Cassandra write succeeds, a Cassandra failure rewinds the partition and retries with
  * backoff instead of committing past the record, and only a record that can never be
  * decoded is skipped. Replays are safe because writes are idempotent upserts (ADR-0009).
+ *
+ * Two producers feed ActorTopic: the imdb8 NewsProducer (birthPlace, gender) and the
+ * Wikidata IndexSync (wikidataId, deathDate, sitelinks, tmdbId; ADR-0032). Each record
+ * writes only the fields it carries into {@code actors}. Index records are also written to
+ * {@code actors_by_birthday}, where a changed sitelinks count or corrected birth date means
+ * a new key, so the previous row is deleted first (see {@link BirthdayKey}).
  */
 public class ActorConsumer implements Runnable {
 
@@ -65,15 +75,54 @@ public class ActorConsumer implements Runnable {
         try (CassandraConnector connector = new CassandraConnector()) {
             connector.connectdb(CASSANDRA_HOST, CASSANDRA_PORT);
 
-            final String insertQuery =
-                "INSERT INTO " + CassandraConnector.KEYSPACE + ".actors (idActor, name, birthDate, birthPlace, gender) VALUES (?,?,?,?,?)";
-            PreparedStatement ps = connector.getSession().prepare(insertQuery);
+            Session session = connector.getSession();
+            String ks = CassandraConnector.KEYSPACE;
+            PreparedStatement upsertActor = session.prepare(
+                "INSERT INTO " + ks + ".actors (idActor, name, birthDate, birthPlace, gender, " +
+                "wikidataId, deathDate, sitelinks, tmdbId) VALUES (?,?,?,?,?,?,?,?,?)");
+            PreparedStatement previousActor = session.prepare(
+                "SELECT birthDate, sitelinks FROM " + ks + ".actors WHERE idActor = ?");
+            PreparedStatement insertBirthday = session.prepare(
+                "INSERT INTO " + ks + ".actors_by_birthday (monthDay, sitelinks, idActor, name, birthDate, deathDate) " +
+                "VALUES (?,?,?,?,?,?)");
+            PreparedStatement deleteBirthday = session.prepare(
+                "DELETE FROM " + ks + ".actors_by_birthday WHERE monthDay = ? AND sitelinks = ? AND idActor = ?");
 
             loop = new CommitAfterWriteLoop("ActorConsumer", consumer, record -> {
                 Actor actor = Actor.fromJson(record.value());
-                connector.getSession().execute(ps.bind(actor.getId(), actor.getName(), actor.getBirthDate(),
-                                                       actor.getBirthPlace(), actor.getGender()));
-                log.info("Actor upserted: {} (partition={} offset={})", actor.getId(), record.partition(), record.offset());
+
+                // Write order matters for replays: actors is updated LAST, so a crash midway
+                // leaves the previous values in place and the replay still finds (and deletes)
+                // the stale birthday row.
+                Row previous = session.execute(previousActor.bind(actor.getId())).one();
+                BirthdayKey before = previous == null ? null
+                        : BirthdayKey.of(actor.getId(), previous.getString("birthDate"), parseIntOrNull(previous.getString("sitelinks")));
+                BirthdayKey after = BirthdayKey.of(actor.getId(), actor.getBirthDate(), actor.getSitelinks());
+
+                BirthdayKey stale = BirthdayKey.stale(before, after);
+                if (stale != null) {
+                    session.execute(deleteBirthday.bind(stale.monthDay(), stale.sitelinks(), stale.idActor()));
+                }
+                if (after != null) {
+                    session.execute(insertBirthday.bind(after.monthDay(), after.sitelinks(), after.idActor(),
+                                                        actor.getName(), actor.getBirthDate(), actor.getDeathDate()));
+                }
+
+                // Bind only the fields this record carries. Unset variables aren't written, so an
+                // imdb8 record doesn't erase Wikidata fields and vice versa (null would delete).
+                BoundStatement upsert = upsertActor.bind();
+                setIfPresent(upsert, 0, actor.getId());
+                setIfPresent(upsert, 1, actor.getName());
+                setIfPresent(upsert, 2, actor.getBirthDate());
+                setIfPresent(upsert, 3, actor.getBirthPlace());
+                setIfPresent(upsert, 4, actor.getGender());
+                setIfPresent(upsert, 5, actor.getWikidataId());
+                setIfPresent(upsert, 6, actor.getDeathDate());
+                setIfPresent(upsert, 7, actor.getSitelinks() == null ? null : actor.getSitelinks().toString());
+                setIfPresent(upsert, 8, actor.getTmdbId());
+                session.execute(upsert);
+
+                log.debug("Actor upserted: {} (partition={} offset={})", actor.getId(), record.partition(), record.offset());
             }, e -> e instanceof DriverException, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
 
             if (running) loop.run();
@@ -82,6 +131,19 @@ public class ActorConsumer implements Runnable {
         } finally {
             consumer.close();
             log.info("ActorConsumer stopped cleanly.");
+        }
+    }
+
+    private static void setIfPresent(BoundStatement statement, int index, String value) {
+        if (value != null) statement.setString(index, value);
+    }
+
+    private static Integer parseIntOrNull(String value) {
+        if (value == null) return null;
+        try {
+            return Integer.valueOf(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 
