@@ -70,7 +70,7 @@ public final class IndexSync {
     private static void publish(List<Actor> actors) throws InterruptedException {
         String topic = Topics.actor();
         AtomicInteger failed = new AtomicInteger();
-        try (Producer<String, String> producer = ActorProducer.createProducer()) {
+        try (Producer<String, String> producer = KafkaProducers.create("IndexSync")) {
             for (Actor actor : actors) {
                 producer.send(new ProducerRecord<>(topic, actor.getId(), actor.toJson()), (metadata, e) -> {
                     if (e != null && failed.getAndIncrement() < 10) {

@@ -1,0 +1,120 @@
+import com.imdb.common.config.AppConfig;
+import com.imdb.common.contract.Topics;
+import com.imdb.common.model.Article;
+import feed.FeedFetcher;
+import feed.FeedParser;
+import feed.SeenArticles;
+import org.apache.kafka.clients.producer.Producer;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Polls entertainment RSS/Atom feeds and publishes each new article to NewsTopic, keyed by
+ * a hash of its link (ADR-0033). Replaces NewsProducer: no API key, no per-actor calls, no
+ * in-memory schedule. Matching articles to actors happens downstream, in NewsMatcher.
+ *
+ * {@code --once} polls every feed a single time; {@code --dry-run} prints instead of
+ * publishing (no Kafka). Both together make a quick check of the feed list.
+ */
+public final class FeedPoller implements Runnable {
+
+    private static final Logger log = LoggerFactory.getLogger(FeedPoller.class);
+
+    private static final String DEFAULT_FEEDS = String.join(",",
+            "https://variety.com/feed/",
+            "https://deadline.com/feed/",
+            "https://www.hollywoodreporter.com/feed/",
+            "https://www.indiewire.com/feed/",
+            "https://collider.com/feed/",
+            "https://screenrant.com/feed/",
+            "https://www.etonline.com/news/rss");
+    private static final String USER_AGENT =
+            "imdb-streaming-pipeline FeedPoller (personal, non-commercial; https://github.com/SaoudiMehdi/imdb-streaming-pipeline)";
+
+    private final List<String> feeds = Arrays.stream(AppConfig.get("news.feeds", DEFAULT_FEEDS).split(","))
+            .map(String::trim).filter(s -> !s.isEmpty()).toList();
+    private final Duration interval = Duration.ofMinutes(AppConfig.getInt("news.pollMinutes", 15));
+    private final FeedFetcher fetcher = new FeedFetcher(USER_AGENT, Duration.ofSeconds(30));
+    private final SeenArticles seen = new SeenArticles(20_000);
+    private final CountDownLatch stopped = new CountDownLatch(1);
+
+    private final boolean once;
+    private final boolean dryRun;
+
+    FeedPoller(boolean once, boolean dryRun) {
+        this.once = once;
+        this.dryRun = dryRun;
+    }
+
+    public void shutdown() {
+        stopped.countDown();
+    }
+
+    @Override
+    public void run() {
+        log.info("FeedPoller starting: {} feeds, every {} min{}", feeds.size(), interval.toMinutes(), dryRun ? " (dry run)" : "");
+        try (Producer<String, String> producer = dryRun ? null : KafkaProducers.create("FeedPoller")) {
+            do {
+                pollAll(producer);
+                if (producer != null) producer.flush();
+            } while (!once && !stopped.await(interval.toMillis(), TimeUnit.MILLISECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        log.info("FeedPoller stopped cleanly.");
+    }
+
+    private void pollAll(Producer<String, String> producer) {
+        String topic = Topics.news();
+        int published = 0;
+        for (String url : feeds) {
+            String source = URI.create(url).getHost().replaceFirst("^www\\.", "");
+            try {
+                Optional<byte[]> body = fetcher.fetch(url);
+                if (body.isEmpty()) {
+                    log.debug("{}: not modified", source);
+                    continue;
+                }
+                List<Article> articles = FeedParser.parse(source, body.get(), Instant.now());
+                int fresh = 0;
+                for (Article article : articles) {
+                    if (!seen.markNew(article.id())) continue;
+                    fresh++;
+                    if (producer == null) {
+                        System.out.printf("[%s] %s | %s%n", source, article.publishedAt(), article.title());
+                    } else {
+                        producer.send(new ProducerRecord<>(topic, article.id(), article.toJson()), (meta, e) -> {
+                            if (e != null) log.error("Failed to publish article {}: {}", article.link(), e.getMessage());
+                        });
+                    }
+                }
+                published += fresh;
+                log.info("{}: {} items, {} new", source, articles.size(), fresh);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception e) {
+                // One broken or blocked feed must not stop the others.
+                log.warn("{}: skipped this round ({})", source, e.toString());
+            }
+        }
+        log.info("Poll complete: {} new articles{}", published, producer == null ? "" : " published to " + topic);
+    }
+
+    public static void main(String[] args) {
+        List<String> flags = List.of(args);
+        FeedPoller poller = new FeedPoller(flags.contains("--once"), flags.contains("--dry-run"));
+        Runtime.getRuntime().addShutdownHook(new Thread(poller::shutdown, "shutdown-hook"));
+        poller.run();
+    }
+}
