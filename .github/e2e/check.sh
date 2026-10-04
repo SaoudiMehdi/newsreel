@@ -188,7 +188,10 @@ if ! grep -qE '"role":"(subject|mentioned)"' <<<"$actor_news"; then
   echo "::error::/api/actors/$with_news/news has no news with a role: $actor_news"
   exit 1
 fi
-if ! curl -fsS --max-time 10 "$API/" | grep -q "<title>Born Today</title>"; then
+# Captured first, then searched: `curl | grep -q` fails under pipefail when grep stops
+# reading early and curl gets a broken pipe (this failed PR #20's run).
+page=$(curl -fsS --max-time 10 "$API/" || true)
+if ! grep -q "<title>Born Today</title>" <<<"$page"; then
   echo "::error::the page at / wasn't served"
   exit 1
 fi
