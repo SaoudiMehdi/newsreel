@@ -123,16 +123,17 @@ imdb-streaming-pipeline/
 │       ├── java/readapi/
 │       │   ├── ReadApiApplication.java # @SpringBootApplication entry point
 │       │   ├── domain/              # Plain Java: no Spring, no Cassandra
-│       │   │   ├── model/           # Actor (age rule), NewsLink, Role, Article, BornToday, ...
-│       │   │   ├── port/            # ActorReadStore: the reads it needs, one partition each
-│       │   │   └── service/         # BornTodayService, ActorService: subjects first, paging, ages
+│       │   │   ├── model/           # Actor (age rule), NewsLink, Role, Article, BornToday, DeadLetter, ...
+│       │   │   ├── port/            # ActorReadStore (one partition per read), DeadLetterReader
+│       │   │   └── service/         # BornTodayService, ActorService, DeadLetterService
 │       │   ├── infrastructure/
 │       │   │   ├── cassandra/       # CassandraActorReadStore (explicit CQL, driver 4.x) + TextValues (text → typed)
-│       │   │   └── config/          # DomainConfig: wires the domain services into Spring
-│       │   └── web/                 # ApiController (HTTP only), dto/Responses, ApiErrors (JSON errors), headers filter
+│       │   │   ├── config/          # DomainConfig: wires the domain services into Spring
+│       │   │   └── kafka/           # KafkaDeadLetterReader: newest DeadLetterTopic records, no consumer group (ADR-0044)
+│       │   └── web/                 # ApiController, DeadLetterController (HTTP only), dto/Responses, ApiErrors, headers filter
 │       └── resources/
 │           ├── application.properties # Port, bind address, spring.cassandra.*, /health
-│           └── static/index.html    # The "Born Today" page
+│           └── static/              # index.html ("Born Today") and dead-letters.html
 │
 ├── docs/
 │   ├── architecture.md              # Global architecture — C4 views, semantics, limitations
@@ -200,7 +201,10 @@ Responsible for consuming Kafka events, transforming them, and persisting to Cas
 
 Both consumers run through `CommitAfterWriteLoop`. An offset is committed only after its write
 succeeds. A Cassandra failure rewinds and pauses the partition, then retries with backoff.
-Only a record that can't be decoded is skipped.
+A record that can never be processed (malformed JSON, say) is first published to
+`DeadLetterTopic` with where it came from and why, then skipped. `DeadLetterReplayer` sends
+such records back once the cause is fixed
+([ADR-0044](docs/adr/0044-dead-letter-topic.md)).
 
 **ActorConsumer**, on `ActorTopic`:
 - Upserts `actors`, writing only the fields each record carries.
@@ -249,6 +253,7 @@ Configuration is in `application.properties`, overridable Spring-style
 | `GET /api/actors/{id}` | One actor, typed: dates, age, sitelinks, Wikidata/TMDB ids |
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first; `next` gives the next page's `before` |
 | `GET /api/news/{id}` | One article |
+| `GET /dead-letters.html`, `GET /api/dead-letters?topic=NewsTopic&limit=50` | Records the pipeline could never process, newest first: source, error, the original record, and the replay commands ([ADR-0044](docs/adr/0044-dead-letter-topic.md)). "Born Today" links to it, with the count in red when it isn't zero |
 | `GET /health` | Actuator health with a Cassandra check: `200` UP, `503` DOWN |
 
 - **Typed once, here:** text columns become dates and numbers, and a value that doesn't
@@ -333,6 +338,7 @@ tables and their data are left in place, not dropped.
 |---|---|---|---|---|
 | `ActorTopic` (compacted) | `IndexSync` | `ActorConsumer`; `NewsMatcher` (index loader) | JSON (Actor) | IMDb id |
 | `NewsTopic` | `FeedPoller` | `NewsMatcher` | JSON (Article) | SHA-256 of the link |
+| `DeadLetterTopic` (30-day retention) | `ActorConsumer`, `NewsMatcher` (records they can never process) | `DeadLetterReplayer` (on demand) | JSON envelope: original record verbatim + error ([ADR-0044](docs/adr/0044-dead-letter-topic.md)) | the original key |
 
 **Actor JSON example** (an index record; only `id`, `name` and `birthDate` are required):
 ```json
@@ -417,6 +423,7 @@ docker compose up -d --build        # everything: Kafka (KRaft), topics, Cassand
                                     # read API — then open http://localhost:8080/
 docker compose run --rm index-sync  # refresh the actor index now (the producer also does it daily)
 docker compose run --rm index-sync IndexSync --full  # republish every actor (e.g. after wiping Cassandra)
+docker compose run --rm actor-consumer DeadLetterReplayer --dry-run   # list dead letters (also at http://localhost:8080/dead-letters.html); drop --dry-run to replay
 docker compose logs -f news-matcher
 docker compose down -v              # stop and delete all data
 ```
@@ -510,8 +517,11 @@ gone, failed writes are retried instead of skipped, there is now a "news by acto
    ([ADR-0035](docs/adr/0035-qlever-for-the-actor-index.md)).
 4. **The Cassandra driver is still the EOL 3.x line**. It's a full API rewrite, not a
    version bump. → [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md)
-5. **Records that can't be decoded are logged and skipped**, with no dead-letter path.
-   Cassandra failures are retried with backoff, and nothing commits past them.
+5. **Dead letters aren't alerted on yet.** Records that can't be processed are kept in
+   `DeadLetterTopic` for 30 days and can be replayed
+   ([ADR-0044](docs/adr/0044-dead-letter-topic.md)). The Dead letters page shows them, and
+   "Born Today" shows their count in red, but nothing pushes an alert (that needs metrics,
+   ADR-0023). Cassandra failures are retried with backoff, and nothing commits past them.
 6. **No metrics.** The whole stack is tested end to end in CI
    ([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md)), and the producer
    refreshes the actor index daily ([ADR-0041](docs/adr/0041-daily-index-refresh-in-the-producer.md)),
@@ -556,7 +566,7 @@ matching done locally. It replaced the earlier TMDB + per-actor news search + LL
 | ✅ | Schedule `IndexSync` daily, inside the producer | [0041](docs/adr/0041-daily-index-refresh-in-the-producer.md) |
 | — | Migrate to the DataStax Java Driver 4.x — not urgent, tracked so it isn't forgotten | [0030](docs/adr/0030-datastax-driver-4-migration.md) |
 | deferred | LLM relevance call inside `NewsMatcher`, only if measured precision is poor | [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md) |
-| deferred | Dead-letter topic | [0020](docs/adr/0020-dead-letter-topic.md) |
+| ✅ | Dead-letter topic and replay (implements 0020 with changes) | [0044](docs/adr/0044-dead-letter-topic.md) |
 | deferred | Prometheus + Grafana | [0023](docs/adr/0023-observability-stack.md) |
 | ✅ | Read API and page, on Spring Boot (implements 0022 with changes) | [0043](docs/adr/0043-read-api-and-page.md) |
 

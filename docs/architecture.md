@@ -205,7 +205,7 @@ graph TB
 | Kafka | external | Durable, replayable log; `ActorTopic` compacted so it *is* the actor index | [ADR-0003](adr/0003-kafka-as-ingestion-buffer.md), [ADR-0004](adr/0004-topic-per-entity-keyed-by-id.md), [ADR-0032](adr/0032-wikidata-actor-index.md) |
 | `stream-processor` | `ActorConsumer` | `ActorTopic` → `actors`, `actors_by_birthday`; consumer group `imdb-actor-consumer` | [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md) |
 | `stream-processor` | `NewsMatcher` | `NewsTopic` → match against the actor index → `news`, `news_by_actor`; consumer group `imdb-news-matcher` | [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md) |
-| `read-api` | `ReadApiApplication` (Spring Boot 4.1) | Read-only JSON and the "Born Today" page on `127.0.0.1:8080`, `/health` via Actuator: `actors_by_birthday` + `news_by_actor` (+ `actors`, `news`), single-partition reads only, typed once | [ADR-0043](adr/0043-read-api-and-page.md) |
+| `read-api` | `ReadApiApplication` (Spring Boot 4.1) | Read-only JSON, the "Born Today" page and the Dead letters page (`DeadLetterTopic`, ADR-0044) on `127.0.0.1:8080`, `/health` via Actuator: `actors_by_birthday` + `news_by_actor` (+ `actors`, `news`), single-partition reads only, typed once | [ADR-0043](adr/0043-read-api-and-page.md) |
 | `stream-processor` (setup) | `cassandra.SchemaInitializer` | Keyspace + tables (adding new columns to existing tables); no seed data ([ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)) | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | Cassandra | external | Serving store | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 
@@ -265,7 +265,9 @@ ActorConsumer / NewsMatcher   (main + JVM shutdown hook → shutdown() → consu
 | `NameIndex`, `Tokens` | `matcher/` | Names → IMDb ids; every run of 2–6 consecutive tokens is looked up, so the cost grows with the article, not the ~78k names ([ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)) |
 | `RoleClassifier` | `matcher/` | Labels each match `subject` (named in the title) or `mentioned` (summary only); of several matched actors with the same name, keeps the one with most sitelinks ([ADR-0039](adr/0039-free-rule-based-role-classifier.md)) |
 | `ActorIndexLoader` | `matcher/ActorIndexLoader.java` | Replays the compacted `ActorTopic` into `NameIndex`, signals ready when caught up, then applies updates and tombstones |
-| `CommitAfterWriteLoop` | `consumer/CommitAfterWriteLoop.java` | Shared poll → handle → commit loop: retry transient, skip poison (§7.2) |
+| `CommitAfterWriteLoop` | `consumer/CommitAfterWriteLoop.java` | Shared poll → handle → commit loop: retry transient; dead-letter, then skip, poison (§7.2) |
+| `KafkaDeadLetters`, `DeadLetterEnvelope` | `consumer/` | Publish an unprocessable record to `DeadLetterTopic` with its origin and error, acknowledged before the loop commits past it ([ADR-0044](adr/0044-dead-letter-topic.md)) |
+| `DeadLetterReplayer` | `DeadLetterReplayer.java` | On demand: re-publish dead letters to their original topic (`--topic`, `--since`, `--dry-run`) |
 | `CassandraConnector` | `cassandra/CassandraConnector.java` | `AutoCloseable` wrapper over `Cluster`/`Session`; owns the `cassandra.keyspace` setting (validated, used by every statement) |
 | `SchemaInitializer` | `cassandra/SchemaInitializer.java` | Sequences `KeyspaceCreator` → `TableCreator` |
 | `KeyspaceCreator` | | `SimpleStrategy`, RF=1: single-node dev topology |
@@ -487,7 +489,7 @@ acknowledges every record before it. Both consumers therefore run through
 | Failure | Classified by | What happens |
 |---|---|---|
 | **Transient**: Cassandra unreachable, timeouts, missing table | the handler throws a Cassandra `DriverException` | The partition is **rewound** to the failed record (`seek`) and **paused**. It resumes after an exponential backoff (1 s doubling to a 30 s cap, reset on the next success), and the same record is retried. Later records in that partition wait, so nothing commits past the failure. Other partitions keep flowing. |
-| **Poison**: malformed JSON, a missing required field | any other exception | Retrying can never succeed, so the record is logged at `ERROR` (partition, offset, exception) and **deliberately committed past**. |
+| **Poison**: malformed JSON, a missing required field | any other exception | Retrying can never succeed, so the record is published to **`DeadLetterTopic`** (original record verbatim, origin, exception), logged at `ERROR`, and only then **committed past**. If the dead-letter publish fails, the record is handled as transient instead ([ADR-0044](adr/0044-dead-letter-topic.md)). |
 
 So a Cassandra outage now costs latency, not data: the consumer keeps polling, which
 keeps it in its group and lets it respond to shutdown, but it retries the same record
@@ -497,9 +499,11 @@ time, until someone fixes it (for example by running `SchemaInitializer`). That'
 deliberate: waiting is the right response to a fixable schema problem, and skipping would
 lose the data.
 
-The one remaining break is by design: **poison records are skipped**, and recorded only
-in the log. [ADR-0020](adr/0020-dead-letter-topic.md)'s dead-letter topic would keep them
-somewhere that can be inspected and replayed. See [§12](#12-known-limitations).
+Poison records no longer break the guarantee: each one is kept in `DeadLetterTopic` for
+30 days with its payload and error, and `DeadLetterReplayer` sends it back once the cause
+is fixed ([ADR-0044](adr/0044-dead-letter-topic.md), implementing ADR-0020 with changes).
+Every record is now processed, retried, or kept. What's missing is an alert when dead
+letters appear ([§12](#12-known-limitations)).
 
 *History:* before `CommitAfterWriteLoop`, a failed record was simply not committed and
 the loop moved on. The next successful record in the partition then committed past it,
@@ -518,11 +522,11 @@ preserves per-entity ordering when partitions are added later.
 Per-record error handling lives in one place, `CommitAfterWriteLoop` (§7.2). Each
 consumer supplies only a handler (decode + write) and a rule saying which exceptions are
 transient: `e instanceof DriverException`. Transient failures pause and retry the
-partition; everything else is logged and skipped, so one malformed record can't wedge
-the stream. The loop is unit-tested against Kafka's `MockConsumer`, with no broker needed:
-retry, blocked commits, skip, backoff, per-partition isolation and shutdown.
-[ADR-0020](adr/0020-dead-letter-topic.md) would add a dead-letter topic for the skipped
-records.
+partition; everything else goes to `DeadLetterTopic` and is skipped, so one malformed
+record can't wedge the stream and isn't lost either. The loop is unit-tested against
+Kafka's `MockConsumer`, with no broker needed: retry, blocked commits, dead-lettering
+(including a failed dead-letter publish), backoff, per-partition isolation and shutdown
+([ADR-0044](adr/0044-dead-letter-topic.md)).
 
 ---
 
@@ -538,7 +542,8 @@ records.
 | Kafka down mid-run | Producer buffers, then blocks on `max.block.ms`, then throws | — | No circuit breaker |
 | Cassandra down | `DriverException` → partition rewound and paused, retried with 1–30 s backoff; nothing commits past the failure | `log.warn` per retry | None for data; latency grows until Cassandra returns ([§7.2](#72-where-the-guarantee-breaks-failed-records)) |
 | Cassandra table/keyspace missing | Treated as transient: retried at the 30 s cap until the schema exists | `log.warn` every retry | That partition stalls until someone runs `SchemaInitializer`; no data lost |
-| Malformed JSON / missing field | `fromJson()` throws → logged and deliberately committed past | `log.error` with partition and offset | Record exists only in the log, not inspectable or replayable ([ADR-0020](adr/0020-dead-letter-topic.md)) |
+| Malformed JSON / missing field | `fromJson()` throws → published to `DeadLetterTopic` with its origin and error, then committed past | `log.error` with partition and offset; the envelope in `DeadLetterTopic` | None: kept 30 days, replayable with `DeadLetterReplayer` ([ADR-0044](adr/0044-dead-letter-topic.md)) |
+| `DeadLetterTopic` unavailable | The dead-letter publish fails → the record is handled as transient (rewound, paused, retried) | `log.error` per attempt | That partition stalls until the topic is back; no data lost |
 | Consumer crash / restart | Resumes from the last committed offset; uncommitted records are replayed | — | None: duplicates, absorbed by the idempotent upsert |
 | Consumer group rebalance | Partitions move between instances; the new owner starts from the committed offset | — | Duplicates of in-flight records, absorbed by the upsert |
 | `FeedPoller` restart | The in-memory "already published" set is empty, so each feed's current items are published once more | — | Duplicates, absorbed by the idempotent upsert |
@@ -624,7 +629,7 @@ graph LR
 |---|---|---|---|
 | Ingestion latency | Near-real-time | News: up to one poll interval (15 min) from publication to `NewsTopic`, then ≤500 ms poll + one write per matched actor + one commit (estimated, not measured). Index: daily | `news.pollMinutes`; `poll(Duration.ofMillis(500))` |
 | Serving latency | < 100 ms point read | Met: single-partition CQL read | Data model [§6.3](#63-physical-tables-and-the-queries-they-serve) |
-| Durability | No loss once in Kafka | Met across restarts and Cassandra outages; **deliberately not met for records that can't be decoded** (logged and skipped) | [§7.2](#72-where-the-guarantee-breaks-failed-records) |
+| Durability | No loss once in Kafka | Met across restarts and Cassandra outages; records that can't be decoded are kept in `DeadLetterTopic` for 30 days and can be replayed | [§7.2](#72-where-the-guarantee-breaks-failed-records), [ADR-0044](adr/0044-dead-letter-topic.md) |
 | Availability | Best-effort, dev-grade | Single node everywhere, RF=1 | [§9.1](#91-today) |
 | Upstream cost | Independent of the number of actors | Met: one index query a day, one conditional GET per feed per poll | [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md) |
 | Operability | — | **Weak**: no metrics, no health checks, manual startup | [ADR-0023](adr/0023-observability-stack.md) |
@@ -705,9 +710,11 @@ graph LR
 4. **The Cassandra driver is still the EOL 3.x line.** `cassandra-driver-core:3.11.5`
    was deliberately not bumped alongside ADR-0029 — the current DataStax driver 4.x is
    a full API rewrite, not a version bump. → [ADR-0030](adr/0030-datastax-driver-4-migration.md)
-5. **Poison records exist only in the log.** A record that can't be decoded is logged
-   and deliberately skipped. There's no dead-letter topic to inspect or replay it from.
-   → [§7.2](#72-where-the-guarantee-breaks-failed-records), [ADR-0020](adr/0020-dead-letter-topic.md)
+5. **Dead letters aren't alerted on.** A record that can't be decoded is kept in
+   `DeadLetterTopic` for 30 days and can be replayed
+   ([ADR-0044](adr/0044-dead-letter-topic.md)), but until metrics exist
+   ([ADR-0023](adr/0023-observability-stack.md)), noticing one depends on someone looking.
+   → [§7.2](#72-where-the-guarantee-breaks-failed-records)
 6. **No movie data.** Movie metadata, the top-250 ranking and filmographies came only from
    the imdb8 CSV seed tier, now removed. A new source would be its own decision. → [ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)
 7. **`SimpleStrategy` RF=1** — no replication, single point of data loss.
