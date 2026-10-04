@@ -84,6 +84,7 @@ feed into.
 | [0037](0037-remove-imdb8-and-csv-seed-tier.md) | Remove the imdb8 provider and the CSV seed tier | **Accepted** — carries out the retirement planned in 0032/0033 |
 | [0039](0039-free-rule-based-role-classifier.md) | Label each matched actor's role (subject/mentioned) with free rules | **Accepted** — extends 0036; the paid 0038 stays an option |
 | [0040](0040-end-to-end-checks-in-github-actions.md) | Run the pipeline end to end in GitHub Actions (and fix the startup race it guards) | **Accepted** — first runs on the PR that adds it |
+| [0041](0041-daily-index-refresh-in-the-producer.md) | Refresh the actor index daily inside the producer process | **Accepted** — schedules 0032/0035's daily index; checked end to end (0040) |
 
 ### Proposed — not implemented
 

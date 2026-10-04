@@ -200,7 +200,7 @@ graph TB
 | Container | Deployable | Responsibility | Decisions |
 |---|---|---|---|
 | `kafka-producer` (index) | `IndexSync` | Daily: one SPARQL query to QLever (live Wikidata) → about 79.7k actors → compacted `ActorTopic` | [ADR-0032](adr/0032-wikidata-actor-index.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md) |
-| `kafka-producer` | `ProducerApplication` (`FeedPoller`) | Poll the entertainment feeds every 15 min; publish each new article to `NewsTopic` | [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md) |
+| `kafka-producer` | `ProducerApplication` (`FeedPoller`, `IndexScheduler`) | Poll the entertainment feeds every 15 min; publish each new article to `NewsTopic`. Re-run `IndexSync` daily at 04:00 UTC, with retries | [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md), [ADR-0041](adr/0041-daily-index-refresh-in-the-producer.md) |
 | Kafka | external | Durable, replayable log; `ActorTopic` compacted so it *is* the actor index | [ADR-0003](adr/0003-kafka-as-ingestion-buffer.md), [ADR-0004](adr/0004-topic-per-entity-keyed-by-id.md), [ADR-0032](adr/0032-wikidata-actor-index.md) |
 | `stream-processor` | `ActorConsumer` | `ActorTopic` → `actors`, `actors_by_birthday`; consumer group `imdb-actor-consumer` | [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md) |
 | `stream-processor` | `NewsMatcher` | `NewsTopic` → match against the actor index → `news`, `news_by_actor`; consumer group `imdb-news-matcher` | [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md) |
@@ -223,7 +223,9 @@ modules of [ADR-0016](adr/0016-standalone-maven-modules.md). It was proposed in
 ### 4.1 kafka-producer
 
 ```
-IndexSync (daily)                     ProducerApplication ──▶ FeedPoller (own thread + shutdown hook)
+IndexSync (once at install; then     ProducerApplication ──▶ FeedPoller (own thread + shutdown hook)
+  daily via IndexScheduler, a thread                     └─▶ IndexScheduler (own thread): IndexSync.sync()
+  in ProducerApplication, ADR-0041)                          daily at index.syncTimeUtc, 3 retries 60 min apart
   │                                                               │  every news.pollMinutes (15):
   ├─▶ WikidataActorQuery (QLever SPARQL)                          ├─▶ FeedFetcher   conditional GET per feed
   ├─▶ SparqlClient ──HTTPS──▶ qlever.dev                          ├─▶ FeedParser    RSS 2.0 / Atom → Article
@@ -286,6 +288,11 @@ to rebuild.
 ## 5. Runtime views
 
 ### 5.1 Actor index sync (daily)
+
+The one-shot `index-sync` job builds the first index; after that, `IndexScheduler` inside
+the producer runs the same sync every day at 04:00 UTC. A failed run is retried up to 3
+times, an hour apart, and the existing index stays in use meanwhile
+([ADR-0041](adr/0041-daily-index-refresh-in-the-producer.md)).
 
 ```mermaid
 sequenceDiagram
@@ -677,8 +684,9 @@ graph LR
    whose counterpart isn't indexed, other spellings and single-word names.
    → [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md), [comparison](news-role-comparison.md)
 3. **The index favours "notable people who acted"** (politicians outrank actors by
-   sitelinks), depends on QLever with no fallback, never removes anyone, and `IndexSync`
-   isn't scheduled. → [ADR-0035](adr/0035-qlever-for-the-actor-index.md)
+   sitelinks), depends on QLever with no fallback, and never removes anyone. It's
+   refreshed daily ([ADR-0041](adr/0041-daily-index-refresh-in-the-producer.md)).
+   → [ADR-0035](adr/0035-qlever-for-the-actor-index.md)
 4. **The Cassandra driver is still the EOL 3.x line.** `cassandra-driver-core:3.11.5`
    was deliberately not bumped alongside ADR-0029 — the current DataStax driver 4.x is
    a full API rewrite, not a version bump. → [ADR-0030](adr/0030-datastax-driver-4-migration.md)

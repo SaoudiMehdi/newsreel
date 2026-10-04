@@ -96,7 +96,8 @@ imdb-streaming-pipeline/
 │
 ├── kafka-producer/                  # Maven module — data ingestion
 │   └── src/main/java/
-│       ├── ProducerApplication.java # Entry point — runs FeedPoller
+│       ├── ProducerApplication.java # Entry point — runs FeedPoller and the daily IndexScheduler
+│       ├── IndexScheduler.java      # Refreshes the actor index daily at index.syncTimeUtc (ADR-0041)
 │       ├── IndexSync.java           # Entry point — actor index from Wikidata via QLever (ADR-0032/0035)
 │       ├── index/                   # WikidataActorQuery, SparqlClient, ActorIndexParser
 │       ├── FeedPoller.java          # RSS/Atom feeds → NewsTopic every 15 min (ADR-0033/0036)
@@ -147,7 +148,8 @@ The Kafka wire contract and the shared config loader. Both deployables depend on
 
 Responsible for data ingestion: the actor index from Wikidata, and news from RSS feeds.
 
-**Actor index (`IndexSync`, run daily):** one SPARQL query to [QLever](https://qlever.dev)
+**Actor index (`IndexSync`, once at install, then daily at 04:00 UTC inside the producer,
+[ADR-0041](docs/adr/0041-daily-index-refresh-in-the-producer.md)):** one SPARQL query to [QLever](https://qlever.dev)
 (live Wikidata) returns every person with an actor occupation, an IMDb id, a full birth
 date and at least `index.minSitelinks` Wikipedia sitelinks: about 79,000 people, in 6–13 s.
 Each one is published to the compacted `ActorTopic`, keyed by IMDb id. A truncated or
@@ -358,8 +360,8 @@ end-to-end; see [ADR-0034](docs/adr/0034-docker-compose-kraft-java21.md).
 
 ```bash
 docker compose up -d --build        # everything: Kafka (KRaft), topics, Cassandra schema,
-                                    # actor index, feed poller, actor consumer, news matcher
-docker compose run --rm index-sync  # refresh the actor index (daily)
+                                    # first actor index, producer, actor consumer, news matcher
+docker compose run --rm index-sync  # refresh the actor index now (the producer also does it daily)
 docker compose logs -f news-matcher
 docker compose down -v              # stop and delete all data
 ```
@@ -416,10 +418,10 @@ in the current directory).
 cd stream-processor && mvn exec:java -Dexec.mainClass="ActorConsumer"
 cd stream-processor && mvn exec:java -Dexec.mainClass="NewsMatcher"   # waits until the actor index is loaded
 
-# The actor index: once, then daily
+# The actor index: once (the producer below then refreshes it daily)
 cd kafka-producer && mvn exec:java -Dexec.mainClass="IndexSync"
 
-# The feed poller: continuously
+# The producer: feed poller every 15 min + daily index refresh, continuously
 cd kafka-producer && mvn exec:java -Dexec.mainClass="ProducerApplication"
 ```
 
@@ -455,7 +457,10 @@ gone, failed writes are retried instead of skipped, there is now a "news by acto
    version bump. → [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md)
 5. **Records that can't be decoded are logged and skipped**, with no dead-letter path.
    Cassandra failures are retried with backoff, and nothing commits past them.
-6. **No integration tests, no metrics, and `IndexSync` isn't scheduled** (run it daily by hand).
+6. **No metrics.** The whole stack is tested end to end in CI
+   ([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md)), and the producer
+   refreshes the actor index daily ([ADR-0041](docs/adr/0041-daily-index-refresh-in-the-producer.md)),
+   but nothing measures the running pipeline.
 7. **No movie data.** Movie metadata, the top-250 ranking and filmographies came only from
    the imdb8 CSV seed tier, which is removed. Bringing them back needs a source, such as TMDB
    credits (via `tmdbId`) or IMDb's public `title.*` datasets
@@ -492,8 +497,8 @@ matching done locally. It replaced the earlier TMDB + per-actor news search + LL
 
 | Order | Change | ADR |
 |---|---|---|
-| 1 | Run the stack end-to-end (on a machine or CI runner with enough memory) | [0034](docs/adr/0034-docker-compose-kraft-java21.md) |
-| 2 | Schedule `IndexSync` daily | [0035](docs/adr/0035-qlever-for-the-actor-index.md) |
+| ✅ | Run the stack end-to-end, in GitHub Actions | [0040](docs/adr/0040-end-to-end-checks-in-github-actions.md) |
+| ✅ | Schedule `IndexSync` daily, inside the producer | [0041](docs/adr/0041-daily-index-refresh-in-the-producer.md) |
 | — | Migrate to the DataStax Java Driver 4.x — not urgent, tracked so it isn't forgotten | [0030](docs/adr/0030-datastax-driver-4-migration.md) |
 | deferred | LLM relevance call inside `NewsMatcher`, only if measured precision is poor | [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md) |
 | deferred | Dead-letter topic | [0020](docs/adr/0020-dead-letter-topic.md) |
