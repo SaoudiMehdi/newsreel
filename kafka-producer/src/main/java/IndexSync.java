@@ -2,10 +2,15 @@ import com.imdb.common.config.AppConfig;
 import com.imdb.common.contract.Topics;
 import com.imdb.common.model.Actor;
 import index.ActorIndexParser;
+import index.ActorTopicSnapshot;
+import index.IndexDelta;
 import index.SparqlClient;
 import index.WikidataActorQuery;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -13,6 +18,8 @@ import java.io.InputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -21,10 +28,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  * compacted, so Kafka keeps the latest version of every actor.
  *
  * Runs daily inside the producer process ({@link IndexScheduler}, ADR-0041), and once as a
- * one-shot at install time. Every run republishes every actor: records are upserts
- * downstream, so re-running is idempotent. Actors that drop out of the index (e.g. fall under the
- * sitelinks threshold) are not deleted.
+ * one-shot at install time. Each run publishes only the delta (ADR-0042): it reads the index
+ * already in ActorTopic, publishes the actors that are new or changed, and a tombstone for
+ * each actor that left the index. If more than {@code index.maxRemovalPercent} (5%) would
+ * leave at once, the removals are withheld as suspicious; additions and changes still go out.
  *
+ * {@code --full} republishes every actor regardless (e.g. to rebuild a wiped Cassandra).
  * {@code --dry-run} fetches and parses only, without Kafka, and prints what would be published.
  * Exit code 0 on success, 1 on any failure (nothing is published from a bad response).
  */
@@ -35,18 +44,29 @@ public final class IndexSync {
     private static final String ENDPOINT       = AppConfig.get("index.endpoint", "https://qlever.dev/api/wikidata");
     private static final int    MIN_SITELINKS  = AppConfig.getInt("index.minSitelinks", 5);
     private static final int    TIMEOUT_SECONDS = AppConfig.getInt("index.timeoutSeconds", 120);
+    private static final int    MAX_REMOVAL_PERCENT = AppConfig.getInt("index.maxRemovalPercent", 5);
+    private static final String BROKER         = AppConfig.get("kafka.broker", "localhost:9092");
     private static final String USER_AGENT =
             "imdb-streaming-pipeline IndexSync (personal, non-commercial; https://github.com/SaoudiMehdi/imdb-streaming-pipeline)";
+
+    /** What one sync published. */
+    record Summary(int published, int removed, int unchanged, int removalsWithheld) {
+        @Override
+        public String toString() {
+            return published + " new or changed, " + removed + " removed, " + unchanged + " unchanged"
+                    + (removalsWithheld > 0 ? ", " + removalsWithheld + " removals withheld" : "");
+        }
+    }
 
     private IndexSync() {}
 
     public static void main(String[] args) {
-        boolean dryRun = List.of(args).contains("--dry-run");
+        List<String> flags = List.of(args);
         try {
-            if (dryRun) {
+            if (flags.contains("--dry-run")) {
                 report(fetch());
             } else {
-                sync();
+                log.info("IndexSync done: {}", sync(flags.contains("--full")));
             }
         } catch (Exception e) {
             log.error("IndexSync failed; nothing was published from this run: {}", e.toString());
@@ -55,16 +75,31 @@ public final class IndexSync {
     }
 
     /**
-     * Fetches the index and publishes it to ActorTopic. Nothing is published unless the whole
-     * response was valid.
+     * Fetches the index and publishes what changed since the index in ActorTopic (everything
+     * with {@code full}). Nothing is published unless the whole response was valid.
      *
-     * @return the number of actors published
-     * @throws Exception on any failure: an unreachable or rejected query, or failed sends
+     * @throws Exception on any failure: an unreachable or rejected query, ActorTopic unreadable, or failed sends
      */
-    static int sync() throws Exception {
-        List<Actor> actors = fetch().actors();
-        publish(actors);
-        return actors.size();
+    static Summary sync(boolean full) throws Exception {
+        List<Actor> fresh = fetch().actors();
+        if (full) {
+            publish(fresh, List.of());
+            return new Summary(fresh.size(), 0, 0, 0);
+        }
+        Map<String, Long> current = readCurrentIndex();
+        IndexDelta.Result delta = IndexDelta.compute(current, fresh, MAX_REMOVAL_PERCENT / 100.0);
+        if (delta.removalsWithheld() > 0) {
+            log.error("{} of {} actors would leave the index at once (limit {}%): withholding the removals as "
+                    + "suspicious. Publishing additions and changes only. Check the query, then run IndexSync --full "
+                    + "or raise index.maxRemovalPercent if this is real.",
+                    delta.removalsWithheld(), current.size(), MAX_REMOVAL_PERCENT);
+        }
+        publish(delta.upserts(), delta.removals());
+        return new Summary(delta.upserts().size(), delta.removals().size(), delta.unchanged(), delta.removalsWithheld());
+    }
+
+    static Summary sync() throws Exception {
+        return sync(false);
     }
 
     private static ActorIndexParser.Result fetch() throws Exception {
@@ -84,23 +119,49 @@ public final class IndexSync {
         return index;
     }
 
-    private static void publish(List<Actor> actors) throws InterruptedException {
+    /** The index already in ActorTopic: a fingerprint per IMDb id (empty on a fresh install). */
+    private static Map<String, Long> readCurrentIndex() {
+        Properties props = new Properties();
+        props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, BROKER);
+        props.put(ConsumerConfig.CLIENT_ID_CONFIG, "IndexSync-snapshot");
+        props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        long start = System.nanoTime();
+        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(props)) {
+            Map<String, Long> current = ActorTopicSnapshot.read(consumer, Topics.actor(), Duration.ofSeconds(TIMEOUT_SECONDS));
+            log.info("Read the current index from {}: {} actors in {} ms", Topics.actor(), current.size(),
+                    (System.nanoTime() - start) / 1_000_000);
+            return current;
+        }
+    }
+
+    private static void publish(List<Actor> upserts, List<String> removals) throws InterruptedException {
         String topic = Topics.actor();
         AtomicInteger failed = new AtomicInteger();
         try (Producer<String, String> producer = KafkaProducers.create("IndexSync")) {
-            for (Actor actor : actors) {
+            for (Actor actor : upserts) {
                 producer.send(new ProducerRecord<>(topic, actor.getId(), actor.toJson()), (metadata, e) -> {
                     if (e != null && failed.getAndIncrement() < 10) {
                         log.error("Failed to publish actor {}: {}", actor.getId(), e.getMessage());
                     }
                 });
             }
+            // A tombstone (null value): compaction drops the actor, and the consumers delete it.
+            for (String id : removals) {
+                producer.send(new ProducerRecord<>(topic, id, null), (metadata, e) -> {
+                    if (e != null && failed.getAndIncrement() < 10) {
+                        log.error("Failed to publish the removal of {}: {}", id, e.getMessage());
+                    }
+                });
+            }
             producer.flush();
         }
+        int total = upserts.size() + removals.size();
         if (failed.get() > 0) {
-            throw new IllegalStateException(failed.get() + " of " + actors.size() + " actors failed to publish");
+            throw new IllegalStateException(failed.get() + " of " + total + " records failed to publish");
         }
-        log.info("Published {} actors to {}", actors.size(), topic);
+        log.info("Published {} actors and {} removals to {}", upserts.size(), removals.size(), topic);
     }
 
     private static void report(ActorIndexParser.Result index) {

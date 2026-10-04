@@ -30,7 +30,7 @@ public final class IndexScheduler implements Runnable {
         boolean await(Duration duration) throws InterruptedException;
     }
 
-    private final Callable<Integer> task;
+    private final Callable<?> task;
     private final Clock clock;
     private final Waiter waiter;
     private final LocalTime timeUtc;
@@ -38,7 +38,7 @@ public final class IndexScheduler implements Runnable {
     private final int retries;
     private final CountDownLatch stopped = new CountDownLatch(1);
 
-    IndexScheduler(Callable<Integer> task, Clock clock, Waiter waiter, LocalTime timeUtc, Duration retryDelay, int retries) {
+    IndexScheduler(Callable<?> task, Clock clock, Waiter waiter, LocalTime timeUtc, Duration retryDelay, int retries) {
         this.task = task;
         this.clock = clock;
         this.waiter = waiter != null ? waiter : d -> stopped.await(d.toMillis(), TimeUnit.MILLISECONDS);
@@ -84,8 +84,8 @@ public final class IndexScheduler implements Runnable {
     boolean runWithRetries() throws InterruptedException {
         for (int attempt = 0; attempt <= retries; attempt++) {
             try {
-                int published = task.call();
-                log.info("Daily actor-index refresh published {} actors", published);
+                Object result = task.call();
+                log.info("Daily actor-index refresh done: {}", result);
                 return true;
             } catch (Exception e) {
                 if (attempt == retries) {
