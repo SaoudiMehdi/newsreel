@@ -202,6 +202,35 @@ if [[ "$missing" != "404" ]]; then
 fi
 echo "  page served; unknown actor -> 404"
 
+echo "== 9. Dead letters: an unprocessable record lands in DeadLetterTopic with why (ADR-0044)"
+echo "e2e-poison:{this is not json" | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
+  --bootstrap-server localhost:9092 --topic NewsTopic --property parse.key=true --property key.separator=:
+dead_lettered() {
+  local out
+  out=$(docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+    --topic DeadLetterTopic --from-beginning --timeout-ms 10000 2>/dev/null || true)
+  envelope=$(grep '"originalKey":"e2e-poison"' <<<"$out" | tail -1 || true)
+  [[ -n "$envelope" ]] && grep -q '"originalTopic":"NewsTopic"' <<<"$envelope" \
+    && grep -q '"originalValue":"{this is not json"' <<<"$envelope"
+}
+if ! wait_for "the poison record's envelope in DeadLetterTopic" 180 dead_lettered; then
+  echo "::error::the malformed NewsTopic record didn't reach DeadLetterTopic (see news-matcher's log)"
+  exit 1
+fi
+echo "  envelope: $(grep -o '"consumerApp":"[^"]*"\|"exceptionClass":"[^"]*"' <<<"$envelope" | tr '\n' ' ')"
+matcher_log=$(docker compose logs --no-color news-matcher 2>/dev/null || true)
+if ! grep -q "sent to the dead letters and skipped" <<<"$matcher_log"; then
+  echo "::error::news-matcher didn't report skipping the dead-lettered record"
+  exit 1
+fi
+dl_api=$(curl -fsS --max-time 30 "$API/api/dead-letters?topic=NewsTopic" || true)
+dl_page=$(curl -fsS --max-time 10 "$API/dead-letters.html" || true)
+if ! grep -q '"originalKey":"e2e-poison"' <<<"$dl_api" || ! grep -q "<title>Dead Letters</title>" <<<"$dl_page"; then
+  echo "::error::the read API's dead letters endpoint or page doesn't show the poison record: $dl_api"
+  exit 1
+fi
+echo "  read API: /api/dead-letters shows it ($(grep -o '"retained":[0-9]*' <<<"$dl_api")); page served"
+
 {
   echo "### End-to-end result"
   echo
@@ -215,5 +244,6 @@ echo "  page served; unknown actor -> 404"
   echo "| Daily index refresh | $refresh |"
   echo "| Removal by tombstone | $victim deleted |"
   echo "| Read API | /health up; born-today $(grep -o '"count":[0-9]*' <<<"$born" | cut -d: -f2) actors; page served |"
+  echo "| Dead letters | malformed NewsTopic record in DeadLetterTopic, matcher kept going |"
 } >> "$SUMMARY"
 echo "All end-to-end checks passed."

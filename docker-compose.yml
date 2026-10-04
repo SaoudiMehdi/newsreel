@@ -78,6 +78,10 @@ services:
         # with --alter too, so an existing topic created before this is converted.
         /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:19092 --alter \
           --entity-type topics --entity-name ActorTopic --add-config cleanup.policy=compact
+        # Records a consumer can never process, with why (ADR-0044). One partition (they're
+        # rare), kept 30 days so there's time to notice, fix and replay them.
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists \
+          --topic DeadLetterTopic --partitions 1 --replication-factor 1 --config retention.ms=2592000000
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --describe
     restart: "no"
 
@@ -190,6 +194,8 @@ services:
     environment:
       # Spring Boot's own settings (application.properties), not the pipeline's AppConfig keys.
       SPRING_CASSANDRA_CONTACTPOINTS: cassandra:9042
+      # The dead letters page reads DeadLetterTopic (ADR-0044).
+      DEADLETTERS_BOOTSTRAPSERVERS: kafka:19092
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
