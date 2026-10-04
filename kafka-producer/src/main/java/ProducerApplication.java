@@ -2,8 +2,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Long-running producer entry point: runs {@link FeedPoller} (ADR-0033) until the JVM is
- * stopped. The actor index is a separate, scheduled job: {@code IndexSync}.
+ * Long-running producer entry point. Runs until the JVM is stopped:
+ *
+ * - {@link FeedPoller}: polls the RSS feeds into NewsTopic every few minutes (ADR-0033).
+ * - {@link IndexScheduler}: refreshes the actor index daily (ADR-0041), unless
+ *   {@code index.schedule=false}. The first index comes from the one-shot {@code IndexSync}.
  */
 public class ProducerApplication {
 
@@ -11,16 +14,25 @@ public class ProducerApplication {
 
     public static void main(String[] args) {
         FeedPoller poller = new FeedPoller(false, false);
+        IndexScheduler scheduler = IndexScheduler.enabled() ? IndexScheduler.fromConfig() : null;
+        if (scheduler == null) log.info("Daily actor-index refresh disabled (index.schedule=false)");
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.info("Shutdown signal received — stopping producer...");
             poller.shutdown();
+            if (scheduler != null) scheduler.shutdown();
         }, "shutdown-hook"));
 
-        Thread thread = new Thread(poller, "feed-poller");
-        thread.start();
+        Thread pollerThread = new Thread(poller, "feed-poller");
+        pollerThread.start();
+        Thread schedulerThread = null;
+        if (scheduler != null) {
+            schedulerThread = new Thread(scheduler, "index-scheduler");
+            schedulerThread.start();
+        }
         try {
-            thread.join();
+            pollerThread.join();
+            if (schedulerThread != null) schedulerThread.join();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

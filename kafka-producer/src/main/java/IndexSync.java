@@ -20,8 +20,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * QLever per ADR-0035). One query, one record per actor keyed by IMDb id; ActorTopic is
  * compacted, so Kafka keeps the latest version of every actor.
  *
- * Run daily. Every run republishes every actor: records are upserts downstream, so
- * re-running is idempotent. Actors that drop out of the index (e.g. fall under the
+ * Runs daily inside the producer process ({@link IndexScheduler}, ADR-0041), and once as a
+ * one-shot at install time. Every run republishes every actor: records are upserts
+ * downstream, so re-running is idempotent. Actors that drop out of the index (e.g. fall under the
  * sitelinks threshold) are not deleted.
  *
  * {@code --dry-run} fetches and parses only, without Kafka, and prints what would be published.
@@ -42,16 +43,28 @@ public final class IndexSync {
     public static void main(String[] args) {
         boolean dryRun = List.of(args).contains("--dry-run");
         try {
-            ActorIndexParser.Result index = fetch();
             if (dryRun) {
-                report(index);
+                report(fetch());
             } else {
-                publish(index.actors());
+                sync();
             }
         } catch (Exception e) {
             log.error("IndexSync failed; nothing was published from this run: {}", e.toString());
             System.exit(1);
         }
+    }
+
+    /**
+     * Fetches the index and publishes it to ActorTopic. Nothing is published unless the whole
+     * response was valid.
+     *
+     * @return the number of actors published
+     * @throws Exception on any failure: an unreachable or rejected query, or failed sends
+     */
+    static int sync() throws Exception {
+        List<Actor> actors = fetch().actors();
+        publish(actors);
+        return actors.size();
     }
 
     private static ActorIndexParser.Result fetch() throws Exception {
