@@ -1,0 +1,51 @@
+package readapi.domain;
+
+import readapi.domain.model.Actor;
+import readapi.domain.model.Article;
+import readapi.domain.model.NewsLink;
+import readapi.domain.model.Role;
+import readapi.domain.port.InMemoryActorReadStore;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.MonthDay;
+import java.time.ZoneOffset;
+import java.util.List;
+
+/**
+ * The fixture shared by the domain and web tests: today is 2026-10-04 (UTC). Anne Hathaway
+ * (born 11-12) has four news links, newest first, alternating mention and subject; an actor
+ * born the same day has none; an actor born 10-04 has died.
+ */
+public final class SampleData {
+
+    public static final Clock TODAY = Clock.fixed(Instant.parse("2026-10-04T12:00:00Z"), ZoneOffset.UTC);
+    public static final String HATHAWAY = "nm0004266", NOBODY = "nm0000001", OLD_STAR = "nm0001618";
+    public static final MonthDay NOV_12 = MonthDay.of(11, 12), OCT_4 = MonthDay.of(10, 4);
+    public static final String ARTICLE = "a".repeat(64);
+
+    private SampleData() {}
+
+    public static NewsLink link(String n, String at, Role role) {
+        return new NewsLink("id" + n, Instant.parse(at), "Title " + n, "https://example.com/" + n, "variety.com", role);
+    }
+
+    public static void load(InMemoryActorReadStore store) {
+        store.clear();
+        Actor anne = new Actor(HATHAWAY, "Anne Hathaway", LocalDate.of(1982, 11, 12), null, 120, "Q36301", null);
+        store.born.put(NOV_12, List.of(anne,
+                new Actor(NOBODY, "No News", LocalDate.of(1990, 11, 12), null, 10, null, null)));
+        store.born.put(OCT_4, List.of(new Actor(OLD_STAR, "Old Star", LocalDate.of(1900, 10, 4),
+                LocalDate.of(1950, 10, 3), 50, null, null)));
+        store.news.put(HATHAWAY, List.of(
+                link("4", "2026-10-04T10:00:00Z", Role.MENTIONED),
+                link("3", "2026-10-03T10:00:00Z", Role.SUBJECT),
+                link("2", "2026-10-02T10:00:00Z", Role.MENTIONED),
+                link("1", "2026-10-01T10:00:00Z", Role.SUBJECT)));
+        store.actors.put(HATHAWAY, anne);
+        store.actors.put("nm0000002", new Actor("nm0000002", "Bad Data", null, null, null, null, null));
+        store.articles.put(ARTICLE, new Article(ARTICLE, "T", "S", "https://example.com/a", "deadline.com",
+                Instant.parse("2026-10-04T10:00:00Z")));
+    }
+}

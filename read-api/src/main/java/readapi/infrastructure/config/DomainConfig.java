@@ -1,0 +1,33 @@
+package readapi.infrastructure.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import readapi.domain.port.ActorReadStore;
+import readapi.domain.service.ActorService;
+import readapi.domain.service.BornTodayService;
+
+import java.time.Clock;
+
+/**
+ * Wires the framework-free domain services into Spring. The domain stays plain Java; this is
+ * the only place that knows both.
+ */
+@Configuration
+public class DomainConfig {
+
+    /** "Today" is UTC, as everywhere in the pipeline; tests replace it with a fixed clock. */
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    BornTodayService bornTodayService(ActorReadStore store, Clock clock) {
+        return new BornTodayService(store, clock);
+    }
+
+    @Bean
+    ActorService actorService(ActorReadStore store, Clock clock) {
+        return new ActorService(store, clock);
+    }
+}

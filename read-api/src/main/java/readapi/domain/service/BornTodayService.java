@@ -1,0 +1,73 @@
+package readapi.domain.service;
+
+import readapi.domain.model.Actor;
+import readapi.domain.model.BornToday;
+import readapi.domain.model.NewsLink;
+import readapi.domain.port.ActorReadStore;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.MonthDay;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * "Who was born on this day, and what's the news about them": the page's question
+ * (ADR-0043). Plain Java, no framework: the rules are tested without Spring or Cassandra.
+ */
+public class BornTodayService {
+
+    /** Most actors born on a day checked for news when only those in the news are wanted (~200 on a typical day). */
+    static final int MAX_CHECKED_FOR_NEWS = 1000;
+    /** Links read per shown link, so that subjects can be moved ahead of more recent mentions. */
+    static final int READ_FACTOR = 4;
+
+    private final ActorReadStore store;
+    private final Clock clock;
+
+    public BornTodayService(ActorReadStore store, Clock clock) {
+        this.store = store;
+        this.clock = clock;
+    }
+
+    /** Today in UTC, as everywhere in the pipeline. */
+    public LocalDate today() {
+        return LocalDate.now(clock);
+    }
+
+    /**
+     * @param day          the day, or null for today (UTC)
+     * @param inNewsOnly   keep only actors with at least one news link
+     * @param limit        most actors returned
+     * @param newsPerActor most news links per actor (0 for none)
+     */
+    public BornToday bornOn(MonthDay day, boolean inNewsOnly, int limit, int newsPerActor) {
+        LocalDate today = today();
+        MonthDay wanted = day != null ? day : MonthDay.from(today);
+
+        List<Actor> born = store.bornOn(wanted);
+        List<Actor> candidates = born.subList(0, Math.min(born.size(), inNewsOnly ? MAX_CHECKED_FOR_NEWS : limit));
+        int read = (inNewsOnly ? Math.max(newsPerActor, 1) : newsPerActor) * READ_FACTOR;
+        Map<String, List<NewsLink>> news = read == 0 ? Map.of()
+                : store.latestNews(candidates.stream().map(Actor::id).toList(), read);
+
+        List<BornToday.Entry> entries = new ArrayList<>();
+        for (Actor actor : candidates) {
+            List<NewsLink> links = news.getOrDefault(actor.id(), List.of());
+            if (inNewsOnly && links.isEmpty()) continue;
+            if (entries.size() == limit) break;
+            entries.add(new BornToday.Entry(actor, actor.ageOn(today),
+                    subjectsFirst(links).stream().limit(newsPerActor).toList()));
+        }
+        return new BornToday(wanted, today, born.size(), entries);
+    }
+
+    /** Subjects before mentions; within each group, the given (newest-first) order is kept. */
+    public static List<NewsLink> subjectsFirst(List<NewsLink> links) {
+        List<NewsLink> sorted = new ArrayList<>(links);
+        sorted.sort(Comparator.comparingInt(l -> l.isSubject() ? 0 : 1));
+        return sorted;
+    }
+}

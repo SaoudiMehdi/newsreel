@@ -1,0 +1,124 @@
+package readapi.web;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import readapi.domain.model.Role;
+import readapi.domain.service.ActorService;
+import readapi.domain.service.BornTodayService;
+import readapi.web.dto.Responses.ActorNewsResponse;
+import readapi.web.dto.Responses.ActorResponse;
+import readapi.web.dto.Responses.ArticleResponse;
+import readapi.web.dto.Responses.BornTodayResponse;
+
+import java.time.Instant;
+import java.time.MonthDay;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.regex.Pattern;
+
+/**
+ * Read-only JSON endpoints (ADR-0043). HTTP only: parameters are validated and parsed into
+ * typed values here (a bad one is a 400 with a message), then the domain services do the
+ * work and the result is mapped to a response record.
+ */
+@RestController
+@RequestMapping("/api")
+class ApiController {
+
+    private static final Pattern MONTH_DAY = Pattern.compile("(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])");
+    private static final Pattern ACTOR_ID = Pattern.compile("nm\\d{1,12}");
+    private static final Pattern NEWS_ID = Pattern.compile("[0-9a-f]{64}");
+
+    private final BornTodayService bornToday;
+    private final ActorService actors;
+
+    ApiController(BornTodayService bornToday, ActorService actors) {
+        this.bornToday = bornToday;
+        this.actors = actors;
+    }
+
+    @GetMapping("/born-today")
+    BornTodayResponse bornToday(@RequestParam(required = false) String date,
+                                @RequestParam(required = false) String inNews,
+                                @RequestParam(required = false) String limit,
+                                @RequestParam(required = false) String newsPerActor) {
+        MonthDay day = date == null ? null : monthDay(date);
+        return BornTodayResponse.of(bornToday.bornOn(day, Boolean.parseBoolean(inNews),
+                intParam("limit", limit, 50, 1, 500), intParam("newsPerActor", newsPerActor, 3, 0, 10)));
+    }
+
+    @GetMapping("/actors/{id}")
+    ActorResponse actor(@PathVariable String id) {
+        requireActorId(id);
+        return actors.profile(id).map(ActorResponse::of)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No actor " + id));
+    }
+
+    @GetMapping("/actors/{id}/news")
+    ActorNewsResponse actorNews(@PathVariable String id,
+                                @RequestParam(required = false) String role,
+                                @RequestParam(required = false) String limit,
+                                @RequestParam(required = false) String before) {
+        requireActorId(id);
+        return ActorNewsResponse.of(id, actors.news(id, role(role), intParam("limit", limit, 20, 1, 100), instant(before)));
+    }
+
+    @GetMapping("/news/{id}")
+    ArticleResponse article(@PathVariable String id) {
+        if (!NEWS_ID.matcher(id).matches()) throw badRequest("news id must be a 64-character hex id");
+        return actors.article(id).map(ArticleResponse::of)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No article " + id));
+    }
+
+    // ------------------------------------------------------------------ parameter parsing
+
+    private static MonthDay monthDay(String value) {
+        if (!MONTH_DAY.matcher(value).matches()) throw badRequest("date must be MM-DD, e.g. 10-04");
+        try {
+            return MonthDay.parse("--" + value);
+        } catch (DateTimeParseException e) {
+            throw badRequest("date must be a real day, e.g. 10-04");
+        }
+    }
+
+    private static Role role(String value) {
+        if (value == null) return null;
+        return switch (value) {
+            case "subject" -> Role.SUBJECT;
+            case "mentioned" -> Role.MENTIONED;
+            default -> throw badRequest("role must be subject or mentioned");
+        };
+    }
+
+    private static Instant instant(String value) {
+        if (value == null) return null;
+        try {
+            return DateTimeFormatter.ISO_INSTANT.parse(value, Instant::from);
+        } catch (DateTimeParseException e) {
+            throw badRequest("before must be a publishedAt timestamp, e.g. 2026-10-04T08:00:00Z");
+        }
+    }
+
+    private static void requireActorId(String id) {
+        if (!ACTOR_ID.matcher(id).matches()) throw badRequest("actor id must look like nm0000158");
+    }
+
+    private static int intParam(String name, String value, int dflt, int min, int max) {
+        if (value == null) return dflt;
+        try {
+            int n = Integer.parseInt(value);
+            if (n >= min && n <= max) return n;
+        } catch (NumberFormatException ignored) {
+            // fall through to the 400
+        }
+        throw badRequest(name + " must be a whole number from " + min + " to " + max);
+    }
+
+    private static ApiException badRequest(String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, message);
+    }
+}

@@ -1,0 +1,74 @@
+package readapi.domain.port;
+
+import readapi.domain.model.Actor;
+import readapi.domain.model.Article;
+import readapi.domain.model.NewsLink;
+
+import java.time.Instant;
+import java.time.MonthDay;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * An in-memory {@link ActorReadStore} for tests and the dev server. News lists are kept
+ * newest first, as the table returns them. Records each call so tests can check what was read.
+ */
+public class InMemoryActorReadStore implements ActorReadStore {
+
+    public final Map<MonthDay, List<Actor>> born = new HashMap<>();
+    public final Map<String, List<NewsLink>> news = new HashMap<>();
+    public final Map<String, Actor> actors = new HashMap<>();
+    public final Map<String, Article> articles = new HashMap<>();
+    public final List<String> calls = new ArrayList<>();
+
+    public void clear() {
+        born.clear();
+        news.clear();
+        actors.clear();
+        articles.clear();
+        calls.clear();
+    }
+
+    @Override
+    public List<Actor> bornOn(MonthDay day) {
+        calls.add("bornOn " + day);
+        return born.getOrDefault(day, List.of());
+    }
+
+    @Override
+    public Map<String, List<NewsLink>> latestNews(List<String> actorIds, int perActor) {
+        calls.add("latestNews " + actorIds.size() + " x " + perActor);
+        Map<String, List<NewsLink>> out = new LinkedHashMap<>();
+        for (String id : actorIds) {
+            List<NewsLink> all = news.getOrDefault(id, List.of());
+            out.put(id, all.subList(0, Math.min(perActor, all.size())));
+        }
+        return out;
+    }
+
+    @Override
+    public Optional<Actor> findActor(String actorId) {
+        return Optional.ofNullable(actors.get(actorId));
+    }
+
+    @Override
+    public List<NewsLink> news(String actorId, int limit, Instant before) {
+        calls.add("news " + actorId + " x " + limit);
+        List<NewsLink> out = new ArrayList<>();
+        for (NewsLink l : news.getOrDefault(actorId, List.of())) {
+            if (before != null && !l.publishedAt().isBefore(before)) continue;
+            out.add(l);
+            if (out.size() == limit) break;
+        }
+        return out;
+    }
+
+    @Override
+    public Optional<Article> findArticle(String id) {
+        return Optional.ofNullable(articles.get(id));
+    }
+}
