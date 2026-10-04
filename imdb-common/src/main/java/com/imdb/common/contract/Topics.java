@@ -17,4 +17,9 @@ public final class Topics {
     public static String news() {
         return AppConfig.get("kafka.topic.news", "NewsTopic");
     }
+
+    /** Records a consumer can never process, with why (ADR-0044). Shared by every consumer. */
+    public static String deadLetter() {
+        return AppConfig.get("kafka.topic.deadLetter", "DeadLetterTopic");
+    }
 }

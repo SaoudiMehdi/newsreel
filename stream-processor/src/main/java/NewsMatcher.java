@@ -6,6 +6,7 @@ import com.imdb.common.config.AppConfig;
 import com.imdb.common.contract.Topics;
 import com.imdb.common.model.Article;
 import consumer.CommitAfterWriteLoop;
+import consumer.KafkaDeadLetters;
 import matcher.ActorIndexLoader;
 import matcher.NameIndex;
 import matcher.RoleClassifier;
@@ -96,7 +97,8 @@ public class NewsMatcher implements Runnable {
         KafkaConsumer<String, String> consumer = createConsumer(GROUP_ID);
         consumer.subscribe(Collections.singletonList(Topics.news()));
 
-        try (CassandraConnector connector = new CassandraConnector()) {
+        try (CassandraConnector connector = new CassandraConnector();
+             KafkaDeadLetters deadLetters = new KafkaDeadLetters(BROKER, Topics.deadLetter())) {
             connector.connectdb(CASSANDRA_HOST, CASSANDRA_PORT);
             Session session = connector.getSession();
             String ks = CassandraConnector.KEYSPACE;
@@ -130,7 +132,7 @@ public class NewsMatcher implements Runnable {
                 dropped.addAll(inSummary);
                 dropped.removeAll(actors.keySet());
                 if (!dropped.isEmpty()) log.info("Dropped namesake(s) {} in: {}", dropped, article.title());
-            }, e -> e instanceof DriverException, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
+            }, e -> e instanceof DriverException, deadLetters, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
 
             if (running) loop.run();
         } catch (WakeupException e) {

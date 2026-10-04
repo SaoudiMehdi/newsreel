@@ -9,6 +9,7 @@ import com.imdb.common.config.AppConfig;
 import com.imdb.common.contract.Topics;
 import com.imdb.common.model.Actor;
 import consumer.CommitAfterWriteLoop;
+import consumer.KafkaDeadLetters;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.errors.WakeupException;
@@ -75,7 +76,8 @@ public class ActorConsumer implements Runnable {
         KafkaConsumer<String, String> consumer = createConsumer();
         consumer.subscribe(Collections.singletonList(TOPIC));
 
-        try (CassandraConnector connector = new CassandraConnector()) {
+        try (CassandraConnector connector = new CassandraConnector();
+             KafkaDeadLetters deadLetters = new KafkaDeadLetters(BROKER, Topics.deadLetter())) {
             connector.connectdb(CASSANDRA_HOST, CASSANDRA_PORT);
 
             Session session = connector.getSession();
@@ -143,7 +145,7 @@ public class ActorConsumer implements Runnable {
                 session.execute(upsert);
 
                 log.debug("Actor upserted: {} (partition={} offset={})", actor.getId(), record.partition(), record.offset());
-            }, e -> e instanceof DriverException, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
+            }, e -> e instanceof DriverException, deadLetters, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
 
             if (running) loop.run();
         } catch (WakeupException e) {

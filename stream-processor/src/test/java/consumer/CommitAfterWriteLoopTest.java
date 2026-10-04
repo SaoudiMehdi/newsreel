@@ -26,6 +26,10 @@ public class CommitAfterWriteLoopTest {
     }
 
     private final List<String> handled = new ArrayList<>();
+    /** Dead letters received, as "value: exception message". */
+    private final List<String> deadLettered = new ArrayList<>();
+    /** How many more times storing a dead letter fails. */
+    private int deadLetterFailuresLeft;
     private final Map<String, Integer> failuresLeft = new HashMap<>();
 
     private CommitAfterWriteLoop loop(LogBackedMockConsumer consumer, Duration backoff) {
@@ -39,7 +43,13 @@ public class CommitAfterWriteLoopTest {
                 failuresLeft.put(record.value(), left - 1);
                 throw new Unavailable();
             }
-        }, e -> e instanceof Unavailable, Duration.ZERO, backoff, backoff);
+        }, e -> e instanceof Unavailable, (app, record, cause) -> {
+            if (deadLetterFailuresLeft > 0) {
+                deadLetterFailuresLeft--;
+                throw new IllegalStateException("DeadLetterTopic unavailable");
+            }
+            deadLettered.add(record.value() + ": " + cause.getMessage());
+        }, Duration.ZERO, backoff, backoff);
     }
 
     @Test
@@ -93,6 +103,29 @@ public class CommitAfterWriteLoopTest {
         assertEquals(List.of("a", "poison", "c"), handled);
         assertEquals(Long.valueOf(3), consumer.committedOffset(P0));
         assertTrue(consumer.paused().isEmpty());
+        assertEquals("sent to the dead letters before being committed past", List.of("poison: malformed JSON"), deadLettered);
+    }
+
+    @Test
+    public void aDeadLetterThatCantBeStoredIsRetriedNotDropped() {
+        LogBackedMockConsumer consumer = new LogBackedMockConsumer(P0);
+        consumer.append(P0, "a");
+        consumer.append(P0, "poison");
+        consumer.append(P0, "c");
+        deadLetterFailuresLeft = 1;
+        CommitAfterWriteLoop loop = loop(consumer, Duration.ZERO);
+
+        loop.pollOnce();
+
+        assertEquals("not committed past the poison record while its dead letter isn't stored",
+                Long.valueOf(1), consumer.committedOffset(P0));
+        assertTrue(deadLettered.isEmpty());
+
+        loop.pollOnce();
+
+        assertEquals(List.of("poison: malformed JSON"), deadLettered);
+        assertEquals(Long.valueOf(3), consumer.committedOffset(P0));
+        assertEquals(List.of("a", "poison", "poison", "c"), handled);
     }
 
     @Test

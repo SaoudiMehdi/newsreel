@@ -27,8 +27,10 @@ import java.util.function.Predicate;
  *   failed record and paused, with exponential backoff. Later records in that partition
  *   wait, so nothing commits past the failure, and the record is retried until it
  *   succeeds. Other partitions keep flowing.
- * - Anything else (e.g. malformed JSON): retrying can never succeed, so the record is
- *   logged and deliberately committed past instead of wedging the partition.
+ * - Anything else (e.g. malformed JSON): retrying can never succeed, so the record is sent
+ *   to the dead letters ({@link DeadLetters}, DeadLetterTopic, ADR-0044) and only then
+ *   committed past, instead of wedging the partition. If storing the dead letter fails, the
+ *   record is treated as transient: rewound, paused and retried, never dropped.
  *
  * Before this class, a failed record was simply not committed, and the next successful
  * record in the same partition committed past it, so transient failures were lost too.
@@ -46,6 +48,7 @@ public final class CommitAfterWriteLoop {
     private final Consumer<String, String> consumer;
     private final RecordHandler handler;
     private final Predicate<Exception> isTransient;
+    private final DeadLetters deadLetters;
     private final Duration pollTimeout;
     private final Duration initialBackoff;
     private final Duration maxBackoff;
@@ -56,12 +59,13 @@ public final class CommitAfterWriteLoop {
     private volatile boolean running = true;
 
     public CommitAfterWriteLoop(String name, Consumer<String, String> consumer, RecordHandler handler,
-                                Predicate<Exception> isTransient, Duration pollTimeout,
+                                Predicate<Exception> isTransient, DeadLetters deadLetters, Duration pollTimeout,
                                 Duration initialBackoff, Duration maxBackoff) {
         this.name = name;
         this.consumer = consumer;
         this.handler = handler;
         this.isTransient = isTransient;
+        this.deadLetters = deadLetters;
         this.pollTimeout = pollTimeout;
         this.initialBackoff = initialBackoff;
         this.maxBackoff = maxBackoff;
@@ -109,7 +113,16 @@ public final class CommitAfterWriteLoop {
                 rewindAndPause(partition, record.offset(), e);
                 return false;
             }
-            log.error("{}: skipping record {}@{} that can't be processed ({}): {}",
+            try {
+                deadLetters.send(name, record, e);
+            } catch (Exception deadLetterFailure) {
+                // Not stored anywhere yet: don't commit past it. Retry like a transient failure.
+                log.error("{}: couldn't store record {}@{} as a dead letter ({}); retrying it",
+                        name, partition, record.offset(), deadLetterFailure.toString());
+                rewindAndPause(partition, record.offset(), deadLetterFailure);
+                return false;
+            }
+            log.error("{}: record {}@{} can't be processed ({}: {}); sent to the dead letters and skipped",
                     name, partition, record.offset(), e.getClass().getSimpleName(), e.getMessage());
         }
         commit(partition, record.offset() + 1);
