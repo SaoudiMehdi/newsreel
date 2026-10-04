@@ -124,19 +124,52 @@ cql "SELECT idActor, role, title FROM $KS.news_by_actor LIMIT 10" || true
 
 refresh="not checked (INDEX_SYNCTIMEUTC unset)"
 if [[ -n "${INDEX_SYNCTIMEUTC:-}" ]]; then
-  echo "== 6. Daily refresh: the producer re-runs IndexSync at $INDEX_SYNCTIMEUTC UTC (ADR-0041)"
+  echo "== 6. Daily refresh: the producer re-runs IndexSync at $INDEX_SYNCTIMEUTC UTC (ADR-0041), as a delta (ADR-0042)"
   refreshed() {
     local logs
     logs=$(docker compose logs --no-color producer 2>/dev/null || true)
     if grep -q "Actor-index refresh failed" <<<"$logs"; then
       grep "Actor-index refresh failed" <<<"$logs" | tail -1
     fi
-    grep -q "Daily actor-index refresh published" <<<"$logs"
+    grep -q "Daily actor-index refresh done:" <<<"$logs"
   }
   wait_for "the producer's scheduled index refresh" 900 refreshed
-  refresh=$(docker compose logs --no-color producer | grep -o "Daily actor-index refresh published [0-9]* actors" | tail -1)
+  refresh=$(docker compose logs --no-color producer | grep -o "Daily actor-index refresh done: .*" | tail -1)
   echo "  $refresh"
+  # Minutes after the first full index, almost nothing has changed: a delta sync must find
+  # the bulk unchanged. A full republish would report 0 unchanged.
+  unchanged=$(grep -oE "[0-9]+ unchanged" <<<"$refresh" | grep -oE "[0-9]+" || true)
+  if [[ -z "$unchanged" || "$unchanged" -lt "$MIN_ACTORS" ]]; then
+    echo "::error::the refresh found ${unchanged:-no} unchanged actors (want >= $MIN_ACTORS): it isn't publishing a delta"
+    exit 1
+  fi
+  refresh=${refresh#Daily actor-index refresh done: }
 fi
+
+echo "== 7. Removal: a tombstone in ActorTopic deletes the actor from Cassandra (ADR-0042)"
+victim=$(cql_retry "SELECT idActor FROM $KS.actors_by_birthday WHERE monthDay = '$today' LIMIT 1" \
+  | awk 'NR > 3 && $1 ~ /^nm[0-9]+$/ { print $1; exit }')
+if [[ -z "$victim" ]]; then
+  echo "::error::no actor born on $today to remove"
+  exit 1
+fi
+echo "  publishing a tombstone for $victim"
+# null.marker turns the value "NULL" into a real null, i.e. a tombstone.
+echo "$victim:NULL" | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
+  --bootstrap-server localhost:9092 --topic ActorTopic \
+  --property parse.key=true --property key.separator=: --property null.marker=NULL
+removed() {
+  local a b
+  a=$(count_query "SELECT count(*) FROM $KS.actors WHERE idActor = '$victim'")
+  b=$(cql "SELECT idActor FROM $KS.actors_by_birthday WHERE monthDay = '$today'" 2>/dev/null | grep -c " $victim *$" || true)
+  echo "  $victim: actors rows ${a:-?}, birthday rows ${b:-?}"
+  [[ "$a" == "0" && "$b" == "0" ]]
+}
+if ! wait_for "$victim removed from actors and actors_by_birthday" 180 removed; then
+  echo "::error::the tombstone wasn't applied. If actor-consumer logged 'can't be processed' for $victim, the console producer sent the text NULL instead of a tombstone (a test-tool issue, not a pipeline bug)."
+  exit 1
+fi
+docker compose logs --no-color actor-consumer | grep "Actor removed from the index: $victim" | tail -1 || true
 
 {
   echo "### End-to-end result"
@@ -149,5 +182,6 @@ fi
   echo "| Actor links (\`news_by_actor\`) | $links |"
   echo "| Roles | $(echo $roles | tr -s ' ') |"
   echo "| Daily index refresh | $refresh |"
+  echo "| Removal by tombstone | $victim deleted |"
 } >> "$SUMMARY"
 echo "All end-to-end checks passed."
