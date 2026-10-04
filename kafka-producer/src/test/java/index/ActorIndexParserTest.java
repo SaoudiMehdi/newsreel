@@ -101,6 +101,78 @@ public class ActorIndexParserTest {
     }
 
     @Test
+    public void unknownFieldsAndNestedValuesAreSkipped() {
+        String body = "{\"head\":{\"vars\":[\"p\"],\"link\":[]},\"extra\":[1,{\"a\":[2]}],"
+                + "\"results\":{\"distinct\":false,\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"http://www.wikidata.org/entity/Q1\"},"
+                + "\"imdb\":{\"type\":\"literal\",\"value\":\"nm1\",\"weird\":{\"x\":[1]}},"
+                + "\"name\":{\"type\":\"literal\",\"value\":\"A B\"},"
+                + "\"dob\":{\"type\":\"literal\",\"value\":\"1990-01-02T00:00:00Z\"},"
+                + "\"links\":{\"type\":\"literal\",\"value\":\"5\"}}]}}";
+
+        ActorIndexParser.Result r = ActorIndexParser.parse(body);
+
+        assertEquals(1, r.actors().size());
+        assertEquals("A B", r.actors().get(0).getName());
+    }
+
+    @Test
+    public void metaBeforeResultsIsStillChecked() {
+        String body = "{\"meta\":{\"result-size-total\":2},\"results\":{\"bindings\":["
+                + row("Q1", "nm1", "A", "1990-01-02T00:00:00Z", null, null, "5") + "]}}";
+        try {
+            ActorIndexParser.parse(body);
+            org.junit.Assert.fail("a declared total of 2 with 1 row must be rejected");
+        } catch (ActorIndexParser.IncompleteResultException expected) {
+            assertTrue(expected.getMessage().contains("declares 2"));
+        }
+    }
+
+    @Test(expected = ActorIndexParser.IncompleteResultException.class)
+    public void contentAfterTheResultIsRejected() {
+        ActorIndexParser.parse(result(1, row("Q1", "nm1", "A", "1990-01-02T00:00:00Z", null, null, "5"))
+                + "\njava.util.concurrent.TimeoutException");
+    }
+
+    @Test(expected = ActorIndexParser.IncompleteResultException.class)
+    public void resultWithoutBindingsIsRejected() {
+        ActorIndexParser.parse("{\"head\":{\"vars\":[]},\"results\":{}}");
+    }
+
+    @Test
+    public void aLargeResultIsReadAsAStream() {
+        // 100k rows (~25 MB of JSON) produced on the fly: the parser must consume it row by
+        // row from the stream, never as one string. Holding it whole plus a tree of it would
+        // cost several hundred MB.
+        int n = 100_000;
+        java.io.InputStream stream = new java.io.SequenceInputStream(java.util.Collections.enumeration(java.util.List.of(
+                new java.io.ByteArrayInputStream("{\"results\":{\"bindings\":[".getBytes()),
+                new java.io.InputStream() {
+                    private int i;
+                    private byte[] chunk = new byte[0];
+                    private int pos;
+
+                    @Override
+                    public int read() {
+                        if (pos == chunk.length) {
+                            if (i == n) return -1;
+                            String r = (i > 0 ? "," : "") + row("Q" + i, "nm" + i, "Actor " + i,
+                                    "1990-01-02T00:00:00Z", null, null, "5");
+                            chunk = r.getBytes();
+                            pos = 0;
+                            i++;
+                        }
+                        return chunk[pos++];
+                    }
+                },
+                new java.io.ByteArrayInputStream(("]},\"meta\":{\"result-size-total\":" + n + "}}").getBytes()))));
+
+        ActorIndexParser.Result r = ActorIndexParser.parse(stream);
+
+        assertEquals(n, r.rows());
+        assertEquals(n, r.actors().size());
+    }
+
+    @Test
     public void isoDateHandlesTheXsdForm() {
         assertEquals("1968-09-28", ActorIndexParser.isoDate("1968-09-28T00:00:00Z"));
         assertNull(ActorIndexParser.isoDate("1968"));

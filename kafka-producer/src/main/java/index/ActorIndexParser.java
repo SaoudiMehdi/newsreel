@@ -1,13 +1,18 @@
 package index;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.imdb.common.model.Actor;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +20,10 @@ import java.util.regex.Pattern;
 
 /**
  * Turns a SPARQL JSON result for {@link WikidataActorQuery} into index entries.
+ *
+ * The result is read as a stream, one binding row at a time, so only the actors are kept in
+ * memory, never the whole response or a tree of it. The full index (~80k rows) used to need
+ * 512 MB parsed as one document; streamed, it fits in a fraction of that.
  *
  * A SPARQL endpoint can answer HTTP 200 with a truncated body: Wikidata's own service
  * appends a Java stack trace when a query times out mid-response. So a body that isn't
@@ -34,54 +43,123 @@ public final class ActorIndexParser {
     public record Result(List<Actor> actors, int rows, int skipped) {}
 
     private static final Pattern IMDB_PERSON_ID = Pattern.compile("nm\\d+");
+    private static final JsonFactory JSON = new JsonFactory();
 
     private ActorIndexParser() {}
 
     public static Result parse(String body) {
-        JSONArray rows;
-        JSONObject root;
-        try {
-            root = new JSONObject(body);
-            rows = root.getJSONObject("results").getJSONArray("bindings");
-        } catch (JSONException e) {
-            throw new IncompleteResultException("Response is not a complete SPARQL JSON result (truncated or an error page)", e);
-        }
-        JSONObject meta = root.optJSONObject("meta"); // QLever declares its total
-        if (meta != null && meta.has("result-size-total") && meta.getLong("result-size-total") != rows.length()) {
-            throw new IncompleteResultException("Response has " + rows.length() + " rows but declares "
-                    + meta.getLong("result-size-total"), null);
-        }
-
-        // Two Wikidata items can carry the same IMDb id; keep the more notable one.
-        Map<String, Actor> byImdbId = new LinkedHashMap<>();
-        for (int i = 0; i < rows.length(); i++) {
-            Actor actor = toActor(rows.getJSONObject(i));
-            if (actor != null) {
-                byImdbId.merge(actor.getId(), actor, (a, b) -> a.getSitelinks() >= b.getSitelinks() ? a : b);
-            }
-        }
-        // Skipped = invalid rows + duplicate IMDb ids.
-        return new Result(new ArrayList<>(byImdbId.values()), rows.length(), rows.length() - byImdbId.size());
+        return parse(new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
     }
 
-    private static Actor toActor(JSONObject row) {
-        String imdbId = value(row, "imdb");
-        String name = value(row, "name");
-        String birthDate = isoDate(value(row, "dob"));
-        String entity = value(row, "p");
-        Integer sitelinks = integer(value(row, "links"));
+    /** Reads the whole stream; the caller closes it. */
+    public static Result parse(InputStream body) {
+        // Two Wikidata items can carry the same IMDb id; keep the more notable one.
+        Map<String, Actor> byImdbId = new LinkedHashMap<>();
+        int rows = 0;
+        boolean sawBindings = false;
+        Long declaredTotal = null;
+        try (JsonParser p = JSON.createParser(body)) {
+            expect(p.nextToken(), JsonToken.START_OBJECT, "a JSON object");
+            while (p.nextToken() == JsonToken.FIELD_NAME) {
+                String field = p.currentName();
+                p.nextToken();
+                if ("results".equals(field) && p.currentToken() == JsonToken.START_OBJECT) {
+                    while (p.nextToken() == JsonToken.FIELD_NAME) {
+                        String inner = p.currentName();
+                        p.nextToken();
+                        if ("bindings".equals(inner) && p.currentToken() == JsonToken.START_ARRAY) {
+                            sawBindings = true;
+                            while (p.nextToken() == JsonToken.START_OBJECT) {
+                                rows++;
+                                Actor actor = toActor(readRow(p));
+                                if (actor != null) {
+                                    byImdbId.merge(actor.getId(), actor, (a, b) -> a.getSitelinks() >= b.getSitelinks() ? a : b);
+                                }
+                            }
+                            expect(p.currentToken(), JsonToken.END_ARRAY, "the end of the bindings");
+                        } else {
+                            p.skipChildren();
+                        }
+                    }
+                } else if ("meta".equals(field) && p.currentToken() == JsonToken.START_OBJECT) {
+                    declaredTotal = readDeclaredTotal(p); // QLever declares its total
+                } else {
+                    p.skipChildren();
+                }
+            }
+            expect(p.currentToken(), JsonToken.END_OBJECT, "the end of the result");
+            if (p.nextToken() != null) {
+                throw new IncompleteResultException("Response has content after the JSON result", null);
+            }
+        } catch (IOException e) {
+            throw new IncompleteResultException("Response is not a complete SPARQL JSON result (truncated or an error page)", e);
+        }
+        if (!sawBindings) {
+            throw new IncompleteResultException("Response has no results.bindings", null);
+        }
+        if (declaredTotal != null && declaredTotal != rows) {
+            throw new IncompleteResultException("Response has " + rows + " rows but declares " + declaredTotal, null);
+        }
+        // Skipped = invalid rows + duplicate IMDb ids.
+        return new Result(new ArrayList<>(byImdbId.values()), rows, rows - byImdbId.size());
+    }
+
+    /** One binding row, positioned on its START_OBJECT: variable → its "value". */
+    private static Map<String, String> readRow(JsonParser p) throws IOException {
+        Map<String, String> row = new HashMap<>();
+        while (p.nextToken() == JsonToken.FIELD_NAME) {
+            String variable = p.currentName();
+            if (p.nextToken() != JsonToken.START_OBJECT) {
+                p.skipChildren();
+                continue;
+            }
+            while (p.nextToken() == JsonToken.FIELD_NAME) {
+                String key = p.currentName();
+                p.nextToken();
+                if ("value".equals(key) && p.currentToken() == JsonToken.VALUE_STRING) {
+                    row.put(variable, p.getText());
+                } else {
+                    p.skipChildren();
+                }
+            }
+        }
+        return row;
+    }
+
+    private static Long readDeclaredTotal(JsonParser p) throws IOException {
+        Long total = null;
+        while (p.nextToken() == JsonToken.FIELD_NAME) {
+            String key = p.currentName();
+            p.nextToken();
+            if ("result-size-total".equals(key) && p.currentToken().isNumeric()) {
+                total = p.getLongValue();
+            } else {
+                p.skipChildren();
+            }
+        }
+        return total;
+    }
+
+    private static void expect(JsonToken actual, JsonToken expected, String what) {
+        if (actual != expected) {
+            throw new IncompleteResultException("Response is not a complete SPARQL JSON result: expected "
+                    + what + ", found " + actual, null);
+        }
+    }
+
+    private static Actor toActor(Map<String, String> row) {
+        String imdbId = row.get("imdb");
+        String name = row.get("name");
+        String birthDate = isoDate(row.get("dob"));
+        String entity = row.get("p");
+        Integer sitelinks = integer(row.get("links"));
         if (imdbId == null || !IMDB_PERSON_ID.matcher(imdbId).matches()
                 || name == null || name.isBlank() || birthDate == null || entity == null || sitelinks == null) {
             return null;
         }
         String wikidataId = entity.substring(entity.lastIndexOf('/') + 1);
         return Actor.fromIndex(imdbId, wikidataId, name, birthDate,
-                isoDate(value(row, "dod")), sitelinks, value(row, "tmdb"));
-    }
-
-    private static String value(JSONObject row, String variable) {
-        JSONObject binding = row.optJSONObject(variable);
-        return binding == null ? null : binding.optString("value", null);
+                isoDate(row.get("dod")), sitelinks, row.get("tmdb"));
     }
 
     /** {@code 1968-09-28T00:00:00Z} → {@code 1968-09-28}; null for BCE, malformed or impossible dates. */

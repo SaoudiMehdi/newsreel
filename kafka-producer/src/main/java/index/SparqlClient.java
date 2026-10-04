@@ -1,6 +1,7 @@
 package index;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -29,7 +30,30 @@ public final class SparqlClient {
 
     /** @return the response body; throws on any non-200 status */
     public String select(String query) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(endpoint)
+        HttpResponse<String> response = http.send(request(query), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (response.statusCode() != 200) {
+            throw error(response.statusCode(), response.body());
+        }
+        return response.body();
+    }
+
+    /**
+     * Like {@link #select}, but returns the body as a stream to read incrementally, for
+     * results too large to hold as one string (the actor index). The caller closes it.
+     * The timeout covers the wait for the response to start, not reading the body.
+     */
+    public InputStream selectStream(String query) throws IOException, InterruptedException {
+        HttpResponse<InputStream> response = http.send(request(query), HttpResponse.BodyHandlers.ofInputStream());
+        if (response.statusCode() != 200) {
+            try (InputStream body = response.body()) {
+                throw error(response.statusCode(), new String(body.readNBytes(300), StandardCharsets.UTF_8));
+            }
+        }
+        return response.body();
+    }
+
+    private HttpRequest request(String query) {
+        return HttpRequest.newBuilder(endpoint)
                 .timeout(timeout)
                 // Wikidata-family services require a descriptive User-Agent.
                 .header("User-Agent", userAgent)
@@ -37,12 +61,10 @@ public final class SparqlClient {
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString("query=" + URLEncoder.encode(query, StandardCharsets.UTF_8)))
                 .build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.statusCode() != 200) {
-            String body = response.body();
-            throw new IOException("SPARQL endpoint " + endpoint + " returned HTTP " + response.statusCode()
-                    + ": " + body.substring(0, Math.min(300, body.length())));
-        }
-        return response.body();
+    }
+
+    private IOException error(int status, String body) {
+        return new IOException("SPARQL endpoint " + endpoint + " returned HTTP " + status
+                + ": " + body.substring(0, Math.min(300, body.length())));
     }
 }

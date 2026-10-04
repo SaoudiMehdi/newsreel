@@ -27,11 +27,13 @@
             <artifactId>kafka-clients</artifactId>
         </dependency>
 
-        <!-- JSON — used directly by ActorIndexParser (SPARQL results). HTTP is the JDK's
-             java.net.http client, so there is no HTTP library dependency. -->
+        <!-- JSON: ActorIndexParser streams SPARQL results with jackson-core, so the ~80k-row actor
+             index is never held in memory as one document. The wire codec's org.json
+             comes from imdb-common. HTTP is the JDK's java.net.http client, so there is no
+             HTTP library dependency. -->
         <dependency>
-            <groupId>org.json</groupId>
-            <artifactId>json</artifactId>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
         </dependency>
 
         <!-- Logging -->

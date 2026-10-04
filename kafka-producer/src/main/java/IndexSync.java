@@ -9,6 +9,7 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.InputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -57,8 +58,11 @@ public final class IndexSync {
         log.info("Querying {} (minSitelinks={})", ENDPOINT, MIN_SITELINKS);
         long start = System.nanoTime();
         SparqlClient client = new SparqlClient(URI.create(ENDPOINT), USER_AGENT, Duration.ofSeconds(TIMEOUT_SECONDS));
-        String body = client.select(WikidataActorQuery.build(MIN_SITELINKS));
-        ActorIndexParser.Result index = ActorIndexParser.parse(body);
+        ActorIndexParser.Result index;
+        // Streamed: the ~80k-row answer is never held whole in memory.
+        try (InputStream body = client.selectStream(WikidataActorQuery.build(MIN_SITELINKS))) {
+            index = ActorIndexParser.parse(body);
+        }
         log.info("Fetched {} rows in {} s: {} actors, {} skipped (invalid or duplicate IMDb id)",
                 index.rows(), (System.nanoTime() - start) / 1_000_000_000, index.actors().size(), index.skipped());
         if (index.actors().isEmpty()) {
