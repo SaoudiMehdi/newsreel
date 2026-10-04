@@ -3,8 +3,10 @@ package readapi.infrastructure.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import readapi.domain.port.ActorReadStore;
+import readapi.domain.port.DeadLetterReader;
 import readapi.domain.service.ActorService;
 import readapi.domain.service.BornTodayService;
+import readapi.domain.service.DeadLetterService;
 
 import java.time.Clock;
 
@@ -29,5 +31,10 @@ public class DomainConfig {
     @Bean
     ActorService actorService(ActorReadStore store, Clock clock) {
         return new ActorService(store, clock);
+    }
+
+    @Bean
+    DeadLetterService deadLetterService(DeadLetterReader reader) {
+        return new DeadLetterService(reader);
     }
 }

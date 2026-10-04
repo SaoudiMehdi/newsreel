@@ -52,12 +52,19 @@
                    background: var(--surface); border: 1px dashed var(--line); border-radius: 8px; }
   .error { color: var(--mentioned); }
   footer { color: var(--muted); font-size: 12px; }
+  .top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+  .navlink { font: 600 13px system-ui, sans-serif; color: var(--accent); text-decoration: none; }
+  .navlink:hover { text-decoration: underline; }
+  .navlink.alert { color: var(--mentioned); }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>Born Today</h1>
+    <div class="top">
+      <h1>Born Today</h1>
+      <a class="navlink" id="dlLink" href="/dead-letters.html">Dead letters</a>
+    </div>
     <p class="sub">Actors born on this day, most notable first, with their latest news. Data: Wikidata and entertainment RSS feeds.</p>
   </header>
 
@@ -158,6 +165,14 @@
 
   document.getElementById("form").addEventListener("submit", function (e) { e.preventDefault(); load(); });
   load();
+
+  // Dead letters are rare: show the count on the link so they get noticed (ADR-0044).
+  fetch("/api/dead-letters?limit=1").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    if (!d) return;
+    var link = document.getElementById("dlLink");
+    link.textContent = "Dead letters (" + d.retained + ")";
+    if (d.retained > 0) link.className = "navlink alert";
+  }).catch(function () { /* the page works without it */ });
 })();
 </script>
 </body>

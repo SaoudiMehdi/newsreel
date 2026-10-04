@@ -41,6 +41,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- Reads DeadLetterTopic for the dead letters page (ADR-0044). The plain client, not
+             Spring Kafka: it's a few bounded reads, not a listener. Version from Boot's BOM. -->
+        <dependency>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>kafka-clients</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>

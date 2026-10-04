@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.test.web.servlet.MockMvc;
 import readapi.domain.SampleData;
 import readapi.domain.port.InMemoryActorReadStore;
+import readapi.domain.port.InMemoryDeadLetterReader;
 import readapi.infrastructure.config.DomainConfig;
 
 import java.time.Clock;
@@ -38,6 +39,11 @@ class ApiControllerTest {
         @Bean
         InMemoryActorReadStore store() {
             return new InMemoryActorReadStore();
+        }
+
+        @Bean
+        InMemoryDeadLetterReader deadLetterReader() {
+            return new InMemoryDeadLetterReader();
         }
 
         /** Replaces the system clock: today is 2026-10-04 (UTC). */

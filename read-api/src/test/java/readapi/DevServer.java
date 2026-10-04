@@ -5,10 +5,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import readapi.domain.model.Actor;
+import readapi.domain.model.DeadLetter;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.Role;
 import readapi.domain.port.ActorReadStore;
+import readapi.domain.port.DeadLetterReader;
 import readapi.domain.port.InMemoryActorReadStore;
+import readapi.domain.port.InMemoryDeadLetterReader;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -67,6 +70,20 @@ public final class DevServer {
                             "collider.com", Role.SUBJECT)));
             store.actors.put(star.id(), new Actor(star.id(), star.name(), star.birthDate(), null, 98, "Q1", "42"));
             return store;
+        }
+
+        /** Two dead letters: a malformed article and an actor record with no value. */
+        @Bean
+        DeadLetterReader deadLetterReader() {
+            InMemoryDeadLetterReader reader = new InMemoryDeadLetterReader();
+            reader.letters.add(new DeadLetter("ActorTopic", 0, 7, "nm0000999", null, "java.lang.NullPointerException",
+                    null, "java.lang.NullPointerException\n\tat ActorConsumer.lambda$run$0(ActorConsumer.java:116)",
+                    "ActorConsumer", Instant.now().minusSeconds(7200)));
+            reader.letters.add(new DeadLetter("NewsTopic", 1, 4182, "e2e-poison", "{this is not json <script>alert(1)</script>",
+                    "org.json.JSONException", "A JSONObject text must begin with '{' at 1 [character 2 line 1]",
+                    "org.json.JSONException: A JSONObject text must begin with '{'\n\tat org.json.JSONTokener.syntaxError(JSONTokener.java:503)",
+                    "NewsMatcher", Instant.now().minusSeconds(600)));
+            return reader;
         }
 
         private static Actor actor(String id, String name, LocalDate born, LocalDate died, int sitelinks) {

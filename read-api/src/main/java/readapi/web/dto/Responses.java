@@ -3,6 +3,8 @@ package readapi.web.dto;
 import readapi.domain.model.ActorProfile;
 import readapi.domain.model.Article;
 import readapi.domain.model.BornToday;
+import readapi.domain.model.DeadLetter;
+import readapi.domain.model.DeadLetterPage;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
 
@@ -64,6 +66,24 @@ public final class Responses {
     public record ArticleResponse(String id, String title, String summary, String link, String source, Instant publishedAt) {
         public static ArticleResponse of(Article a) {
             return new ArticleResponse(a.id(), a.title(), a.summary(), a.link(), a.source(), a.publishedAt());
+        }
+    }
+
+    public record DeadLetterItem(String originalTopic, int originalPartition, long originalOffset, String originalKey,
+                                 String originalValue, String exceptionClass, String exceptionMessage,
+                                 String stackTrace, String consumerApp, Instant failedAt) {
+        static DeadLetterItem of(DeadLetter d) {
+            return new DeadLetterItem(d.originalTopic(), d.originalPartition(), d.originalOffset(), d.originalKey(),
+                    d.originalValue(), d.exceptionClass(), d.exceptionMessage(), d.stackTrace(), d.consumerApp(),
+                    d.failedAt());
+        }
+    }
+
+    /** {@code retained}: all dead letters kept in the topic; {@code count}: those returned here. */
+    public record DeadLettersResponse(long retained, int count, List<DeadLetterItem> deadLetters) {
+        public static DeadLettersResponse of(DeadLetterPage page) {
+            List<DeadLetterItem> items = page.letters().stream().map(DeadLetterItem::of).toList();
+            return new DeadLettersResponse(page.retained(), items.size(), items);
         }
     }
 

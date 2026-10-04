@@ -8,6 +8,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import readapi.domain.port.DeadLetterReader;
 import readapi.web.dto.Responses.ErrorResponse;
 
 /** Every error is JSON {@code {"error": "..."}} with its status, never an HTML error page. */
@@ -19,6 +20,13 @@ class ApiErrors {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ErrorResponse> api(ApiException e) {
         return ResponseEntity.status(e.status).body(new ErrorResponse(e.getMessage()));
+    }
+
+    @ExceptionHandler(DeadLetterReader.UnavailableException.class)
+    ResponseEntity<ErrorResponse> kafkaUnavailable(DeadLetterReader.UnavailableException e) {
+        log.warn("Dead letters unavailable: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(new ErrorResponse("Dead letters can't be read right now (Kafka unavailable)"));
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
