@@ -35,6 +35,9 @@ import java.util.Properties;
  * tmdbId doesn't erase one). Records with sitelinks are also written to
  * {@code actors_by_birthday}, where a changed sitelinks count or corrected birth date means
  * a new key, so the previous row is deleted first (see {@link BirthdayKey}).
+ *
+ * A tombstone (null value) means the actor left the index (ADR-0042): its birthday row and
+ * its {@code actors} row are deleted. Its past news is kept.
  */
 public class ActorConsumer implements Runnable {
 
@@ -87,8 +90,27 @@ public class ActorConsumer implements Runnable {
                 "VALUES (?,?,?,?,?,?)");
             PreparedStatement deleteBirthday = session.prepare(
                 "DELETE FROM " + ks + ".actors_by_birthday WHERE monthDay = ? AND sitelinks = ? AND idActor = ?");
+            PreparedStatement deleteActor = session.prepare(
+                "DELETE FROM " + ks + ".actors WHERE idActor = ?");
 
             loop = new CommitAfterWriteLoop("ActorConsumer", consumer, record -> {
+                if (record.value() == null) {
+                    // Tombstone: the actor left the index (ADR-0042). Delete the birthday row
+                    // first and the actors row last, so a crash midway replays and still finds
+                    // the birthday key. Their news in news_by_actor is kept as history.
+                    if (record.key() == null) return;
+                    Row previous = session.execute(previousActor.bind(record.key())).one();
+                    if (previous != null) {
+                        BirthdayKey key = BirthdayKey.of(record.key(), previous.getString("birthDate"),
+                                parseIntOrNull(previous.getString("sitelinks")));
+                        if (key != null) {
+                            session.execute(deleteBirthday.bind(key.monthDay(), key.sitelinks(), key.idActor()));
+                        }
+                        session.execute(deleteActor.bind(record.key()));
+                    }
+                    log.info("Actor removed from the index: {}", record.key());
+                    return;
+                }
                 Actor actor = Actor.fromJson(record.value());
 
                 // Write order matters for replays: actors is updated LAST, so a crash midway
