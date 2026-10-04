@@ -65,8 +65,8 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 | Apache Kafka | 4.0.2 | Distributed message broker + plain consumer client (ADR-0026, ADR-0029) |
 | Apache Cassandra | 3.x | Distributed NoSQL database |
 | Cassandra Java Driver | 3.11.5 | Cassandra client — EOL, migration tracked in [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md) |
-| org.json | 20250107 | Kafka wire-format codec (`imdb-common`) and API response parsing |
-| Jackson Databind | 2.18.11 | Not used by our code: a runtime dependency of the Cassandra driver 3.x, version-pinned via the Jackson BOM |
+| org.json | 20250107 | Kafka wire-format codec (`imdb-common`) |
+| Jackson | 2.18.11 | `jackson-core` streams the actor-index SPARQL result row by row (`IndexSync`); `jackson-databind` is only a runtime dependency of the Cassandra driver 3.x. Both pinned via the Jackson BOM |
 | SLF4J + Logback | 2.0.16 / 1.5.12 | Structured logging |
 | Maven | 3.x | Multi-module build; every version managed in the root `pom.xml` (ADR-0024, ADR-0031) |
 

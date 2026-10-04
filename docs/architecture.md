@@ -233,7 +233,7 @@ IndexSync (daily)                     ProducerApplication ──▶ FeedPoller (
 
 | Component | File | Role |
 |---|---|---|
-| `IndexSync`, `index/*` | `IndexSync.java`, `index/` | `WikidataActorQuery` (QLever SPARQL, `en` then `mul` label), `SparqlClient` (JDK HTTP), `ActorIndexParser` (rejects truncated or inconsistent responses as a whole); `--dry-run` without Kafka |
+| `IndexSync`, `index/*` | `IndexSync.java`, `index/` | `WikidataActorQuery` (QLever SPARQL, `en` then `mul` label), `SparqlClient` (JDK HTTP), `ActorIndexParser` (streams the response row by row, so ~80k actors parse in ~48 MB of heap instead of 512 MB; rejects truncated or inconsistent responses as a whole); `--dry-run` without Kafka |
 | `FeedPoller`, `feed/*` | `FeedPoller.java`, `feed/` | `FeedFetcher` (ETag / Last-Modified), `FeedParser` (RSS + Atom, XXE-safe, HTML stripped, weekday-tolerant dates), `SeenArticles` (last 20k ids); `--once --dry-run` without Kafka |
 | `KafkaProducers` | `KafkaProducers.java` | The one producer configuration: `acks=all`, idempotent |
 | `AppConfig`, `Actor`, `Article`, `Topics` | `imdb-common` | Shared config loader and wire contract, see §4.3 |
@@ -571,6 +571,9 @@ graph LR
 - **The name index is held in memory by every `NewsMatcher` instance** (~78k names). Fine
   at this size; it's rebuilt from `ActorTopic` on start, so start-up time grows with the
   index.
+- **`IndexSync` holds the parsed index in memory before publishing** (~80k actors, ~48 MB
+  of heap, measured 2026-10-04). The response itself is streamed, so memory grows with the
+  number of actors only, not with the size of the JSON.
 - **The Cassandra driver is the end-of-life 3.x line**
   ([ADR-0030](adr/0030-datastax-driver-4-migration.md)). It isn't a scaling blocker at
   this size, but it limits which Cassandra features and security fixes are available.
