@@ -37,3 +37,16 @@ COPY --from=build /src/kafka-producer/target/lib/ lib/
 RUN chown -R app:app /app
 USER app
 CMD ["ProducerApplication"]
+
+# ---------------------------------------------------------------------------------------
+# Read API and page (ADR-0043): a Spring Boot app, run from its thin jar + dependencies like
+# the other images. Binds 0.0.0.0 inside the container; Compose publishes it
+# on the host's 127.0.0.1 only.
+FROM runtime AS read-api
+COPY --from=build /src/read-api/target/read-api-*.jar app/
+COPY --from=build /src/read-api/target/lib/ lib/
+RUN chown -R app:app /app
+USER app
+ENV SERVER_ADDRESS=0.0.0.0
+EXPOSE 8080
+CMD ["readapi.ReadApiApplication"]

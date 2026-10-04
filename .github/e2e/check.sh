@@ -171,6 +171,34 @@ if ! wait_for "$victim removed from actors and actors_by_birthday" 180 removed; 
 fi
 docker compose logs --no-color actor-consumer | grep "Actor removed from the index: $victim" | tail -1 || true
 
+echo "== 8. Read API: health, born-today, an actor's news and the page, from Cassandra (ADR-0043)"
+API=${API_URL:-http://127.0.0.1:8080}
+api_up() { curl -fsS --max-time 5 "$API/health" >/dev/null 2>&1; }
+wait_for "the read API to answer /health" 180 api_up
+born=$(curl -fsS --max-time 30 "$API/api/born-today?date=$today&limit=5&newsPerActor=2")
+echo "  born-today: $(grep -o '"count":[0-9]*' <<<"$born") $(grep -o '"bornThatDay":[0-9]*' <<<"$born")"
+if ! grep -qE '"count":[1-9]' <<<"$born" || ! grep -qE '"age":[0-9]+' <<<"$born"; then
+  echo "::error::/api/born-today returned no actors with a typed age: $born"
+  exit 1
+fi
+with_news=$(cql_retry "SELECT idActor FROM $KS.news_by_actor LIMIT 1" | awk 'NR > 3 && $1 ~ /^nm[0-9]+$/ { print $1; exit }')
+actor_news=$(curl -fsS --max-time 30 "$API/api/actors/$with_news/news?limit=5")
+echo "  /api/actors/$with_news/news: $(grep -o '"count":[0-9]*' <<<"$actor_news")"
+if ! grep -qE '"role":"(subject|mentioned)"' <<<"$actor_news"; then
+  echo "::error::/api/actors/$with_news/news has no news with a role: $actor_news"
+  exit 1
+fi
+if ! curl -fsS --max-time 10 "$API/" | grep -q "<title>Born Today</title>"; then
+  echo "::error::the page at / wasn't served"
+  exit 1
+fi
+missing=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$API/api/actors/nm999999999999")
+if [[ "$missing" != "404" ]]; then
+  echo "::error::an unknown actor answered $missing, not 404"
+  exit 1
+fi
+echo "  page served; unknown actor -> 404"
+
 {
   echo "### End-to-end result"
   echo
@@ -183,5 +211,6 @@ docker compose logs --no-color actor-consumer | grep "Actor removed from the ind
   echo "| Roles | $(echo $roles | tr -s ' ') |"
   echo "| Daily index refresh | $refresh |"
   echo "| Removal by tombstone | $victim deleted |"
+  echo "| Read API | /health up; born-today $(grep -o '"count":[0-9]*' <<<"$born" | cut -d: -f2) actors; page served |"
 } >> "$SUMMARY"
 echo "All end-to-end checks passed."

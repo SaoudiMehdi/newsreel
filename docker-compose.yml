@@ -1,7 +1,8 @@
 # Local development stack (ADR-0021, as implemented by ADR-0034). Not a production setup.
 #
 #   docker compose up -d --build                  the whole pipeline: infrastructure, schema,
-#                                                 first actor index, producer, actor consumer, news matcher
+#                                                 first actor index, producer, actor consumer, news matcher,
+#                                                 read API + page at http://localhost:8080/ (ADR-0043)
 #   docker compose run --rm index-sync            refresh the actor index now (the producer
 #                                                 already refreshes it daily, ADR-0041)
 #   docker compose down -v                        stop and delete all data (clean slate)
@@ -176,6 +177,23 @@ services:
       INDEX_SYNCTIMEUTC: ${INDEX_SYNCTIMEUTC:-}
     depends_on:
       kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Read-only API and page over Cassandra (ADR-0043): http://localhost:8080/
+  # No authentication: published on the host's loopback interface only. Don't expose it as is.
+  read-api:
+    build:
+      context: .
+      target: read-api
+    image: imdb-streaming-pipeline/read-api:dev
+    environment:
+      # Spring Boot's own settings (application.properties), not the pipeline's AppConfig keys.
+      SPRING_CASSANDRA_CONTACTPOINTS: cassandra:9042
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      schema-init:
         condition: service_completed_successfully
     restart: unless-stopped
 

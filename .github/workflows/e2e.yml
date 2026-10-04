@@ -62,7 +62,7 @@ jobs:
         if: always()
         run: |
           docker compose ps -a
-          for s in kafka-init schema-init index-sync producer actor-consumer news-matcher; do
+          for s in kafka-init schema-init index-sync producer actor-consumer news-matcher read-api; do
             echo "::group::$s"
             docker compose logs --no-color --tail=200 "$s"
             echo "::endgroup::"
