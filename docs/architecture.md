@@ -235,7 +235,7 @@ IndexSync (once at install; then     ProducerApplication ──▶ FeedPoller (o
 
 | Component | File | Role |
 |---|---|---|
-| `IndexSync`, `index/*` | `IndexSync.java`, `index/` | `WikidataActorQuery` (QLever SPARQL, `en` then `mul` label), `SparqlClient` (JDK HTTP), `ActorIndexParser` (streams the response row by row, so ~80k actors parse in ~48 MB of heap instead of 512 MB; rejects truncated or inconsistent responses as a whole); `--dry-run` without Kafka |
+| `IndexSync`, `index/*` | `IndexSync.java`, `index/` | `WikidataActorQuery` (QLever SPARQL, `en` then `mul` label), `SparqlClient` (JDK HTTP), `ActorIndexParser` (streams the response row by row, so ~80k actors parse in ~48 MB of heap instead of 512 MB; rejects truncated or inconsistent responses as a whole); `ActorTopicSnapshot` + `IndexDelta` (publish only new or changed actors, and tombstones for those who left, with a 5% mass-removal guard, [ADR-0042](adr/0042-delta-index-sync.md)); `--full` republishes everything, `--dry-run` runs without Kafka |
 | `FeedPoller`, `feed/*` | `FeedPoller.java`, `feed/` | `FeedFetcher` (ETag / Last-Modified), `FeedParser` (RSS + Atom, XXE-safe, HTML stripped, weekday-tolerant dates), `SeenArticles` (last 20k ids); `--once --dry-run` without Kafka |
 | `KafkaProducers` | `KafkaProducers.java` | The one producer configuration: `acks=all`, idempotent |
 | `AppConfig`, `Actor`, `Article`, `Topics` | `imdb-common` | Shared config loader and wire contract, see §4.3 |
@@ -305,20 +305,32 @@ sequenceDiagram
     IS->>Q: one SPARQL query (actors, IMDb id, day-precision birth date, ≥5 sitelinks)
     Q-->>IS: ~79.7k rows + declared total
     Note over IS: reject the whole response if not complete JSON or row count ≠ declared total
-    loop each actor
+    IS->>K: replay ActorTopic (no group): fingerprint per IMDb id
+    Note over IS: delta: new/changed actors, ids that left (withheld if > 5% at once)
+    loop each new or changed actor
         IS->>K: produce ActorTopic (compacted), key = IMDb id
+    end
+    loop each actor that left
+        IS->>K: produce tombstone (key = IMDb id, value = null)
     end
     loop poll(500 ms)
         AC->>K: poll ActorTopic (group imdb-actor-consumer)
         AC->>CASS: read previous birthDate / sitelinks
-        AC->>CASS: delete stale actors_by_birthday row (if changed), insert new one
-        AC->>CASS: upsert actors (last), only the fields the record carries
+        alt tombstone
+            AC->>CASS: delete actors_by_birthday row, then actors row
+        else actor
+            AC->>CASS: delete stale actors_by_birthday row (if changed), insert new one
+            AC->>CASS: upsert actors (last), only the fields the record carries
+        end
         AC->>K: commitSync(offset + 1)
     end
 ```
 
-Every run republishes every actor; compaction keeps the latest record per key, and the
-upserts make a re-run idempotent ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)).
+A run publishes only what changed since the index already in `ActorTopic`, typically a
+few hundred records instead of ~80k ([ADR-0042](adr/0042-delta-index-sync.md)); the first
+run on an empty topic publishes everything. Compaction keeps the latest record per key and
+drops tombstoned ones, and the upserts make a re-run idempotent
+([ADR-0035](adr/0035-qlever-for-the-actor-index.md)).
 
 ### 5.2 News ingestion and matching (continuous)
 
@@ -684,8 +696,9 @@ graph LR
    whose counterpart isn't indexed, other spellings and single-word names.
    → [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md), [comparison](news-role-comparison.md)
 3. **The index favours "notable people who acted"** (politicians outrank actors by
-   sitelinks), depends on QLever with no fallback, and never removes anyone. It's
-   refreshed daily ([ADR-0041](adr/0041-daily-index-refresh-in-the-producer.md)).
+   sitelinks) and depends on QLever with no fallback. It's refreshed daily as a delta, and
+   actors who leave it are removed ([ADR-0041](adr/0041-daily-index-refresh-in-the-producer.md),
+   [ADR-0042](adr/0042-delta-index-sync.md)).
    → [ADR-0035](adr/0035-qlever-for-the-actor-index.md)
 4. **The Cassandra driver is still the EOL 3.x line.** `cassandra-driver-core:3.11.5`
    was deliberately not bumped alongside ADR-0029 — the current DataStax driver 4.x is

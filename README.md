@@ -98,8 +98,8 @@ imdb-streaming-pipeline/
 │   └── src/main/java/
 │       ├── ProducerApplication.java # Entry point — runs FeedPoller and the daily IndexScheduler
 │       ├── IndexScheduler.java      # Refreshes the actor index daily at index.syncTimeUtc (ADR-0041)
-│       ├── IndexSync.java           # Entry point — actor index from Wikidata via QLever (ADR-0032/0035)
-│       ├── index/                   # WikidataActorQuery, SparqlClient, ActorIndexParser
+│       ├── IndexSync.java           # Entry point — actor index from Wikidata via QLever, published as a delta (ADR-0032/0035/0042)
+│       ├── index/                   # WikidataActorQuery, SparqlClient, ActorIndexParser, ActorTopicSnapshot, IndexDelta
 │       ├── FeedPoller.java          # RSS/Atom feeds → NewsTopic every 15 min (ADR-0033/0036)
 │       ├── feed/                    # FeedFetcher (conditional GET), FeedParser (RSS + Atom), SeenArticles
 │       └── KafkaProducers.java      # The one producer configuration (idempotent, acks=all)
@@ -152,9 +152,12 @@ Responsible for data ingestion: the actor index from Wikidata, and news from RSS
 [ADR-0041](docs/adr/0041-daily-index-refresh-in-the-producer.md)):** one SPARQL query to [QLever](https://qlever.dev)
 (live Wikidata) returns every person with an actor occupation, an IMDb id, a full birth
 date and at least `index.minSitelinks` Wikipedia sitelinks: about 79,000 people, in 6–13 s.
-Each one is published to the compacted `ActorTopic`, keyed by IMDb id. A truncated or
-inconsistent response is rejected as a whole, and nothing is published.
-`--dry-run` fetches and parses without Kafka
+The answer is compared with the index already in the compacted `ActorTopic` (keyed by IMDb
+id), and only the difference is published: new or changed actors, plus a tombstone for each
+actor who left, which removes them downstream. If more than 5% would leave at once, the
+removals are withheld as suspicious ([ADR-0042](docs/adr/0042-delta-index-sync.md)).
+A truncated or inconsistent response is rejected as a whole, and nothing is published.
+`--full` republishes everyone; `--dry-run` fetches and parses without Kafka
 ([ADR-0032](docs/adr/0032-wikidata-actor-index.md), [ADR-0035](docs/adr/0035-qlever-for-the-actor-index.md)).
 
 **News (`FeedPoller`, run continuously by `ProducerApplication`):** every `news.pollMinutes`
@@ -362,6 +365,7 @@ end-to-end; see [ADR-0034](docs/adr/0034-docker-compose-kraft-java21.md).
 docker compose up -d --build        # everything: Kafka (KRaft), topics, Cassandra schema,
                                     # first actor index, producer, actor consumer, news matcher
 docker compose run --rm index-sync  # refresh the actor index now (the producer also does it daily)
+docker compose run --rm index-sync IndexSync --full  # republish every actor (e.g. after wiping Cassandra)
 docker compose logs -f news-matcher
 docker compose down -v              # stop and delete all data
 ```

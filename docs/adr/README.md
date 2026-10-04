@@ -85,6 +85,7 @@ feed into.
 | [0039](0039-free-rule-based-role-classifier.md) | Label each matched actor's role (subject/mentioned) with free rules | **Accepted** — extends 0036; the paid 0038 stays an option |
 | [0040](0040-end-to-end-checks-in-github-actions.md) | Run the pipeline end to end in GitHub Actions (and fix the startup race it guards) | **Accepted** — first runs on the PR that adds it |
 | [0041](0041-daily-index-refresh-in-the-producer.md) | Refresh the actor index daily inside the producer process | **Accepted** — schedules 0032/0035's daily index; checked end to end (0040) |
+| [0042](0042-delta-index-sync.md) | Publish only the changes to the actor index, and remove actors who leave it | **Accepted** — makes 0041's daily refresh cheap; closes "never removes anyone" |
 
 ### Proposed — not implemented
 
