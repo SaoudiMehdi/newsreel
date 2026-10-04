@@ -1,8 +1,9 @@
 # Local development stack (ADR-0021, as implemented by ADR-0034). Not a production setup.
 #
 #   docker compose up -d --build                  the whole pipeline: infrastructure, schema,
-#                                                 actor index, feed poller, actor consumer, news matcher
-#   docker compose run --rm index-sync            refresh the actor index (daily)
+#                                                 first actor index, producer, actor consumer, news matcher
+#   docker compose run --rm index-sync            refresh the actor index now (the producer
+#                                                 already refreshes it daily, ADR-0041)
 #   docker compose down -v                        stop and delete all data (clean slate)
 #
 # No API key is needed anywhere: the index comes from Wikidata via QLever and the news from
@@ -142,8 +143,9 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  # One-shot: builds the actor index from Wikidata (via QLever, ADR-0035) and publishes it
-  # to ActorTopic. No API key needed, only outbound HTTPS. Re-run daily:
+  # One-shot: builds the first actor index from Wikidata (via QLever, ADR-0035) and
+  # publishes it to ActorTopic; news-matcher waits for it. Daily refreshes are the
+  # producer's job (ADR-0041). No API key needed, only outbound HTTPS. To refresh now:
   #   docker compose run --rm index-sync
   index-sync:
     <<: *app
@@ -157,15 +159,21 @@ services:
         condition: service_completed_successfully
     restart: "no"
 
-  # Polls the entertainment RSS feeds every news.pollMinutes into NewsTopic (ADR-0033).
-  # No API key needed, only outbound HTTPS.
-  feed-poller:
+  # Long-running producer: polls the entertainment RSS feeds every news.pollMinutes into
+  # NewsTopic (ADR-0033), and refreshes the actor index daily at index.syncTimeUtc
+  # (04:00 UTC by default, ADR-0041). No API key needed, only outbound HTTPS.
+  producer:
     <<: *app
     build:
       context: .
       target: kafka-producer
     image: imdb-streaming-pipeline/kafka-producer:dev
     command: ["ProducerApplication"]
+    environment:
+      <<: *app-env
+      # Unset by default (blank counts as unset): config.properties' 04:00 applies. The
+      # end-to-end workflow sets it a few minutes ahead to see a refresh happen.
+      INDEX_SYNCTIMEUTC: ${INDEX_SYNCTIMEUTC:-}
     depends_on:
       kafka-init:
         condition: service_completed_successfully

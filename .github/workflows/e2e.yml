@@ -43,8 +43,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build images and start the stack
-        run: docker compose up -d --build
+      - name: Build images
+        run: docker compose build
+
+      # Built first, so the start time is known: the producer's daily index refresh
+      # (ADR-0041) is scheduled 5 minutes after start, and stage 6 checks it happens.
+      - name: Start the stack
+        run: |
+          export INDEX_SYNCTIMEUTC=$(date -u -d '+5 minutes' +%H:%M)
+          echo "INDEX_SYNCTIMEUTC=$INDEX_SYNCTIMEUTC" >> "$GITHUB_ENV"
+          echo "Daily refresh scheduled at $INDEX_SYNCTIMEUTC UTC"
+          docker compose up -d
 
       - name: Check the pipeline end to end
         run: bash .github/e2e/check.sh
@@ -53,7 +62,7 @@ jobs:
         if: always()
         run: |
           docker compose ps -a
-          for s in kafka-init schema-init index-sync feed-poller actor-consumer news-matcher; do
+          for s in kafka-init schema-init index-sync producer actor-consumer news-matcher; do
             echo "::group::$s"
             docker compose logs --no-color --tail=200 "$s"
             echo "::endgroup::"

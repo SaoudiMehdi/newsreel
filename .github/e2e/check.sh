@@ -101,7 +101,7 @@ born_today() {
 wait_for "actors born on $today" 300 born_today
 cql "SELECT name, birthDate, sitelinks FROM $KS.actors_by_birthday WHERE monthDay = '$today' LIMIT 5" || true
 
-echo "== 4. News: feed-poller publishes articles, news-matcher stores the matched ones"
+echo "== 4. News: the producer publishes feed articles, news-matcher stores the matched ones"
 wait_for "at least one matched article" 900 at_least news 1
 news=$LAST
 links=$(count news_by_actor)
@@ -122,6 +122,22 @@ if grep -qv -E ' (subject|mentioned)$' <<<"$roles"; then
 fi
 cql "SELECT idActor, role, title FROM $KS.news_by_actor LIMIT 10" || true
 
+refresh="not checked (INDEX_SYNCTIMEUTC unset)"
+if [[ -n "${INDEX_SYNCTIMEUTC:-}" ]]; then
+  echo "== 6. Daily refresh: the producer re-runs IndexSync at $INDEX_SYNCTIMEUTC UTC (ADR-0041)"
+  refreshed() {
+    local logs
+    logs=$(docker compose logs --no-color producer 2>/dev/null || true)
+    if grep -q "Actor-index refresh failed" <<<"$logs"; then
+      grep "Actor-index refresh failed" <<<"$logs" | tail -1
+    fi
+    grep -q "Daily actor-index refresh published" <<<"$logs"
+  }
+  wait_for "the producer's scheduled index refresh" 900 refreshed
+  refresh=$(docker compose logs --no-color producer | grep -o "Daily actor-index refresh published [0-9]* actors" | tail -1)
+  echo "  $refresh"
+fi
+
 {
   echo "### End-to-end result"
   echo
@@ -132,5 +148,6 @@ cql "SELECT idActor, role, title FROM $KS.news_by_actor LIMIT 10" || true
   echo "| Matched articles (\`news\`) | $news |"
   echo "| Actor links (\`news_by_actor\`) | $links |"
   echo "| Roles | $(echo $roles | tr -s ' ') |"
+  echo "| Daily index refresh | $refresh |"
 } >> "$SUMMARY"
 echo "All end-to-end checks passed."
