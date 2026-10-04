@@ -32,12 +32,13 @@ topics.
 | Sources | Wikidata (via QLever SPARQL), entertainment RSS feeds | Public, no key; pulled in bulk, not per actor |
 | Speed layer | Kafka + plain Kafka consumers | Ingestion, matching |
 | Serving layer | Apache Cassandra | Single-partition reads: news by actor, actors by birthday |
+| Read API | Spring Boot 4.1 (MVC, virtual threads, Actuator) | Read-only JSON and a page: who's born today, and their news ([ADR-0043](docs/adr/0043-read-api-and-page.md)) |
 
 ```
-Wikidata (QLever) ──IndexSync, daily──▶ ActorTopic (compacted) ──▶ ActorConsumer ──▶ actors, actors_by_birthday
-                                               │
-                                               └──▶ name index (in memory) ──┐
-RSS feeds ──FeedPoller, every 15 min──▶ NewsTopic ──────────────────────▶ NewsMatcher ──▶ news, news_by_actor
+Wikidata (QLever) ──IndexSync, daily──▶ ActorTopic (compacted) ──▶ ActorConsumer ──▶ actors, actors_by_birthday ──┐
+                                               │                                                                   │
+                                               └──▶ name index (in memory) ──┐                                     ├──▶ read-api ──▶ http://localhost:8080/
+RSS feeds ──FeedPoller, every 15 min──▶ NewsTopic ──────────────────────▶ NewsMatcher ──▶ news, news_by_actor ─────┘     (page + JSON)
 ```
 
 **Why this shape.** Every external call scales with the number of *sources* (one index query,
@@ -117,9 +118,25 @@ imdb-streaming-pipeline/
 │           ├── TableCreator.java       # CREATE TABLE (+ adds new columns to existing tables)
 │           └── BirthdayKey.java        # actors_by_birthday key + stale-row detection
 │
+├── read-api/                        # Spring Boot app — read-only API and page (ADR-0043)
+│   └── src/main/
+│       ├── java/readapi/
+│       │   ├── ReadApiApplication.java # @SpringBootApplication entry point
+│       │   ├── domain/              # Plain Java: no Spring, no Cassandra
+│       │   │   ├── model/           # Actor (age rule), NewsLink, Role, Article, BornToday, ...
+│       │   │   ├── port/            # ActorReadStore: the reads it needs, one partition each
+│       │   │   └── service/         # BornTodayService, ActorService: subjects first, paging, ages
+│       │   ├── infrastructure/
+│       │   │   ├── cassandra/       # CassandraActorReadStore (explicit CQL, driver 4.x) + TextValues (text → typed)
+│       │   │   └── config/          # DomainConfig: wires the domain services into Spring
+│       │   └── web/                 # ApiController (HTTP only), dto/Responses, ApiErrors (JSON errors), headers filter
+│       └── resources/
+│           ├── application.properties # Port, bind address, spring.cassandra.*, /health
+│           └── static/index.html    # The "Born Today" page
+│
 ├── docs/
 │   ├── architecture.md              # Global architecture — C4 views, semantics, limitations
-│   └── adr/                         # Architecture decision records (0001–0037)
+│   └── adr/                         # Architecture decision records (0001–0043)
 │       ├── README.md                # Index + how to write one
 │       └── 0000-template.md
 │
@@ -213,6 +230,39 @@ with the paid Claude alternative, see
 **SchemaInitializer** — one-off setup:
 ```
 KeyspaceCreator → TableCreator
+```
+
+### read-api
+
+A read-only HTTP API and one page over the serving tables
+([ADR-0043](docs/adr/0043-read-api-and-page.md)). It's a **Spring Boot 4.1** application:
+Spring MVC on virtual threads, the `CqlSession` (Cassandra driver 4.x) that Spring Boot
+configures, and Actuator for `/health`. It inherits from Spring Boot's parent, not the root
+POM, so Spring manages its versions. Every endpoint is a single-partition or point read.
+Configuration is in `application.properties`, overridable Spring-style
+(`SERVER_PORT`, `SPRING_CASSANDRA_CONTACTPOINTS`, …).
+
+| Endpoint | Returns |
+|---|---|
+| `GET /` | The **Born Today** page: actors born on a day, most notable first, with their latest news (subjects first) |
+| `GET /api/born-today?date=MM-DD&inNews=true&limit=50&newsPerActor=3` | The same as JSON; `date` defaults to today (UTC) |
+| `GET /api/actors/{id}` | One actor, typed: dates, age, sitelinks, Wikidata/TMDB ids |
+| `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first; `next` gives the next page's `before` |
+| `GET /api/news/{id}` | One article |
+| `GET /health` | Actuator health with a Cassandra check: `200` UP, `503` DOWN |
+
+- **Typed once, here:** text columns become dates and numbers, and a value that doesn't
+  parse is `null`, never an error.
+- **Errors are JSON:** `400` for bad input, `404` for something missing, `405` for anything
+  but `GET`.
+- **No authentication:** Compose publishes it on `127.0.0.1:8080` only. Don't expose it as is.
+
+To preview the page **without Docker or Cassandra**, on sample data:
+
+```bash
+mvn -q install -DskipTests
+mvn -q -f read-api/pom.xml exec:java -Dexec.classpathScope=test -Dexec.mainClass=readapi.DevServer
+# then open http://localhost:8080/
 ```
 
 ---
@@ -358,12 +408,13 @@ cassandra.keyspace=imdb_keyspace2
 ### Option A: Docker Compose
 
 Needs Docker with **about 3 GB of memory available to it** (Kafka and Cassandra are both
-JVMs), and outbound HTTPS. This has been built and statically validated, but not yet run
-end-to-end; see [ADR-0034](docs/adr/0034-docker-compose-kraft-java21.md).
+JVMs), and outbound HTTPS. The `End-to-end` GitHub Actions workflow runs exactly this stack
+and checks its output ([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md)).
 
 ```bash
 docker compose up -d --build        # everything: Kafka (KRaft), topics, Cassandra schema,
-                                    # first actor index, producer, actor consumer, news matcher
+                                    # first actor index, producer, actor consumer, news matcher,
+                                    # read API — then open http://localhost:8080/
 docker compose run --rm index-sync  # refresh the actor index now (the producer also does it daily)
 docker compose run --rm index-sync IndexSync --full  # republish every actor (e.g. after wiping Cassandra)
 docker compose logs -f news-matcher
@@ -507,7 +558,7 @@ matching done locally. It replaced the earlier TMDB + per-actor news search + LL
 | deferred | LLM relevance call inside `NewsMatcher`, only if measured precision is poor | [0028](docs/adr/0028-general-news-api-with-inline-relevance-agent.md) |
 | deferred | Dead-letter topic | [0020](docs/adr/0020-dead-letter-topic.md) |
 | deferred | Prometheus + Grafana | [0023](docs/adr/0023-observability-stack.md) |
-| deferred | Spring Boot read API | [0022](docs/adr/0022-read-api-over-cassandra.md) |
+| ✅ | Read API and page, on Spring Boot (implements 0022 with changes) | [0043](docs/adr/0043-read-api-and-page.md) |
 
 **Superseded by the above:** [0018](docs/adr/0018-migrate-to-structured-streaming.md) (Structured
 Streaming — no longer pursued now that Spark is being dropped, not upgraded) and

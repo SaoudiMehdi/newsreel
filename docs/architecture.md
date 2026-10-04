@@ -107,8 +107,9 @@ second code path computing the same views.
 
 - **Not a full IMDb mirror.** Coverage is deliberately narrow: notable actors (Wikidata,
   ≥5 sitelinks) and the news that mentions them in a handful of entertainment feeds.
-- **Not multi-tenant, not authenticated.** There is no serving API yet
-  ([ADR-0022](adr/0022-read-api-over-cassandra.md) proposes one).
+- **Not multi-tenant, not authenticated.** The read API and page
+  ([ADR-0043](adr/0043-read-api-and-page.md)) have no authentication and are published on
+  localhost only; exposing them is a separate decision.
 - **Not exactly-once.** See [§7](#7-delivery-semantics-and-correctness); this is a
   deliberate trade, not an oversight.
 - **Not "about", only "mentions".** An article is linked to every indexed actor whose full
@@ -204,6 +205,7 @@ graph TB
 | Kafka | external | Durable, replayable log; `ActorTopic` compacted so it *is* the actor index | [ADR-0003](adr/0003-kafka-as-ingestion-buffer.md), [ADR-0004](adr/0004-topic-per-entity-keyed-by-id.md), [ADR-0032](adr/0032-wikidata-actor-index.md) |
 | `stream-processor` | `ActorConsumer` | `ActorTopic` → `actors`, `actors_by_birthday`; consumer group `imdb-actor-consumer` | [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md) |
 | `stream-processor` | `NewsMatcher` | `NewsTopic` → match against the actor index → `news`, `news_by_actor`; consumer group `imdb-news-matcher` | [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md) |
+| `read-api` | `ReadApiApplication` (Spring Boot 4.1) | Read-only JSON and the "Born Today" page on `127.0.0.1:8080`, `/health` via Actuator: `actors_by_birthday` + `news_by_actor` (+ `actors`, `news`), single-partition reads only, typed once | [ADR-0043](adr/0043-read-api-and-page.md) |
 | `stream-processor` (setup) | `cassandra.SchemaInitializer` | Keyspace + tables (adding new columns to existing tables); no seed data ([ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)) | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | Cassandra | external | Serving store | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 
