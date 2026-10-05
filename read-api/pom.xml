@@ -41,6 +41,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- /prometheus on the internal management port (ADR-0045) -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
         <!-- Reads DeadLetterTopic for the dead letters page (ADR-0044). The plain client, not
              Spring Kafka: it's a few bounded reads, not a listener. Version from Boot's BOM. -->
         <dependency>
