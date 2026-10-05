@@ -6,6 +6,8 @@ import feed.FeedParser;
 import feed.SeenArticles;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.Tags;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -14,9 +16,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Polls entertainment RSS/Atom feeds and publishes each new article to NewsTopic, keyed by
@@ -47,6 +52,13 @@ public final class FeedPoller implements Runnable {
     private final FeedFetcher fetcher = new FeedFetcher(USER_AGENT, Duration.ofSeconds(30));
     private final SeenArticles seen = new SeenArticles(20_000);
     private final CountDownLatch stopped = new CountDownLatch(1);
+    /** Epoch seconds of each feed's last successful fetch, exposed as a gauge (ADR-0045). */
+    private final Map<String, AtomicLong> lastSuccess = new ConcurrentHashMap<>();
+
+    private AtomicLong feedLastSuccess(String feed) {
+        return lastSuccess.computeIfAbsent(feed, f -> Metrics.gauge("pipeline.feed.last.success.seconds",
+                Tags.of("feed", f), new AtomicLong(), AtomicLong::get));
+    }
 
     private final boolean once;
     private final boolean dryRun;
@@ -54,6 +66,10 @@ public final class FeedPoller implements Runnable {
     FeedPoller(boolean once, boolean dryRun) {
         this.once = once;
         this.dryRun = dryRun;
+        // Created at 0 per feed so a feed's first failure is an increase Prometheus can see.
+        for (String url : feeds) {
+            Metrics.counter("pipeline.feed.failures", "feed", URI.create(url).getHost().replaceFirst("^www\\.", ""));
+        }
     }
 
     public void shutdown() {
@@ -99,12 +115,15 @@ public final class FeedPoller implements Runnable {
                     }
                 }
                 published += fresh;
+                Metrics.counter("pipeline.feed.articles.published", "feed", source).increment(fresh);
+                feedLastSuccess(source).set(System.currentTimeMillis() / 1000);
                 log.info("{}: {} items, {} new", source, articles.size(), fresh);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             } catch (Exception e) {
                 // One broken or blocked feed must not stop the others.
+                Metrics.counter("pipeline.feed.failures", "feed", source).increment();
                 log.warn("{}: skipped this round ({})", source, e.toString());
             }
         }

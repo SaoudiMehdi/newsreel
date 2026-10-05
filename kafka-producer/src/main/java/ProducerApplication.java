@@ -1,3 +1,4 @@
+import com.imdb.common.metrics.MetricsServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -13,6 +14,7 @@ public class ProducerApplication {
     private static final Logger log = LoggerFactory.getLogger(ProducerApplication.class);
 
     public static void main(String[] args) {
+        MetricsServer.start("producer"); // feed and daily-refresh metrics on :9404/metrics (ADR-0045)
         FeedPoller poller = new FeedPoller(false, false);
         IndexScheduler scheduler = IndexScheduler.enabled() ? IndexScheduler.fromConfig() : null;
         if (scheduler == null) log.info("Daily actor-index refresh disabled (index.schedule=false)");

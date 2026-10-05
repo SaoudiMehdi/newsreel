@@ -1,4 +1,5 @@
 import com.imdb.common.config.AppConfig;
+import io.micrometer.core.instrument.Metrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -10,6 +11,7 @@ import java.time.ZonedDateTime;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Refreshes the actor index once a day inside the producer process (ADR-0041): runs
@@ -38,6 +40,12 @@ public final class IndexScheduler implements Runnable {
     private final int retries;
     private final CountDownLatch stopped = new CountDownLatch(1);
 
+    /** Refresh attempts by outcome: success, retry (will try again), gave_up (all retries failed). ADR-0045. */
+    static final String REFRESHES = "pipeline.index.refreshes";
+    /** Epoch seconds of the last successful refresh; 0 until the first one. Kept referenced for the gauge. */
+    private final AtomicLong lastSuccessEpochSeconds =
+            Metrics.gauge("pipeline.index.last.success.seconds", new AtomicLong(), AtomicLong::get);
+
     IndexScheduler(Callable<?> task, Clock clock, Waiter waiter, LocalTime timeUtc, Duration retryDelay, int retries) {
         this.task = task;
         this.clock = clock;
@@ -45,6 +53,10 @@ public final class IndexScheduler implements Runnable {
         this.timeUtc = timeUtc;
         this.retryDelay = retryDelay;
         this.retries = retries;
+        // Created at 0 so the first gave_up is an increase Prometheus can alert on.
+        for (String outcome : new String[]{"success", "retry", "gave_up"}) {
+            Metrics.counter(REFRESHES, "outcome", outcome);
+        }
     }
 
     /** The production scheduler: IndexSync, the system clock, settings from config. */
@@ -85,14 +97,18 @@ public final class IndexScheduler implements Runnable {
         for (int attempt = 0; attempt <= retries; attempt++) {
             try {
                 Object result = task.call();
+                Metrics.counter(REFRESHES, "outcome", "success").increment();
+                lastSuccessEpochSeconds.set(System.currentTimeMillis() / 1000);
                 log.info("Daily actor-index refresh done: {}", result);
                 return true;
             } catch (Exception e) {
                 if (attempt == retries) {
+                    Metrics.counter(REFRESHES, "outcome", "gave_up").increment();
                     log.error("Actor-index refresh failed {} times, last: {}. Keeping the current index until tomorrow.",
                             retries + 1, e.toString());
                     return true;
                 }
+                Metrics.counter(REFRESHES, "outcome", "retry").increment();
                 log.warn("Actor-index refresh failed ({}); retrying in {} min", e.toString(), retryDelay.toMinutes());
                 if (waiter.await(retryDelay)) return false;
             }
