@@ -29,8 +29,8 @@ class ActorServiceTest {
     @Test
     void profileCarriesTheAgeAsOfToday() {
         assertEquals(43, service.profile(SampleData.HATHAWAY).orElseThrow().age());
-        assertTrue(service.profile("nm9999999").isEmpty());
-        assertNull(service.profile("nm0000002").orElseThrow().age());
+        assertTrue(service.profile("Q999999999").isEmpty());
+        assertNull(service.profile("Q100000003").orElseThrow().age());
     }
 
     @Test

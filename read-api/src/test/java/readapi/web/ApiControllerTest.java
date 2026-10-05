@@ -92,7 +92,8 @@ class ApiControllerTest {
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.age").value(43))
-                .andExpect(jsonPath("$.wikidataId").value("Q36301"))
+                .andExpect(jsonPath("$.idActor").value("Q36301"))
+                .andExpect(jsonPath("$.imdbId").value("nm0004266"))
                 .andExpect(jsonPath("$.tmdbId").value((Object) null));
         mvc.perform(get("/api/news/" + SampleData.ARTICLE)).andExpect(jsonPath("$.source").value("deadline.com"));
     }
@@ -120,6 +121,8 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.error").value(containsString("real day")));
         mvc.perform(get("/api/born-today").param("limit", "0")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/actors/robert")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/actors/nm0004266")).andExpect(status().isBadRequest()) // IMDb ids are no longer actor ids
+                .andExpect(jsonPath("$.error").value("actor id must be a Wikidata id, e.g. Q36301"));
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/news").param("role", "star")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/news").param("before", "yesterday")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/news/xyz")).andExpect(status().isBadRequest());
@@ -127,8 +130,8 @@ class ApiControllerTest {
 
     @Test
     void missingIs404AndOnlyGetIsAllowed() throws Exception {
-        mvc.perform(get("/api/actors/nm9999999")).andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error").value("No actor nm9999999"));
+        mvc.perform(get("/api/actors/Q999999999")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("No actor Q999999999"));
         mvc.perform(get("/api/news/" + "b".repeat(64))).andExpect(status().isNotFound());
         mvc.perform(get("/api/nothing")).andExpect(status().isNotFound()).andExpect(jsonPath("$.error").exists());
         mvc.perform(post("/api/born-today")).andExpect(status().isMethodNotAllowed())

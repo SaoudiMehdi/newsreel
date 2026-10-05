@@ -7,8 +7,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Actor names → IMDb ids, for matching article text (ADR-0033). Thread-safe: it's updated
- * from ActorTopic while NewsMatcher matches articles.
+ * Actor names → actor ids (Wikidata ids, ADR-0046), for matching article text (ADR-0033).
+ * Thread-safe: it's updated from ActorTopic while NewsMatcher matches articles.
  *
  * Matching looks up every run of 2..{@link #MAX_NAME_TOKENS} consecutive tokens of the
  * text, so the cost grows with the article's length, not the number of names (about 79k).
@@ -79,7 +79,7 @@ public final class NameIndex {
         return sitelinksById.getOrDefault(idActor, 0);
     }
 
-    /** @return the IMDb ids of every indexed actor whose full name appears in the text */
+    /** @return the ids of every indexed actor whose full name appears in the text */
     public Set<String> match(String text) {
         List<String> tokens = Tokens.ofText(text);
         Set<String> found = new LinkedHashSet<>();

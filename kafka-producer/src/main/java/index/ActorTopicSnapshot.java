@@ -13,7 +13,7 @@ import java.util.Map;
 
 /**
  * Reads the index currently in the compacted ActorTopic (ADR-0042): the latest record per
- * IMDb id, replayed from the beginning without a consumer group, as a fingerprint per id.
+ * Wikidata id, replayed from the beginning without a consumer group, as a fingerprint per id.
  * Tombstones remove the id; a record that can't be decoded counts as absent, so the next
  * sync republishes that actor.
  */

@@ -34,10 +34,10 @@ import java.util.Properties;
  * backoff instead of committing past the record, and only a record that can never be
  * decoded is skipped. Replays are safe because writes are idempotent upserts (ADR-0009).
  *
- * ActorTopic is fed by the Wikidata IndexSync (ADR-0032). Each record writes only the fields
- * it carries into {@code actors} (unset columns aren't written, so a record without e.g. a
- * tmdbId doesn't erase one). Records with sitelinks are also written to
- * {@code actors_by_birthday}, where a changed sitelinks count or corrected birth date means
+ * ActorTopic is fed by the Wikidata IndexSync (ADR-0032), keyed by Wikidata id (ADR-0046).
+ * Each record writes only the fields it carries into {@code actors} (unset columns aren't
+ * written, so a record without e.g. a tmdbId doesn't erase one). Records with sitelinks are
+ * also written to {@code actors_by_birthday}, where a changed sitelinks count or corrected birth date means
  * a new key, so the previous row is deleted first (see {@link BirthdayKey}).
  *
  * A tombstone (null value) means the actor left the index (ADR-0042): its birthday row and
@@ -88,7 +88,7 @@ public class ActorConsumer implements Runnable {
             String ks = CassandraConnector.KEYSPACE;
             PreparedStatement upsertActor = session.prepare(
                 "INSERT INTO " + ks + ".actors (idActor, name, birthDate, " +
-                "wikidataId, deathDate, sitelinks, tmdbId) VALUES (?,?,?,?,?,?,?)");
+                "imdbId, deathDate, sitelinks, tmdbId) VALUES (?,?,?,?,?,?,?)");
             PreparedStatement previousActor = session.prepare(
                 "SELECT birthDate, sitelinks FROM " + ks + ".actors WHERE idActor = ?");
             PreparedStatement insertBirthday = session.prepare(
@@ -143,7 +143,7 @@ public class ActorConsumer implements Runnable {
                 setIfPresent(upsert, 0, actor.getId());
                 setIfPresent(upsert, 1, actor.getName());
                 setIfPresent(upsert, 2, actor.getBirthDate());
-                setIfPresent(upsert, 3, actor.getWikidataId());
+                setIfPresent(upsert, 3, actor.getImdbId());
                 setIfPresent(upsert, 4, actor.getDeathDate());
                 setIfPresent(upsert, 5, actor.getSitelinks() == null ? null : actor.getSitelinks().toString());
                 setIfPresent(upsert, 6, actor.getTmdbId());

@@ -99,7 +99,7 @@ public final class CaseCollector {
         }
 
         Set<String> qids = matched.values().stream().flatMap(List::stream)
-                .map(Actor::getWikidataId).collect(Collectors.toSet());
+                .map(Actor::getId).collect(Collectors.toSet()); // actor ids are Wikidata ids (ADR-0046)
         Map<String, String> descriptions = descriptions(sparql, qids);
 
         String now = Instant.now().toString();
@@ -118,10 +118,11 @@ public final class CaseCollector {
             cands.put(new JSONObject()
                     .put("idActor", c.getId())
                     .put("name", c.getName())
-                    .put("description", descriptions.getOrDefault(c.getWikidataId(), ""))
+                    .put("description", descriptions.getOrDefault(c.getId(), ""))
                     .put("birthDate", c.getBirthDate())
                     .put("deathDate", c.getDeathDate() == null ? JSONObject.NULL : c.getDeathDate())
-                    .put("wikidataId", c.getWikidataId())
+                    .put("wikidataId", c.getId()) // kept: the case format predates ADR-0046
+                    .put("imdbId", c.getImdbId() == null ? JSONObject.NULL : c.getImdbId())
                     .put("sitelinks", c.getSitelinks()));
         }
         return new JSONObject()

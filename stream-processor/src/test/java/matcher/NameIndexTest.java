@@ -20,40 +20,40 @@ public class NameIndexTest {
     @Test
     public void matchesFullNamesInRealHeadlines() {
         // Headlines from the 2026-09-28 spike.
-        NameIndex index = index("nm1", "Kristen Stewart", "nm2", "Riley Keough", "nm3", "Wagner Moura",
-                "nm4", "Olivier Assayas");
+        NameIndex index = index("Q1", "Kristen Stewart", "Q2", "Riley Keough", "Q3", "Wagner Moura",
+                "Q4", "Olivier Assayas");
 
         Set<String> found = index.match(
                 "Kristen Stewart, Riley Keough and Wagner Moura to Star in Olivier Assayas’ Next Film ‘Spiritual World’");
 
-        assertEquals(Set.of("nm1", "nm2", "nm3", "nm4"), found);
+        assertEquals(Set.of("Q1", "Q2", "Q3", "Q4"), found);
     }
 
     @Test
     public void possessiveWithCurlyApostropheMatches() {
-        NameIndex index = index("nm1", "Florence Pugh");
+        NameIndex index = index("Q1", "Florence Pugh");
 
-        assertEquals(Set.of("nm1"), index.match("Only Acted With Florence Pugh’s Stunt Double"));
+        assertEquals(Set.of("Q1"), index.match("Only Acted With Florence Pugh’s Stunt Double"));
     }
 
     @Test
     public void initialsMatchWithOrWithoutSpaces() {
-        NameIndex index = index("nm1", "J. T. Walsh");
+        NameIndex index = index("Q1", "J. T. Walsh");
 
-        assertEquals(Set.of("nm1"), index.match("A tribute to J.T. Walsh"));
-        assertEquals(Set.of("nm1"), index.match("A tribute to J. T. Walsh"));
+        assertEquals(Set.of("Q1"), index.match("A tribute to J.T. Walsh"));
+        assertEquals(Set.of("Q1"), index.match("A tribute to J. T. Walsh"));
     }
 
     @Test
     public void apostrophesAndHyphensInsideNamesAreKept() {
-        NameIndex index = index("nm1", "Lupita Nyong'o", "nm2", "Maria Canals-Barrera");
+        NameIndex index = index("Q1", "Lupita Nyong'o", "Q2", "Maria Canals-Barrera");
 
-        assertEquals(Set.of("nm1", "nm2"), index.match("Lupita Nyong’o and Maria Canals-Barrera join the cast"));
+        assertEquals(Set.of("Q1", "Q2"), index.match("Lupita Nyong’o and Maria Canals-Barrera join the cast"));
     }
 
     @Test
     public void wholeWordsOnlyAndCaseSensitive() {
-        NameIndex index = index("nm1", "Tom Hanks");
+        NameIndex index = index("Q1", "Tom Hanks");
 
         assertTrue(index.match("Tom Hanksley opens a bakery").isEmpty());
         assertTrue(index.match("tom hanks in lower case").isEmpty());
@@ -64,26 +64,26 @@ public class NameIndexTest {
     public void singleWordNamesAreNotIndexed() {
         NameIndex index = new NameIndex();
 
-        assertFalse(index.put("nm1", "Madonna"));
+        assertFalse(index.put("Q1", "Madonna"));
         assertTrue(index.match("New music from Madonna").isEmpty());
         assertEquals(0, index.size());
     }
 
     @Test
     public void renameRemovesTheOldName() {
-        NameIndex index = index("nm1", "Old Name");
-        index.put("nm1", "New Name");
+        NameIndex index = index("Q1", "Old Name");
+        index.put("Q1", "New Name");
 
         assertTrue(index.match("Old Name returns").isEmpty());
-        assertEquals(Set.of("nm1"), index.match("New Name returns"));
+        assertEquals(Set.of("Q1"), index.match("New Name returns"));
         assertEquals(1, index.size());
     }
 
     @Test
     public void namesakesBothMatch() {
-        NameIndex index = index("nm1", "Chris Evans", "nm2", "Chris Evans");
+        NameIndex index = index("Q1", "Chris Evans", "Q2", "Chris Evans");
 
-        assertEquals(Set.of("nm1", "nm2"), index.match("Chris Evans returns"));
+        assertEquals(Set.of("Q1", "Q2"), index.match("Chris Evans returns"));
     }
 
     @Test

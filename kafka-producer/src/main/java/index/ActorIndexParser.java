@@ -42,6 +42,7 @@ public final class ActorIndexParser {
 
     public record Result(List<Actor> actors, int rows, int skipped) {}
 
+    private static final Pattern WIKIDATA_ITEM_ID = Pattern.compile("Q\\d+");
     private static final Pattern IMDB_PERSON_ID = Pattern.compile("nm\\d+");
     private static final JsonFactory JSON = new JsonFactory();
 
@@ -53,8 +54,8 @@ public final class ActorIndexParser {
 
     /** Reads the whole stream; the caller closes it. */
     public static Result parse(InputStream body) {
-        // Two Wikidata items can carry the same IMDb id; keep the more notable one.
-        Map<String, Actor> byImdbId = new LinkedHashMap<>();
+        // The query returns one row per item; should an item appear twice, keep the more notable row.
+        Map<String, Actor> byId = new LinkedHashMap<>();
         int rows = 0;
         boolean sawBindings = false;
         Long declaredTotal = null;
@@ -73,7 +74,7 @@ public final class ActorIndexParser {
                                 rows++;
                                 Actor actor = toActor(readRow(p));
                                 if (actor != null) {
-                                    byImdbId.merge(actor.getId(), actor, (a, b) -> a.getSitelinks() >= b.getSitelinks() ? a : b);
+                                    byId.merge(actor.getId(), actor, (a, b) -> a.getSitelinks() >= b.getSitelinks() ? a : b);
                                 }
                             }
                             expect(p.currentToken(), JsonToken.END_ARRAY, "the end of the bindings");
@@ -100,8 +101,8 @@ public final class ActorIndexParser {
         if (declaredTotal != null && declaredTotal != rows) {
             throw new IncompleteResultException("Response has " + rows + " rows but declares " + declaredTotal, null);
         }
-        // Skipped = invalid rows + duplicate IMDb ids.
-        return new Result(new ArrayList<>(byImdbId.values()), rows, rows - byImdbId.size());
+        // Skipped = invalid rows + duplicate items.
+        return new Result(new ArrayList<>(byId.values()), rows, rows - byId.size());
     }
 
     /** One binding row, positioned on its START_OBJECT: variable → its "value". */
@@ -148,17 +149,19 @@ public final class ActorIndexParser {
     }
 
     private static Actor toActor(Map<String, String> row) {
-        String imdbId = row.get("imdb");
+        String entity = row.get("p");
+        String id = entity == null ? null : entity.substring(entity.lastIndexOf('/') + 1);
         String name = row.get("name");
         String birthDate = isoDate(row.get("dob"));
-        String entity = row.get("p");
         Integer sitelinks = integer(row.get("links"));
-        if (imdbId == null || !IMDB_PERSON_ID.matcher(imdbId).matches()
-                || name == null || name.isBlank() || birthDate == null || entity == null || sitelinks == null) {
+        if (id == null || !WIKIDATA_ITEM_ID.matcher(id).matches()
+                || name == null || name.isBlank() || birthDate == null || sitelinks == null) {
             return null;
         }
-        String wikidataId = entity.substring(entity.lastIndexOf('/') + 1);
-        return Actor.fromIndex(imdbId, wikidataId, name, birthDate,
+        // Optional (ADR-0046): a malformed IMDb id is dropped, not a reason to drop the actor.
+        String imdbId = row.get("imdb");
+        if (imdbId != null && !IMDB_PERSON_ID.matcher(imdbId).matches()) imdbId = null;
+        return Actor.fromIndex(id, imdbId, name, birthDate,
                 isoDate(row.get("dod")), sitelinks, row.get("tmdb"));
     }
 

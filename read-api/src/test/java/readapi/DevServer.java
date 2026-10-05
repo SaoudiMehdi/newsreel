@@ -56,16 +56,16 @@ public final class DevServer {
         ActorReadStore store() {
             InMemoryActorReadStore store = new InMemoryActorReadStore();
             LocalDate today = LocalDate.now(ZoneOffset.UTC);
-            Actor star = actor("nm0000215", "Sample Star", today.withYear(1946), null, 98);
+            Actor star = actor("Q0000215", "Sample Star", today.withYear(1946), null, 98);
             store.born.put(MonthDay.from(today), List.of(star,
-                    actor("nm0000300", "Second Actor", today.withYear(1982), null, 64),
-                    actor("nm0000400", "Late Legend", today.withYear(1923), LocalDate.of(2001, 5, 2), 40),
-                    actor("nm0000500", "Quiet Name", today.withYear(1990), null, 7)));
-            store.news.put("nm0000215", List.of(
+                    actor("Q0000300", "Second Actor", today.withYear(1982), null, 64),
+                    actor("Q0000400", "Late Legend", today.withYear(1923), LocalDate.of(2001, 5, 2), 40),
+                    actor("Q0000500", "Quiet Name", today.withYear(1990), null, 7)));
+            store.news.put("Q0000215", List.of(
                     news("a", "2026-10-04T09:00:00Z", "Sample Star cast in a new thriller", "variety.com", Role.SUBJECT),
                     news("b", "2026-10-03T09:00:00Z", "Festival lineup names 150 films, including one with Sample Star",
                             "indiewire.com", Role.MENTIONED)));
-            store.news.put("nm0000300", List.of(
+            store.news.put("Q0000300", List.of(
                     news("c", "2026-10-02T09:00:00Z", "<b>Second Actor</b> talks about the role (markup shown as text)",
                             "collider.com", Role.SUBJECT)));
             store.actors.put(star.id(), new Actor(star.id(), star.name(), star.birthDate(), null, 98, "Q1", "42"));
@@ -76,7 +76,7 @@ public final class DevServer {
         @Bean
         DeadLetterReader deadLetterReader() {
             InMemoryDeadLetterReader reader = new InMemoryDeadLetterReader();
-            reader.letters.add(new DeadLetter("ActorTopic", 0, 7, "nm0000999", null, "java.lang.NullPointerException",
+            reader.letters.add(new DeadLetter("ActorTopic", 0, 7, "Q0000999", null, "java.lang.NullPointerException",
                     null, "java.lang.NullPointerException\n\tat ActorConsumer.lambda$run$0(ActorConsumer.java:116)",
                     "ActorConsumer", Instant.now().minusSeconds(7200)));
             reader.letters.add(new DeadLetter("NewsTopic", 1, 4182, "e2e-poison", "{this is not json <script>alert(1)</script>",

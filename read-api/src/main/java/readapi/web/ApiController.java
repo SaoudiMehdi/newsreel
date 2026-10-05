@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 class ApiController {
 
     private static final Pattern MONTH_DAY = Pattern.compile("(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])");
-    private static final Pattern ACTOR_ID = Pattern.compile("nm\\d{1,12}");
+    private static final Pattern ACTOR_ID = Pattern.compile("Q\\d{1,12}"); // a Wikidata item id (ADR-0046)
     private static final Pattern NEWS_ID = Pattern.compile("[0-9a-f]{64}");
 
     private final BornTodayService bornToday;
@@ -104,7 +104,7 @@ class ApiController {
     }
 
     private static void requireActorId(String id) {
-        if (!ACTOR_ID.matcher(id).matches()) throw badRequest("actor id must look like nm0000158");
+        if (!ACTOR_ID.matcher(id).matches()) throw badRequest("actor id must be a Wikidata id, e.g. Q36301");
     }
 
     private static int intParam(String name, String value, int dflt, int min, int max) {

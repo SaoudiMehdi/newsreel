@@ -47,7 +47,7 @@ class CassandraActorReadStore implements ActorReadStore {
         latestNews = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor WHERE idActor = ? LIMIT ?");
         newsBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor "
                 + "WHERE idActor = ? AND publishedAt < ? LIMIT ?");
-        actor = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, wikidataId, tmdbId FROM actors WHERE idActor = ?");
+        actor = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, imdbId, tmdbId FROM actors WHERE idActor = ?");
         article = session.prepare("SELECT id, title, summary, link, source, publishedAt FROM news WHERE id = ?");
     }
 
@@ -79,7 +79,7 @@ class CassandraActorReadStore implements ActorReadStore {
         Row r = session.execute(actor.bind(actorId)).one();
         return r == null ? Optional.empty() : Optional.of(new Actor(r.getString("idActor"), r.getString("name"),
                 TextValues.date(r.getString("birthDate")), TextValues.date(r.getString("deathDate")),
-                TextValues.integer(r.getString("sitelinks")), r.getString("wikidataId"), r.getString("tmdbId")));
+                TextValues.integer(r.getString("sitelinks")), r.getString("imdbId"), r.getString("tmdbId")));
     }
 
     @Override

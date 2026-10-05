@@ -73,7 +73,7 @@ services:
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists \
             --topic "$$topic" --partitions "$$TOPIC_PARTITIONS" --replication-factor 1
         done
-        # ActorTopic holds the actor index keyed by IMDb id: compaction keeps the latest
+        # ActorTopic holds the actor index keyed by Wikidata id: compaction keeps the latest
         # version of every actor, so replaying it rebuilds Cassandra (ADR-0032). Applied
         # with --alter too, so an existing topic created before this is converted.
         /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:19092 --alter \

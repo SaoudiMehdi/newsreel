@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Builds the actor index from Wikidata and publishes it to ActorTopic (ADR-0032, via
- * QLever per ADR-0035). One query, one record per actor keyed by IMDb id; ActorTopic is
+ * QLever per ADR-0035). One query, one record per actor keyed by Wikidata id (ADR-0046); ActorTopic is
  * compacted, so Kafka keeps the latest version of every actor.
  *
  * Runs daily inside the producer process ({@link IndexScheduler}, ADR-0041), and once as a
@@ -111,7 +111,7 @@ public final class IndexSync {
         try (InputStream body = client.selectStream(WikidataActorQuery.build(MIN_SITELINKS))) {
             index = ActorIndexParser.parse(body);
         }
-        log.info("Fetched {} rows in {} s: {} actors, {} skipped (invalid or duplicate IMDb id)",
+        log.info("Fetched {} rows in {} s: {} actors, {} skipped (invalid or duplicate)",
                 index.rows(), (System.nanoTime() - start) / 1_000_000_000, index.actors().size(), index.skipped());
         if (index.actors().isEmpty()) {
             throw new IllegalStateException("Query returned no actors; refusing to treat that as an index");
@@ -119,7 +119,7 @@ public final class IndexSync {
         return index;
     }
 
-    /** The index already in ActorTopic: a fingerprint per IMDb id (empty on a fresh install). */
+    /** The index already in ActorTopic: a fingerprint per actor id (empty on a fresh install). */
     private static Map<String, Long> readCurrentIndex() {
         Properties props = new Properties();
         props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, BROKER);

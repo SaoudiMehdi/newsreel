@@ -19,12 +19,12 @@ public class WireFormatTest {
 
     @Test
     public void indexEntryRoundTrip() {
-        Actor sent = Actor.fromIndex("nm0915208", "Q132616", "Naomi Watts", "1968-09-28", null, 97, "3489");
+        Actor sent = Actor.fromIndex("Q132616", "nm0915208", "Naomi Watts", "1968-09-28", null, 97, "3489");
 
         Actor received = Actor.fromJson(sent.toJson());
 
-        assertEquals("nm0915208", received.getId());
-        assertEquals("Q132616", received.getWikidataId());
+        assertEquals("Q132616", received.getId());
+        assertEquals("nm0915208", received.getImdbId());
         assertEquals("Naomi Watts", received.getName());
         assertEquals("1968-09-28", received.getBirthDate());
         assertNull(received.getDeathDate());
@@ -34,12 +34,12 @@ public class WireFormatTest {
 
     @Test
     public void wireFieldNames() {
-        JSONObject json = new JSONObject(Actor.fromIndex("i", "q", "n", "bd", "dd", 7, "t").toJson());
+        JSONObject json = new JSONObject(Actor.fromIndex("i", "m", "n", "bd", "dd", 7, "t").toJson());
 
         assertEquals("i", json.getString("id"));
         assertEquals("n", json.getString("name"));
         assertEquals("bd", json.getString("birthDate"));
-        assertEquals("q", json.getString("wikidataId"));
+        assertEquals("m", json.getString("imdbId"));
         assertEquals("dd", json.getString("deathDate"));
         assertEquals(7, json.getInt("sitelinks"));
         assertEquals("t", json.getString("tmdbId"));
@@ -56,20 +56,21 @@ public class WireFormatTest {
     public void missingOptionalFieldsComeBackNull() {
         Actor actor = Actor.fromJson(new Actor("i", "n", "bd").toJson());
 
-        assertNull(actor.getWikidataId());
+        assertNull(actor.getImdbId());
         assertNull(actor.getDeathDate());
         assertNull(actor.getSitelinks());
         assertNull(actor.getTmdbId());
     }
 
     @Test
-    public void oldImdb8RecordStillParses() {
-        // Records the imdb8 producer left in ActorTopic carry birthPlace / gender, which
-        // the codec no longer knows; they're ignored rather than rejected.
-        Actor actor = Actor.fromJson("{\"id\":\"nm0000123\",\"name\":\"George Clooney\",\"birthDate\":\"1961-05-06\","
-                + "\"birthPlace\":\"Lexington, Kentucky, USA\",\"gender\":\"male\"}");
+    public void unknownFieldsAreIgnored() {
+        // A field the codec doesn't know (e.g. one added by a newer producer, or the
+        // wikidataId of records written before ADR-0046) is ignored, not rejected.
+        Actor actor = Actor.fromJson("{\"id\":\"Q23844\",\"name\":\"George Clooney\",\"birthDate\":\"1961-05-06\","
+                + "\"wikidataId\":\"Q23844\",\"gender\":\"male\"}");
 
         assertEquals("George Clooney", actor.getName());
+        assertNull(actor.getImdbId());
         assertNull(actor.getSitelinks());
     }
 }

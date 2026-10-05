@@ -65,11 +65,11 @@ class BornTodayServiceTest {
 
     @Test
     void ageIsOnTheBirthdayAndNullWithoutABirthDate() {
-        Actor a = new Actor("nm1", "A", LocalDate.of(1982, 11, 12), null, 1, null, null);
+        Actor a = new Actor("Q1", "A", LocalDate.of(1982, 11, 12), null, 1, null, null);
         assertEquals(44, a.ageOn(LocalDate.of(2026, 11, 12)), "on the birthday");
         assertEquals(43, a.ageOn(LocalDate.of(2026, 11, 11)), "the day before");
-        assertNull(new Actor("nm2", "B", null, null, 1, null, null).ageOn(LocalDate.of(2026, 1, 1)));
-        assertNull(new Actor("nm3", "C", LocalDate.of(2030, 1, 1), null, 1, null, null).ageOn(LocalDate.of(2026, 1, 1)));
+        assertNull(new Actor("Q2", "B", null, null, 1, null, null).ageOn(LocalDate.of(2026, 1, 1)));
+        assertNull(new Actor("Q3", "C", LocalDate.of(2030, 1, 1), null, 1, null, null).ageOn(LocalDate.of(2026, 1, 1)));
     }
 
     @Test

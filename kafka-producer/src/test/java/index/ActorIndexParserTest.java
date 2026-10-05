@@ -37,8 +37,8 @@ public class ActorIndexParserTest {
 
         assertEquals(1, r.actors().size());
         Actor a = r.actors().get(0);
-        assertEquals("nm0915208", a.getId());
-        assertEquals("Q132616", a.getWikidataId());
+        assertEquals("Q132616", a.getId());
+        assertEquals("nm0915208", a.getImdbId());
         assertEquals("Naomi Watts", a.getName());
         assertEquals("1968-09-28", a.getBirthDate());
         assertNull(a.getDeathDate());
@@ -61,23 +61,36 @@ public class ActorIndexParserTest {
     public void skipsRowsThatCantBecomeAnIndexEntry() {
         ActorIndexParser.Result r = ActorIndexParser.parse(result(5,
                 row("Q1", "nm1", "Valid", "1990-01-02T00:00:00Z", null, null, "5"),
-                row("Q2", "tt0111161", "Not a person id", "1990-01-02T00:00:00Z", null, null, "5"),
+                row("L2", "nm2", "Not an item id", "1990-01-02T00:00:00Z", null, null, "5"),
                 row("Q3", "nm3", null, "1990-01-02T00:00:00Z", null, null, "5"),
                 row("Q4", "nm4", "BCE date", "-0050-01-02T00:00:00Z", null, null, "5"),
                 row("Q5", "nm5", "Impossible date", "1990-02-30T00:00:00Z", null, null, "5")));
 
-        assertEquals(List.of("nm1"), r.actors().stream().map(Actor::getId).toList());
+        assertEquals(List.of("Q1"), r.actors().stream().map(Actor::getId).toList());
         assertEquals(4, r.skipped());
     }
 
     @Test
-    public void duplicateImdbIdKeepsTheMoreNotableItem() {
+    public void anActorWithoutAnImdbIdIsIndexed() {
+        // ADR-0046: the IMDb id is optional; a malformed one is dropped, the actor kept.
         ActorIndexParser.Result r = ActorIndexParser.parse(result(2,
-                row("Q10", "nm7", "Less notable", "1970-05-05T00:00:00Z", null, null, "6"),
+                row("Q1", null, "No IMDb id", "1990-01-02T00:00:00Z", null, null, "5"),
+                row("Q2", "tt0111161", "A title id", "1990-01-02T00:00:00Z", null, null, "5")));
+
+        assertEquals(List.of("Q1", "Q2"), r.actors().stream().map(Actor::getId).toList());
+        assertNull(r.actors().get(0).getImdbId());
+        assertNull(r.actors().get(1).getImdbId());
+        assertEquals(0, r.skipped());
+    }
+
+    @Test
+    public void aRepeatedItemKeepsTheMoreNotableRow() {
+        ActorIndexParser.Result r = ActorIndexParser.parse(result(2,
+                row("Q11", "nm7", "Less notable", "1970-05-05T00:00:00Z", null, null, "6"),
                 row("Q11", "nm7", "More notable", "1970-05-05T00:00:00Z", null, null, "40")));
 
         assertEquals(1, r.actors().size());
-        assertEquals("Q11", r.actors().get(0).getWikidataId());
+        assertEquals("More notable", r.actors().get(0).getName());
         assertEquals(1, r.skipped());
     }
 
@@ -185,7 +198,7 @@ public class ActorIndexParserTest {
 
         assertTrue(q.contains("xsd:integer(?linkCount) >= 12"));
         assertTrue(q.contains("GROUP BY ?p"));
-        assertTrue(q.contains("STRSTARTS(?imdbId, \"nm\")"));
+        assertTrue(q.contains("OPTIONAL { ?p wdt:P345 ?imdbId . FILTER(STRSTARTS(?imdbId, \"nm\")) }"));
     }
 
     @Test

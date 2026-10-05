@@ -17,7 +17,7 @@ public class DeadLetterReplayerTest {
 
     private final List<DeadLetterEnvelope> letters = List.of(
             letter("NewsTopic", "n1", "{a", "2026-10-01T00:00:00Z"),
-            letter("ActorTopic", "nm1", "{b", "2026-10-03T00:00:00Z"),
+            letter("ActorTopic", "Q1", "{b", "2026-10-03T00:00:00Z"),
             letter("NewsTopic", "n2", "{c", "2026-10-05T00:00:00Z"));
 
     @Test
@@ -29,7 +29,7 @@ public class DeadLetterReplayerTest {
     public void filtersByOriginalTopicAndFailureTime() {
         assertEquals(List.of("n1", "n2"), DeadLetterReplayer.select(letters, "NewsTopic", null).stream()
                 .map(DeadLetterEnvelope::originalKey).toList());
-        assertEquals(List.of("nm1", "n2"), DeadLetterReplayer.select(letters, null, Instant.parse("2026-10-03T00:00:00Z"))
+        assertEquals(List.of("Q1", "n2"), DeadLetterReplayer.select(letters, null, Instant.parse("2026-10-03T00:00:00Z"))
                 .stream().map(DeadLetterEnvelope::originalKey).toList());
     }
 
@@ -37,7 +37,7 @@ public class DeadLetterReplayerTest {
     public void replaysTheOriginalVerbatimToItsTopic() {
         ProducerRecord<String, String> r = DeadLetterReplayer.toRecord(letters.get(1));
         assertEquals("ActorTopic", r.topic());
-        assertEquals("nm1", r.key());
+        assertEquals("Q1", r.key());
         assertEquals("{b", r.value());
         assertNull("no partition forced: the key decides, as for the original", r.partition());
     }

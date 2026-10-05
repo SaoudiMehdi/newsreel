@@ -5,19 +5,18 @@ import org.json.JSONObject;
 
 /**
  * An actor-index entry: the ActorTopic wire model (ADR-0032). Built from Wikidata by
- * IndexSync; keyed by the IMDb person id.
+ * IndexSync; keyed by the Wikidata item id, e.g. {@code Q36301} (ADR-0046).
  *
  * Required on the wire: {@code id}, {@code name}, {@code birthDate}. Optional:
- * {@code wikidataId}, {@code deathDate}, {@code sitelinks}, {@code tmdbId}. Fields the
- * codec doesn't know, e.g. {@code birthPlace} / {@code gender} from old imdb8 records, are
- * ignored.
+ * {@code imdbId}, {@code deathDate}, {@code sitelinks}, {@code tmdbId}. Fields the codec
+ * doesn't know are ignored.
  */
 public class Actor {
 
     private final String id;
     private final String name;
     private final String birthDate;
-    private String wikidataId;
+    private String imdbId;
     private String deathDate;
     private Integer sitelinks;
     private String tmdbId;
@@ -28,17 +27,18 @@ public class Actor {
         this.birthDate = birthDate;
     }
 
-    /** An actor-index entry built from Wikidata. deathDate and tmdbId may be null. */
-    public static Actor fromIndex(String id, String wikidataId, String name, String birthDate,
+    /** An actor-index entry built from Wikidata. imdbId, deathDate and tmdbId may be null. */
+    public static Actor fromIndex(String id, String imdbId, String name, String birthDate,
                                   String deathDate, int sitelinks, String tmdbId) {
         Actor actor = new Actor(id, name, birthDate);
-        actor.wikidataId = wikidataId;
+        actor.imdbId = imdbId;
         actor.deathDate = deathDate;
         actor.sitelinks = sitelinks;
         actor.tmdbId = tmdbId;
         return actor;
     }
 
+    /** The Wikidata item id, e.g. {@code Q36301}. */
     public String getId() {
         return id;
     }
@@ -51,8 +51,9 @@ public class Actor {
         return birthDate;
     }
 
-    public String getWikidataId() {
-        return wikidataId;
+    /** The IMDb person id, e.g. {@code nm0004266}, when Wikidata has one. */
+    public String getImdbId() {
+        return imdbId;
     }
 
     public String getDeathDate() {
@@ -70,7 +71,7 @@ public class Actor {
     @Override
     public String toString() {
         return "Actor{id='" + id + "', name='" + name + "', birthDate='" + birthDate
-                + "', wikidataId='" + wikidataId + "', deathDate='" + deathDate
+                + "', imdbId='" + imdbId + "', deathDate='" + deathDate
                 + "', sitelinks=" + sitelinks + ", tmdbId='" + tmdbId + "'}";
     }
 
@@ -80,7 +81,7 @@ public class Actor {
         actorJson.put(ActorFields.ID, id);
         actorJson.put(ActorFields.NAME, name);
         actorJson.put(ActorFields.BIRTH_DATE, birthDate);
-        actorJson.put(ActorFields.WIKIDATA_ID, wikidataId);
+        actorJson.put(ActorFields.IMDB_ID, imdbId);
         actorJson.put(ActorFields.DEATH_DATE, deathDate);
         actorJson.put(ActorFields.SITELINKS, sitelinks);
         actorJson.put(ActorFields.TMDB_ID, tmdbId);
@@ -98,7 +99,7 @@ public class Actor {
                 actorJson.getString(ActorFields.ID),
                 actorJson.getString(ActorFields.NAME),
                 actorJson.getString(ActorFields.BIRTH_DATE));
-        actor.wikidataId = optional(actorJson, ActorFields.WIKIDATA_ID);
+        actor.imdbId = optional(actorJson, ActorFields.IMDB_ID);
         actor.deathDate = optional(actorJson, ActorFields.DEATH_DATE);
         actor.sitelinks = actorJson.has(ActorFields.SITELINKS) ? actorJson.getInt(ActorFields.SITELINKS) : null;
         actor.tmdbId = optional(actorJson, ActorFields.TMDB_ID);

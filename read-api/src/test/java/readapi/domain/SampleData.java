@@ -21,7 +21,7 @@ import java.util.List;
 public final class SampleData {
 
     public static final Clock TODAY = Clock.fixed(Instant.parse("2026-10-04T12:00:00Z"), ZoneOffset.UTC);
-    public static final String HATHAWAY = "nm0004266", NOBODY = "nm0000001", OLD_STAR = "nm0001618";
+    public static final String HATHAWAY = "Q36301", NOBODY = "Q100000001", OLD_STAR = "Q100000002";
     public static final MonthDay NOV_12 = MonthDay.of(11, 12), OCT_4 = MonthDay.of(10, 4);
     public static final String ARTICLE = "a".repeat(64);
 
@@ -33,7 +33,7 @@ public final class SampleData {
 
     public static void load(InMemoryActorReadStore store) {
         store.clear();
-        Actor anne = new Actor(HATHAWAY, "Anne Hathaway", LocalDate.of(1982, 11, 12), null, 120, "Q36301", null);
+        Actor anne = new Actor(HATHAWAY, "Anne Hathaway", LocalDate.of(1982, 11, 12), null, 120, "nm0004266", null);
         store.born.put(NOV_12, List.of(anne,
                 new Actor(NOBODY, "No News", LocalDate.of(1990, 11, 12), null, 10, null, null)));
         store.born.put(OCT_4, List.of(new Actor(OLD_STAR, "Old Star", LocalDate.of(1900, 10, 4),
@@ -44,7 +44,7 @@ public final class SampleData {
                 link("2", "2026-10-02T10:00:00Z", Role.MENTIONED),
                 link("1", "2026-10-01T10:00:00Z", Role.SUBJECT)));
         store.actors.put(HATHAWAY, anne);
-        store.actors.put("nm0000002", new Actor("nm0000002", "Bad Data", null, null, null, null, null));
+        store.actors.put("Q100000003", new Actor("Q100000003", "Bad Data", null, null, null, null, null));
         store.articles.put(ARTICLE, new Article(ARTICLE, "T", "S", "https://example.com/a", "deadline.com",
                 Instant.parse("2026-10-04T10:00:00Z")));
     }

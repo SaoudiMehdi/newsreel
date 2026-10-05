@@ -35,22 +35,22 @@ public class ActorIndexLoaderTest {
 
     private static ConsumerRecord<String, String> actor(long offset, String id, String name) {
         return new ConsumerRecord<>(TOPIC, 0, offset, id,
-                Actor.fromIndex(id, "Q" + offset, name, "1968-09-28", null, 10, null).toJson());
+                Actor.fromIndex(id, "nm" + offset, name, "1968-09-28", null, 10, null).toJson());
     }
 
     @Test
     public void becomesReadyAfterReplayingTheTopic() throws Exception {
         NameIndex index = new NameIndex();
         MockConsumer<String, String> consumer = consumerWith(List.of(
-                actor(0, "nm1", "Naomi Watts"),
-                actor(1, "nm2", "Hilary Duff"),
-                new ConsumerRecord<>(TOPIC, 0, 2, "nm3", "{not json")));
+                actor(0, "Q1", "Naomi Watts"),
+                actor(1, "Q2", "Hilary Duff"),
+                new ConsumerRecord<>(TOPIC, 0, 2, "Q3", "{not json")));
         ActorIndexLoader loader = new ActorIndexLoader(consumer, TOPIC, index);
         Thread thread = new Thread(loader);
         thread.start();
 
         assertTrue("ready once caught up", loader.awaitReady(5, TimeUnit.SECONDS));
-        assertEquals(Set.of("nm1"), index.match("Naomi Watts stars"));
+        assertEquals(Set.of("Q1"), index.match("Naomi Watts stars"));
         assertEquals(2, index.size()); // the undecodable record is skipped
 
         loader.stop();
@@ -63,12 +63,12 @@ public class ActorIndexLoaderTest {
         NameIndex index = new NameIndex();
         // The topic holds 2 actors at start; IndexSync adds a third a few polls later.
         MockConsumer<String, String> consumer = consumerWith(List.of(
-                actor(0, "nm1", "Naomi Watts"),
-                actor(1, "nm2", "Hilary Duff")));
+                actor(0, "Q1", "Naomi Watts"),
+                actor(1, "Q2", "Hilary Duff")));
         consumer.schedulePollTask(() -> { });
         consumer.schedulePollTask(() -> {
             consumer.updateEndOffsets(Map.of(P0, 3L));
-            consumer.addRecord(actor(2, "nm3", "Ben Whishaw"));
+            consumer.addRecord(actor(2, "Q3", "Ben Whishaw"));
         });
         ActorIndexLoader loader = new ActorIndexLoader(consumer, TOPIC, index, 3);
         Thread thread = new Thread(loader);
@@ -84,7 +84,7 @@ public class ActorIndexLoaderTest {
     @Test
     public void withAMinimumAnIndexThatStaysSmallIsNeverReady() throws Exception {
         NameIndex index = new NameIndex();
-        ActorIndexLoader loader = new ActorIndexLoader(consumerWith(List.of(actor(0, "nm1", "Naomi Watts"))), TOPIC, index, 2);
+        ActorIndexLoader loader = new ActorIndexLoader(consumerWith(List.of(actor(0, "Q1", "Naomi Watts"))), TOPIC, index, 2);
         Thread thread = new Thread(loader);
         thread.start();
 
@@ -101,8 +101,8 @@ public class ActorIndexLoaderTest {
         NameIndex index = new NameIndex();
         ActorIndexLoader loader = new ActorIndexLoader(new MockConsumer<>("earliest"), TOPIC, index);
 
-        loader.apply(actor(0, "nm1", "Naomi Watts"));
-        loader.apply(new ConsumerRecord<>(TOPIC, 0, 1, "nm1", null));
+        loader.apply(actor(0, "Q1", "Naomi Watts"));
+        loader.apply(new ConsumerRecord<>(TOPIC, 0, 1, "Q1", null));
 
         assertTrue(index.match("Naomi Watts stars").isEmpty());
     }

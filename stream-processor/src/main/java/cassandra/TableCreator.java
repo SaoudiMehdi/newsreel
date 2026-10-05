@@ -24,11 +24,12 @@ public class TableCreator {
             connector.getSession().execute(
                 "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".actors " +
                 "(idActor text, name text, birthDate text, " +
-                "wikidataId text, deathDate text, sitelinks text, tmdbId text, " +
+                "imdbId text, deathDate text, sitelinks text, tmdbId text, " +
                 "PRIMARY KEY (idActor))");
-            // Tables created before ADR-0032 lack the index columns; CREATE IF NOT EXISTS
-            // doesn't add them, so add any that are missing.
-            addMissingColumns(connector, "actors", "wikidataId", "deathDate", "sitelinks", "tmdbId");
+            // idActor is the Wikidata id and imdbId optional (ADR-0046). Tables created earlier
+            // lack some of these columns, and CREATE IF NOT EXISTS doesn't add them, so add
+            // any that are missing.
+            addMissingColumns(connector, "actors", "imdbId", "deathDate", "sitelinks", "tmdbId");
 
             // ADR-0032: "born today, most notable first" as one single-partition read.
             // sitelinks is an int here (not text, ADR-0008's default) so it sorts numerically.

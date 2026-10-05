@@ -53,7 +53,7 @@ class DeadLetterControllerTest {
         reader.letters.add(new DeadLetter("NewsTopic", 1, 41, "abc", "{not json", "org.json.JSONException",
                 "A JSONObject text must begin with '{'", "org.json.JSONException: ...", "NewsMatcher",
                 Instant.parse("2026-10-05T08:00:00Z")));
-        reader.letters.add(new DeadLetter("ActorTopic", 0, 7, "nm1", null, "java.lang.NullPointerException", null,
+        reader.letters.add(new DeadLetter("ActorTopic", 0, 7, "Q1", null, "java.lang.NullPointerException", null,
                 "java.lang.NullPointerException", "ActorConsumer", Instant.parse("2026-10-04T08:00:00Z")));
     }
 

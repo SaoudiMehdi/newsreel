@@ -32,7 +32,7 @@ public final class IndexDelta {
     private IndexDelta() {}
 
     /**
-     * @param current            fingerprint per IMDb id of the index in ActorTopic (empty on a fresh install)
+     * @param current            fingerprint per actor id of the index in ActorTopic (empty on a fresh install)
      * @param fresh              the index just fetched
      * @param maxRemovalFraction largest share of {@code current} that may be removed in one run
      */
@@ -69,7 +69,7 @@ public final class IndexDelta {
         String key = String.join("\u0001",
                 Objects.toString(a.getId(), ""), Objects.toString(a.getName(), ""),
                 Objects.toString(a.getBirthDate(), ""), Objects.toString(a.getDeathDate(), ""),
-                Objects.toString(a.getWikidataId(), ""), Objects.toString(a.getSitelinks(), ""),
+                Objects.toString(a.getImdbId(), ""), Objects.toString(a.getSitelinks(), ""),
                 Objects.toString(a.getTmdbId(), ""));
         long hash = 0xcbf29ce484222325L;
         for (byte b : key.getBytes(StandardCharsets.UTF_8)) {

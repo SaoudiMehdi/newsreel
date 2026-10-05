@@ -1,9 +1,10 @@
 package index;
 
 /**
- * The actor-index query (ADR-0032, ADR-0035): humans with an actor / film actor /
- * television actor occupation, an IMDb person id, a day-precision birth date, a name
- * label and at least {@code minSitelinks} Wikipedia sitelinks.
+ * The actor-index query (ADR-0032, ADR-0035, ADR-0046): humans with an actor / film actor /
+ * television actor occupation, a day-precision birth date, a name label and at least
+ * {@code minSitelinks} Wikipedia sitelinks. Each is identified by its Wikidata item; the
+ * IMDb person id is optional, kept for linking out.
  *
  * The name is the English label, or else the {@code mul} label: Wikidata now keeps a name
  * that is the same in every language under {@code mul} and drops the redundant {@code en}
@@ -34,7 +35,6 @@ public final class WikidataActorQuery {
                   VALUES ?occ { wd:Q33999 wd:Q10800557 wd:Q10798782 }
                   ?p wdt:P106 ?occ .
                   ?p wdt:P31 wd:Q5 .
-                  ?p wdt:P345 ?imdbId . FILTER(STRSTARTS(?imdbId, "nm"))
                   ?p p:P569 ?st . ?st psv:P569 ?v . ?v wikibase:timeValue ?dobValue . ?v wikibase:timePrecision 11 .
                   ?p wikibase:sitelinks ?linkCount .
                   FILTER(xsd:integer(?linkCount) >= MIN_SITELINKS)
@@ -42,6 +42,7 @@ public final class WikidataActorQuery {
                   OPTIONAL { ?p rdfs:label ?mulLabel . FILTER(LANG(?mulLabel) = "mul") }
                   BIND(COALESCE(?enLabel, ?mulLabel) AS ?label)
                   FILTER(BOUND(?label))
+                  OPTIONAL { ?p wdt:P345 ?imdbId . FILTER(STRSTARTS(?imdbId, "nm")) }
                   OPTIONAL { ?p wdt:P570 ?dodValue . }
                   OPTIONAL { ?p wdt:P4985 ?tmdbId . }
                 }

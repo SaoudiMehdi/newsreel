@@ -49,10 +49,10 @@ public final class Responses {
     }
 
     public record ActorResponse(String idActor, String name, LocalDate birthDate, LocalDate deathDate, Integer age,
-                                Integer sitelinks, String wikidataId, String tmdbId) {
+                                Integer sitelinks, String imdbId, String tmdbId) {
         public static ActorResponse of(ActorProfile p) {
             return new ActorResponse(p.actor().id(), p.actor().name(), p.actor().birthDate(), p.actor().deathDate(),
-                    p.age(), p.actor().sitelinks(), p.actor().wikidataId(), p.actor().tmdbId());
+                    p.age(), p.actor().sitelinks(), p.actor().imdbId(), p.actor().tmdbId());
         }
     }
 
