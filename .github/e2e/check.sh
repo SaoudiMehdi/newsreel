@@ -4,7 +4,7 @@
 set -euo pipefail
 
 KS=imdb_keyspace2
-MIN_ACTORS=${MIN_ACTORS:-70000}   # the index held ~79,700 actors in September 2026
+MIN_ACTORS=${MIN_ACTORS:-70000}   # the index held ~83,400 actors in October 2026 (ADR-0046)
 SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/null}
 
 cql() {
@@ -148,7 +148,7 @@ fi
 
 echo "== 7. Removal: a tombstone in ActorTopic deletes the actor from Cassandra (ADR-0042)"
 victim=$(cql_retry "SELECT idActor FROM $KS.actors_by_birthday WHERE monthDay = '$today' LIMIT 1" \
-  | awk 'NR > 3 && $1 ~ /^nm[0-9]+$/ { print $1; exit }')
+  | awk 'NR > 3 && $1 ~ /^Q[0-9]+$/ { print $1; exit }')
 if [[ -z "$victim" ]]; then
   echo "::error::no actor born on $today to remove"
   exit 1
@@ -181,7 +181,7 @@ if ! grep -qE '"count":[1-9]' <<<"$born" || ! grep -qE '"age":[0-9]+' <<<"$born"
   echo "::error::/api/born-today returned no actors with a typed age: $born"
   exit 1
 fi
-with_news=$(cql_retry "SELECT idActor FROM $KS.news_by_actor LIMIT 1" | awk 'NR > 3 && $1 ~ /^nm[0-9]+$/ { print $1; exit }')
+with_news=$(cql_retry "SELECT idActor FROM $KS.news_by_actor LIMIT 1" | awk 'NR > 3 && $1 ~ /^Q[0-9]+$/ { print $1; exit }')
 actor_news=$(curl -fsS --max-time 30 "$API/api/actors/$with_news/news?limit=5")
 echo "  /api/actors/$with_news/news: $(grep -o '"count":[0-9]*' <<<"$actor_news")"
 if ! grep -qE '"role":"(subject|mentioned)"' <<<"$actor_news"; then
@@ -195,7 +195,7 @@ if ! grep -q "<title>Born Today</title>" <<<"$page"; then
   echo "::error::the page at / wasn't served"
   exit 1
 fi
-missing=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$API/api/actors/nm999999999999")
+missing=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$API/api/actors/Q999999999999")
 if [[ "$missing" != "404" ]]; then
   echo "::error::an unknown actor answered $missing, not 404"
   exit 1
