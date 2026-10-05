@@ -52,10 +52,13 @@ public final class FeedPoller implements Runnable {
     private final FeedFetcher fetcher = new FeedFetcher(USER_AGENT, Duration.ofSeconds(30));
     private final SeenArticles seen = new SeenArticles(20_000);
     private final CountDownLatch stopped = new CountDownLatch(1);
-    /** Epoch seconds of each feed's last successful fetch, exposed as a gauge (ADR-0045). */
-    private final Map<String, AtomicLong> lastSuccess = new ConcurrentHashMap<>();
+    /**
+     * Epoch seconds of each feed's last successful fetch, exposed as a gauge (ADR-0045). One per
+     * JVM: a gauge keeps the first object registered under its name and tags, only weakly.
+     */
+    private static final Map<String, AtomicLong> lastSuccess = new ConcurrentHashMap<>();
 
-    private AtomicLong feedLastSuccess(String feed) {
+    private static AtomicLong feedLastSuccess(String feed) {
         return lastSuccess.computeIfAbsent(feed, f -> Metrics.gauge("pipeline.feed.last.success.seconds",
                 Tags.of("feed", f), new AtomicLong(), AtomicLong::get));
     }

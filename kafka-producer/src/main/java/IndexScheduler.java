@@ -42,8 +42,12 @@ public final class IndexScheduler implements Runnable {
 
     /** Refresh attempts by outcome: success, retry (will try again), gave_up (all retries failed). ADR-0045. */
     static final String REFRESHES = "pipeline.index.refreshes";
-    /** Epoch seconds of the last successful refresh; 0 until the first one. Kept referenced for the gauge. */
-    private final AtomicLong lastSuccessEpochSeconds =
+    /**
+     * Epoch seconds of the last successful refresh; 0 until the first one. One per JVM: a gauge
+     * keeps the first object registered under its name, and only weakly, so a per-instance
+     * value would be ignored by every later scheduler (and could be garbage collected).
+     */
+    private static final AtomicLong lastSuccessEpochSeconds =
             Metrics.gauge("pipeline.index.last.success.seconds", new AtomicLong(), AtomicLong::get);
 
     IndexScheduler(Callable<?> task, Clock clock, Waiter waiter, LocalTime timeUtc, Duration retryDelay, int retries) {

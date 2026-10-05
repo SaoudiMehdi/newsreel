@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
@@ -64,11 +65,14 @@ public final class CommitAfterWriteLoop {
 
     // Metrics (ADR-0045), tagged by consumer. Created up front, at 0, so the first event is an
     // increase Prometheus can see (a series first scraped at 1 shows no increase). The gauge's
-    // AtomicLong must stay referenced here.
+    // value is one per consumer name per JVM, held here: a gauge keeps the first object
+    // registered under its name and tags, only weakly, so a per-instance value would be
+    // ignored by a later loop of the same name (and could be garbage collected).
+    private static final Map<String, AtomicLong> LAST_PROCESSED = new ConcurrentHashMap<>();
     private final Counter processed;
     private final Counter transientFailures;
     private final Counter deadLettered;
-    private final AtomicLong lastProcessedEpochSeconds = new AtomicLong();
+    private final AtomicLong lastProcessedEpochSeconds;
 
     public CommitAfterWriteLoop(String name, Consumer<String, String> consumer, RecordHandler handler,
                                 Predicate<Exception> isTransient, DeadLetters deadLetters, Duration pollTimeout,
@@ -85,8 +89,8 @@ public final class CommitAfterWriteLoop {
         this.processed = Metrics.counter("pipeline.records.processed", "consumer", name);
         this.transientFailures = Metrics.counter("pipeline.records.transient.failures", "consumer", name);
         this.deadLettered = Metrics.counter("pipeline.records.dead.lettered", "consumer", name);
-        Metrics.gauge("pipeline.records.last.processed.seconds", Tags.of("consumer", name),
-                lastProcessedEpochSeconds, AtomicLong::get);
+        this.lastProcessedEpochSeconds = LAST_PROCESSED.computeIfAbsent(name, n -> Metrics.gauge(
+                "pipeline.records.last.processed.seconds", Tags.of("consumer", n), new AtomicLong(), AtomicLong::get));
     }
 
     /** Polls until {@link #stop()} is called. */
