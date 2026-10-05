@@ -22,6 +22,16 @@
             <artifactId>json</artifactId>
         </dependency>
 
+        <!-- Metrics (ADR-0045): Micrometer, exposed in Prometheus format by MetricsServer -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>
