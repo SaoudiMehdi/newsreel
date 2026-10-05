@@ -468,6 +468,12 @@ curl -XPOST localhost:9093/api/v2/alerts -H 'Content-Type: application/json' \
   -d '[{"labels":{"alertname":"DiscordTest","severity":"warning"},"annotations":{"summary":"Test alert","action":"Nothing to do"}}]'
 ```
 
+**Discord from CI, without a server:** add the webhook URL as the repository secret
+`DISCORD_WEBHOOK_URL` (Settings → Secrets and variables → Actions). Every end-to-end run
+then sends its alerts to that channel, including the `DeadLetterRecorded` that stage 9's
+malformed record always raises, and stage 10 fails if Alertmanager can't deliver to
+Discord. Without the secret, the run skips that check.
+
 For Telegram or email, uncomment a receiver in `monitoring/alertmanager/alertmanager.yml`
 and put its secret in `monitoring/alertmanager/secrets/`.
 

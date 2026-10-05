@@ -48,6 +48,23 @@ jobs:
       - name: Build images
         run: docker compose build
 
+      # Optional: with the DISCORD_WEBHOOK_URL repository secret, Alertmanager sends this run's
+      # alerts to Discord for real, and stage 10 checks one was delivered (ADR-0045). Without it
+      # (forks, Dependabot, or not set up), alerts notify nobody and that check is skipped.
+      # The URL is written to the gitignored secrets/ file, never logged (GitHub masks it).
+      - name: Send alerts to Discord, if configured
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "No DISCORD_WEBHOOK_URL secret: alerts notify nobody in this run"
+            exit 0
+          fi
+          mkdir -p monitoring/alertmanager/secrets
+          printf '%s' "$DISCORD_WEBHOOK_URL" > monitoring/alertmanager/secrets/discord_webhook_url
+          echo "ALERTMANAGER_CONFIG=alertmanager.discord.yml" >> "$GITHUB_ENV"
+          echo "Alerts go to Discord in this run"
+
       # Built first, so the start time is known: the producer's daily index refresh
       # (ADR-0041) is scheduled 5 minutes after start, and stage 6 checks it happens.
       # With the monitoring profile (ADR-0045), so stage 10 checks the metrics and alerts.

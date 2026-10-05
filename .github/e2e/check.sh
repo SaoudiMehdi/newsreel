@@ -273,6 +273,23 @@ if curl -fsS --max-time 5 "$PROM/-/ready" >/dev/null 2>&1; then
     [[ "$(jq '[.[] | select(.labels.alertname == "DeadLetterRecorded")] | length' <<<"$out")" -ge 1 ]]
   }
   wait_for "Alertmanager receiving DeadLetterRecorded" 120 in_alertmanager
+  discord="not configured"
+  if [[ "${ALERTMANAGER_CONFIG:-}" == alertmanager.discord.yml ]]; then
+    # am_discord <metric>: Alertmanager's own count for the Discord integration.
+    am_discord() {
+      local out
+      out=$(curl -fsS --max-time 10 "http://127.0.0.1:9093/metrics" 2>/dev/null) || { echo 0; return 0; }
+      awk -v m="$1" 'index($1, m "{") == 1 && $1 ~ /integration="discord"/ { s += $2 } END { print s + 0 }' <<<"$out"
+    }
+    # Attempts minus failures: a failed attempt is retried, so one success is what counts.
+    discord_delivered() { (( $(am_discord alertmanager_notifications_total) - $(am_discord alertmanager_notifications_failed_total) >= 1 )); }
+    if ! wait_for "Alertmanager delivering an alert to Discord" 180 discord_delivered; then
+      echo "::error::Alertmanager couldn't notify Discord ($(am_discord alertmanager_notifications_failed_total) failed attempts): is the DISCORD_WEBHOOK_URL secret a valid webhook URL?"
+      docker compose logs --no-color alertmanager 2>/dev/null | grep -i discord | tail -5 || true
+      exit 1
+    fi
+    discord="delivered"
+  fi
   if [[ -n "${INDEX_SYNCTIMEUTC:-}" && "$(prom 'sum(pipeline_index_refreshes_total{outcome="success"})')" != 1 ]]; then
     echo "::error::stage 6's refresh isn't counted in pipeline_index_refreshes_total{outcome=\"success\"}"
     exit 1
@@ -284,7 +301,7 @@ if curl -fsS --max-time 5 "$PROM/-/ready" >/dev/null 2>&1; then
     exit 1
   fi
   echo "  Grafana serves the provisioned Pipeline overview dashboard"
-  monitoring="4 services scraped; DeadLetterRecorded fired and reached Alertmanager; dashboard provisioned"
+  monitoring="4 services scraped; DeadLetterRecorded fired and reached Alertmanager (Discord: $discord); dashboard provisioned"
 fi
 
 {
