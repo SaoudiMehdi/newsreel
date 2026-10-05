@@ -140,7 +140,7 @@ imdb-streaming-pipeline/
 │
 ├── monitoring/                      # Compose profile `monitoring` (ADR-0045)
 │   ├── prometheus/                  # prometheus.yml, alerts.yml + alerts_test.yml (promtool)
-│   ├── alertmanager/                # alertmanager.yml (receivers commented out)
+│   ├── alertmanager/                # alertmanager.yml (no notifications), alertmanager.discord.yml
 │   └── grafana/                     # Provisioned data source + "Pipeline overview" dashboard
 │
 ├── docs/
@@ -451,10 +451,25 @@ docker compose --profile monitoring up -d --build
 ```
 
 Each service serves its metrics at `:9404/metrics`. The alert rules are in
-`monitoring/prometheus/alerts.yml`, with unit tests in `alerts_test.yml`. Alertmanager
-notifies nobody until you uncomment a receiver (Discord, Telegram or email) in
-`monitoring/alertmanager/alertmanager.yml` and put its secret in
-`monitoring/alertmanager/secrets/`, which is gitignored.
+`monitoring/prometheus/alerts.yml`, with unit tests in `alerts_test.yml`. By default,
+Alertmanager notifies nobody.
+
+**Alerts on Discord.** Each alert posts what's wrong and what to do, and a second message
+when it's resolved:
+
+```bash
+# 1. Discord: channel > Edit channel > Integrations > Webhooks > New Webhook > Copy Webhook URL
+mkdir -p monitoring/alertmanager/secrets      # gitignored: the URL lets anyone post to the channel
+printf '%s' '<webhook URL>' > monitoring/alertmanager/secrets/discord_webhook_url
+echo 'ALERTMANAGER_CONFIG=alertmanager.discord.yml' >> .env    # .env is gitignored too
+docker compose --profile monitoring up -d alertmanager
+# 2. Test: post a fake alert; it appears in the channel within about 30 s
+curl -XPOST localhost:9093/api/v2/alerts -H 'Content-Type: application/json' \
+  -d '[{"labels":{"alertname":"DiscordTest","severity":"warning"},"annotations":{"summary":"Test alert","action":"Nothing to do"}}]'
+```
+
+For Telegram or email, uncomment a receiver in `monitoring/alertmanager/alertmanager.yml`
+and put its secret in `monitoring/alertmanager/secrets/`.
 
 ### Option B: manual setup
 

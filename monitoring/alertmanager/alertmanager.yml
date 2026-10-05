@@ -1,9 +1,14 @@
 # Alertmanager (ADR-0045): groups alerts and sends notifications.
 #
 # By default nothing is sent anywhere: alerts are visible at http://localhost:9093 and in
-# Grafana. To be notified, uncomment ONE receiver below, put its secret in a file next to
-# this one (secrets/ is gitignored), and point route.receiver at it. Secrets are read from
-# *_file settings, never written in this file.
+# Grafana.
+#
+# Discord: use alertmanager.discord.yml instead of this file, by setting
+# ALERTMANAGER_CONFIG=alertmanager.discord.yml in .env (steps at the top of that file).
+#
+# Telegram or email: uncomment one receiver below, put its secret in monitoring/alertmanager/
+# secrets/ (gitignored), and point route.receiver at it. Secrets are read from *_file
+# settings, never written in this file.
 route:
   receiver: none
   group_by: [alertname]
@@ -18,11 +23,6 @@ route:
 
 receivers:
   - name: none
-
-  # --- Discord: a channel webhook (Server settings > Integrations > Webhooks) ---
-  # - name: discord
-  #   discord_configs:
-  #     - webhook_url_file: /etc/alertmanager/secrets/discord_webhook_url
 
   # --- Telegram: a bot from @BotFather, and your chat id ---
   # - name: telegram

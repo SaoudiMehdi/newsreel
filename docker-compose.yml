@@ -224,7 +224,9 @@ services:
     image: prom/alertmanager:v0.34.1
     profiles: ["monitoring"]
     command:
-      - --config.file=/etc/alertmanager/alertmanager.yml
+      # alertmanager.yml notifies nobody; set ALERTMANAGER_CONFIG=alertmanager.discord.yml in
+      # .env to notify a Discord channel (see that file for the webhook secret).
+      - --config.file=/etc/alertmanager/${ALERTMANAGER_CONFIG:-alertmanager.yml}
     volumes:
       - ./monitoring/alertmanager:/etc/alertmanager:ro
     ports:

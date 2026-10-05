@@ -1,0 +1,37 @@
+# Alertmanager with Discord notifications (ADR-0045). Same routing as alertmanager.yml.
+#
+# To use it, on the machine that runs the stack:
+#   1. Discord: channel > Edit channel > Integrations > Webhooks > New Webhook > Copy Webhook URL
+#   2. printf '%s' '<webhook URL>' > monitoring/alertmanager/secrets/discord_webhook_url
+#      (secrets/ is gitignored; anyone with the URL can post to the channel)
+#   3. echo 'ALERTMANAGER_CONFIG=alertmanager.discord.yml' >> .env    (.env is gitignored)
+#   4. docker compose --profile monitoring up -d alertmanager
+route:
+  receiver: discord
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    # Critical alerts are re-sent more often while they last.
+    - matchers: ['severity = "critical"']
+      receiver: discord
+      repeat_interval: 2h
+
+receivers:
+  - name: discord
+    discord_configs:
+      - webhook_url_file: /etc/alertmanager/secrets/discord_webhook_url
+        # A message when an alert stops firing too, so a channel never shows a stale problem.
+        send_resolved: true
+        title: '{{ if eq .Status "firing" }}🔥 {{ .CommonLabels.alertname }} ({{ .CommonLabels.severity }}){{ else }}✅ Resolved: {{ .CommonLabels.alertname }}{{ end }}'
+        message: |-
+          {{ range .Alerts }}**{{ .Annotations.summary }}**
+          {{ if eq $.Status "firing" }}What to do: {{ .Annotations.action }}
+          {{ end }}{{ end }}
+
+# An info or warning alert is muted while a critical one with the same alertname is firing.
+inhibit_rules:
+  - source_matchers: ['severity = "critical"']
+    target_matchers: ['severity =~ "warning|info"']
+    equal: [alertname]
