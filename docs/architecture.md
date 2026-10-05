@@ -502,8 +502,8 @@ lose the data.
 Poison records no longer break the guarantee: each one is kept in `DeadLetterTopic` for
 30 days with its payload and error, and `DeadLetterReplayer` sends it back once the cause
 is fixed ([ADR-0044](adr/0044-dead-letter-topic.md), implementing ADR-0020 with changes).
-Every record is now processed, retried, or kept. What's missing is an alert when dead
-letters appear ([§12](#12-known-limitations)).
+Every record is now processed, retried, or kept, and a dead letter raises the
+`DeadLetterRecorded` alert ([ADR-0045](adr/0045-metrics-and-alerting.md)).
 
 *History:* before `CommitAfterWriteLoop`, a failed record was simply not committed and
 the loop moved on. The next successful record in the partition then committed past it,
@@ -615,7 +615,7 @@ graph LR
 | Logging | SLF4J 2 with Logback in both modules, configured by each module's `logback.xml` | — |
 | Serialization | JSON strings via `org.json` (codec in `imdb-common`), `String` (de)serializers | [ADR-0005](adr/0005-json-wire-format.md) |
 | Lifecycle | JVM shutdown hook in each process. Producer: `shutdown()` → `flush()` + `close()` in `finally`. Consumers: `shutdown()` → `consumer.wakeup()` → `close()` in `finally` | — |
-| Metrics | None | [ADR-0023](adr/0023-observability-stack.md) |
+| Metrics | Micrometer: `:9404/metrics` in each pipeline service (`MetricsServer`), Actuator `/prometheus` on the read API's unpublished port 8081. Prometheus, Alertmanager and Grafana in the Compose profile `monitoring`; 9 alert rules, unit-tested with `promtool` | [ADR-0045](adr/0045-metrics-and-alerting.md) |
 | Tracing | None | [ADR-0023](adr/0023-observability-stack.md) |
 | Tests | JUnit 4 (60 tests): wire formats (`imdb-common`), index query and parser, feed fetch/parse (local HTTP server) (`kafka-producer`), name matching, index loading and the commit/retry loop against `MockConsumer` (`stream-processor`); no integration tests | — |
 | Build | Maven multi-module (parent POM + `imdb-common`), Java 21, one `mvn clean install` at the root | [ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
@@ -632,7 +632,7 @@ graph LR
 | Durability | No loss once in Kafka | Met across restarts and Cassandra outages; records that can't be decoded are kept in `DeadLetterTopic` for 30 days and can be replayed | [§7.2](#72-where-the-guarantee-breaks-failed-records), [ADR-0044](adr/0044-dead-letter-topic.md) |
 | Availability | Best-effort, dev-grade | Single node everywhere, RF=1 | [§9.1](#91-today) |
 | Upstream cost | Independent of the number of actors | Met: one index query a day, one conditional GET per feed per poll | [ADR-0033](adr/0033-news-first-rss-ingestion.md), [ADR-0035](adr/0035-qlever-for-the-actor-index.md) |
-| Operability | — | **Weak**: no metrics, no health checks, manual startup | [ADR-0023](adr/0023-observability-stack.md) |
+| Operability | Failures are noticed without anyone looking | **Adequate**: metrics, tested alerts and a dashboard (optional profile); one-command startup; checked end to end in CI. No notification channel is configured by default | [ADR-0045](adr/0045-metrics-and-alerting.md), [ADR-0040](adr/0040-end-to-end-checks-in-github-actions.md) |
 | Evolvability | — | **Adequate on the wire**: one shared codec and golden field-name tests, but no schema registry or versioning | [ADR-0031](adr/0031-shared-module-owns-wire-codec.md); [ADR-0019](adr/0019-avro-and-schema-registry.md) if needed |
 
 ---
@@ -710,11 +710,11 @@ graph LR
 4. **The Cassandra driver is still the EOL 3.x line.** `cassandra-driver-core:3.11.5`
    was deliberately not bumped alongside ADR-0029 — the current DataStax driver 4.x is
    a full API rewrite, not a version bump. → [ADR-0030](adr/0030-datastax-driver-4-migration.md)
-5. **Dead letters aren't alerted on.** A record that can't be decoded is kept in
-   `DeadLetterTopic` for 30 days and can be replayed
-   ([ADR-0044](adr/0044-dead-letter-topic.md)), but until metrics exist
-   ([ADR-0023](adr/0023-observability-stack.md)), noticing one depends on someone looking.
-   → [§7.2](#72-where-the-guarantee-breaks-failed-records)
+5. **Alerts notify nobody until a channel is set up.** Dead letters, failing writes, lag,
+   a failed index refresh and silent feeds all raise alerts
+   ([ADR-0045](adr/0045-metrics-and-alerting.md)), but only with the `monitoring` profile
+   running, and Alertmanager has no receiver configured by default. Kafka and Cassandra
+   themselves aren't measured. → [§7.2](#72-where-the-guarantee-breaks-failed-records)
 6. **No movie data.** Movie metadata, the top-250 ranking and filmographies came only from
    the imdb8 CSV seed tier, now removed. A new source would be its own decision. → [ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)
 7. **`SimpleStrategy` RF=1** — no replication, single point of data loss.

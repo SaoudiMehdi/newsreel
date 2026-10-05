@@ -69,6 +69,8 @@ semantics, failure modes, scaling model, quality attributes and known limitation
 | org.json | 20250107 | Kafka wire-format codec (`imdb-common`) |
 | Jackson | 2.18.11 | `jackson-core` streams the actor-index SPARQL result row by row (`IndexSync`); `jackson-databind` is only a runtime dependency of the Cassandra driver 3.x. Both pinned via the Jackson BOM |
 | SLF4J + Logback | 2.0.16 / 1.5.12 | Structured logging |
+| Micrometer | 1.17.1 | Metrics in every service, in Prometheus format ([ADR-0045](docs/adr/0045-metrics-and-alerting.md)) |
+| Prometheus / Alertmanager / Grafana | 3.15.0 / 0.34.1 / 13.2.3 | Metrics, tested alert rules, a provisioned dashboard; optional Compose profile `monitoring` (ADR-0045) |
 | Maven | 3.x | Multi-module build; every version managed in the root `pom.xml` (ADR-0024, ADR-0031) |
 
 > Spark 1.6.2/Scala 2.10 was removed per [ADR-0026](docs/adr/0026-replace-spark-with-plain-kafka-consumers.md) — it
@@ -92,6 +94,7 @@ imdb-streaming-pipeline/
 │       │   ├── config/AppConfig.java              # config.properties loader (one copy)
 │       │   ├── contract/{ActorFields,ArticleFields}  # JSON field-name constants
 │       │   ├── contract/Topics.java               # Topic names + shared defaults
+│       │   ├── metrics/MetricsServer.java         # Micrometer registry + :9404/metrics (ADR-0045)
 │       │   └── model/{Actor,Article}.java    # Wire models with toJson()/fromJson()
 │       └── test/java/…/*WireFormatTest.java       # Producer → consumer round trips
 │
@@ -135,9 +138,14 @@ imdb-streaming-pipeline/
 │           ├── application.properties # Port, bind address, spring.cassandra.*, /health
 │           └── static/              # index.html ("Born Today") and dead-letters.html
 │
+├── monitoring/                      # Compose profile `monitoring` (ADR-0045)
+│   ├── prometheus/                  # prometheus.yml, alerts.yml + alerts_test.yml (promtool)
+│   ├── alertmanager/                # alertmanager.yml (receivers commented out)
+│   └── grafana/                     # Provisioned data source + "Pipeline overview" dashboard
+│
 ├── docs/
 │   ├── architecture.md              # Global architecture — C4 views, semantics, limitations
-│   └── adr/                         # Architecture decision records (0001–0043)
+│   └── adr/                         # Architecture decision records (0001–0045)
 │       ├── README.md                # Index + how to write one
 │       └── 0000-template.md
 │
@@ -255,6 +263,7 @@ Configuration is in `application.properties`, overridable Spring-style
 | `GET /api/news/{id}` | One article |
 | `GET /dead-letters.html`, `GET /api/dead-letters?topic=NewsTopic&limit=50` | Records the pipeline could never process, newest first: source, error, the original record, and the replay commands ([ADR-0044](docs/adr/0044-dead-letter-topic.md)). "Born Today" links to it, with the count in red when it isn't zero |
 | `GET /health` | Actuator health with a Cassandra check: `200` UP, `503` DOWN |
+| `GET :8081/prometheus` | Metrics for Prometheus, on the management port, which Compose doesn't publish ([ADR-0045](docs/adr/0045-metrics-and-alerting.md)) |
 
 - **Typed once, here:** text columns become dates and numbers, and a value that doesn't
   parse is `null`, never an error.
@@ -431,6 +440,22 @@ docker compose down -v              # stop and delete all data
 Kafka is on `localhost:9092` and Cassandra on `localhost:9042`, so modules can also be run
 from the IDE against this stack.
 
+**Monitoring** is optional, in the Compose profile `monitoring`
+([ADR-0045](docs/adr/0045-metrics-and-alerting.md)). It adds about 400 MB:
+
+```bash
+docker compose --profile monitoring up -d --build
+# Grafana        http://localhost:3000  (admin / admin, or GRAFANA_ADMIN_PASSWORD): "Pipeline overview"
+# Prometheus     http://localhost:9090  (Alerts tab: the 9 rules and what's firing)
+# Alertmanager   http://localhost:9093
+```
+
+Each service serves its metrics at `:9404/metrics`. The alert rules are in
+`monitoring/prometheus/alerts.yml`, with unit tests in `alerts_test.yml`. Alertmanager
+notifies nobody until you uncomment a receiver (Discord, Telegram or email) in
+`monitoring/alertmanager/alertmanager.yml` and put its secret in
+`monitoring/alertmanager/secrets/`, which is gitignored.
+
 ### Option B: manual setup
 
 #### Prerequisites
@@ -517,15 +542,14 @@ gone, failed writes are retried instead of skipped, there is now a "news by acto
    ([ADR-0035](docs/adr/0035-qlever-for-the-actor-index.md)).
 4. **The Cassandra driver is still the EOL 3.x line**. It's a full API rewrite, not a
    version bump. → [ADR-0030](docs/adr/0030-datastax-driver-4-migration.md)
-5. **Dead letters aren't alerted on yet.** Records that can't be processed are kept in
-   `DeadLetterTopic` for 30 days and can be replayed
-   ([ADR-0044](docs/adr/0044-dead-letter-topic.md)). The Dead letters page shows them, and
-   "Born Today" shows their count in red, but nothing pushes an alert (that needs metrics,
-   ADR-0023). Cassandra failures are retried with backoff, and nothing commits past them.
-6. **No metrics.** The whole stack is tested end to end in CI
-   ([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md)), and the producer
-   refreshes the actor index daily ([ADR-0041](docs/adr/0041-daily-index-refresh-in-the-producer.md)),
-   but nothing measures the running pipeline.
+5. **Alerts notify nobody until you configure a channel.** Dead letters, failing Cassandra
+   writes, consumer lag, a failed index refresh and silent feeds all raise tested alerts
+   ([ADR-0045](docs/adr/0045-metrics-and-alerting.md)), but only with the `monitoring`
+   profile running. Alertmanager has no receiver by default, so until one is set up, alerts
+   are only visible in its UI and in Grafana.
+6. **Kafka and Cassandra themselves aren't measured.** Their problems show up from the
+   pipeline's side (failing writes, lag, a service down), but there are no broker, disk
+   or compaction metrics.
 7. **No movie data.** Movie metadata, the top-250 ranking and filmographies came only from
    the imdb8 CSV seed tier, which is removed. Bringing them back needs a source, such as TMDB
    credits (via `tmdbId`) or IMDb's public `title.*` datasets
@@ -538,7 +562,7 @@ gone, failed writes are retried instead of skipped, there is now a "news by acto
 | Document | Contents |
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Why the architecture exists, C4 views, runtime sequences, data architecture, delivery semantics, failure modes, scaling model, quality attributes, known limitations, target architecture |
-| [`docs/adr/`](docs/adr/README.md) | 37 architecture decision records |
+| [`docs/adr/`](docs/adr/README.md) | 45 architecture decision records |
 
 ### Already implemented
 
