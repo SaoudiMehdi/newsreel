@@ -75,7 +75,7 @@ needed, Kafka Streams is the next step, not a cluster framework.
 
 **Why Cassandra, and not PostgreSQL?**
 Every read is "one partition": an actor's news, newest first, or the actors born on a day,
-most notable first. Writes are idempotent upserts keyed by IMDb id or article hash, which
+most notable first. Writes are idempotent upserts keyed by Wikidata id or article hash, which
 is Cassandra's happy path. There is no unique-constraint contention, and replaying a
 record rewrites the same row. That is what lets the pipeline rely on at-least-once
 delivery instead of transactional exactly-once.
@@ -155,7 +155,7 @@ graph TB
     end
 
     subgraph kafka["Kafka (KRaft, 1 broker)"]
-        TA["ActorTopic (compacted)<br/>key = IMDb id"]
+        TA["ActorTopic (compacted)<br/>key = Wikidata id"]
         TN["NewsTopic<br/>key = SHA-256(link)"]
         TD["DeadLetterTopic<br/>30-day retention"]
     end
@@ -253,7 +253,7 @@ ActorConsumer / NewsMatcher   (main + shutdown hook → consumer.wakeup())
 |---|---|
 | `ActorConsumer` | Upsert `actors`, writing only the fields a record carries; keep `actors_by_birthday` in step, deleting the stale row when the birth date or sitelinks change; a tombstone deletes both rows ([ADR-0042](adr/0042-delta-index-sync.md)) |
 | `NewsMatcher` | Match title and summary; store matched articles in `news` and one `news_by_actor` row per actor. Unmatched articles stay in Kafka only |
-| `NameIndex`, `Tokens` | Every run of 2–6 consecutive tokens is looked up, so cost grows with the article, not with the ~78k names. Case-sensitive, whole-word; single-word names skipped |
+| `NameIndex`, `Tokens` | Every run of 2–6 consecutive tokens is looked up, so cost grows with the article, not with the ~80k names. Case-sensitive, whole-word; single-word names skipped |
 | `RoleClassifier` | `subject` if named in the title, otherwise `mentioned`; of matched actors sharing a name, keep the one with most sitelinks ([ADR-0039](adr/0039-free-rule-based-role-classifier.md)) |
 | `ActorIndexLoader` | Replay the compacted `ActorTopic` into `NameIndex` without a consumer group, signal ready when caught up, then apply updates and tombstones |
 | `CommitAfterWriteLoop` | The shared poll → handle → commit loop: retry transient failures, dead-letter the rest (§7.2) |
@@ -299,12 +299,12 @@ sequenceDiagram
     participant AC as ActorConsumer
     participant CASS as Cassandra
 
-    IS->>Q: one SPARQL query (actors with an IMDb id, a day-precision birth date, ≥5 sitelinks)
-    Q-->>IS: ~80k rows + declared total
+    IS->>Q: one SPARQL query (actors with a day-precision birth date and ≥5 sitelinks)
+    Q-->>IS: ~83k rows + declared total
     Note over IS: reject the whole response if incomplete or row count ≠ declared total
-    IS->>K: replay ActorTopic: fingerprint per IMDb id
+    IS->>K: replay ActorTopic: fingerprint per actor id
     Note over IS: delta = new or changed actors + ids that left (withheld if > 5% at once)
-    IS->>K: produce changed actors and tombstones (key = IMDb id)
+    IS->>K: produce changed actors and tombstones (key = Wikidata id)
     loop poll(500 ms)
         AC->>K: poll ActorTopic
         AC->>CASS: read previous birthDate / sitelinks
@@ -405,7 +405,7 @@ Earlier releases created tables that are no longer written (`newsTable`, `movies
 | Consumer → Cassandra | Prepared `INSERT` on the primary key | Idempotent upsert: replays converge |
 
 **End to end: at-least-once, made safe by idempotent writes.** Every write is an upsert
-keyed by an immutable id (IMDb id, or the hash of the article link), so processing a
+keyed by an immutable id (Wikidata id, or the hash of the article link), so processing a
 record twice yields the same rows. This is the load-bearing property of the design, and
 it is why exactly-once machinery is unnecessary
 ([ADR-0009](adr/0009-at-least-once-with-idempotent-upserts.md)).
@@ -518,9 +518,9 @@ graph LR
 
 - **Synchronous write and commit per record.** Fine at today's volume, and the first thing
   to change under load (step 3).
-- **Each `NewsMatcher` holds the name index in memory** (~78k names). It is rebuilt on
+- **Each `NewsMatcher` holds the name index in memory** (~80k names). It is rebuilt on
   start, so start-up time grows with the index.
-- **`IndexSync` holds the parsed index in memory** before diffing (~48 MB for ~80k actors).
+- **`IndexSync` holds the parsed index in memory** before diffing (~48 MB for ~80k actors, measured before ADR-0046 added ~3k).
   The response itself is streamed.
 - **The pipeline's Cassandra driver is the end-of-life 3.x line**
   ([ADR-0030](adr/0030-datastax-driver-4-migration.md)). It doesn't limit scale at this

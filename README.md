@@ -6,7 +6,7 @@
 A streaming pipeline that answers two questions: **which notable actors were born today,
 and what is the news about them?**
 
-- It builds an index of ~80,000 actors from **Wikidata** and collects entertainment news
+- It builds an index of ~83,000 actors from **Wikidata** and collects entertainment news
   continuously from public **RSS feeds**.
 - Both flow through **Kafka**. Plain Kafka consumers match each article to the actors it
   names, and **Cassandra** serves the results.
@@ -47,7 +47,7 @@ docker compose up -d --build
 
 This one command creates the Kafka topics and the Cassandra schema, builds the first actor
 index (about 1 minute), then starts the producer, both consumers and the read API.
-Loading the 80,000 actors into Cassandra takes about 10 minutes; news arrives with the
+Loading the 83,000 actors into Cassandra takes about 10 minutes; news arrives with the
 next feed poll.
 
 Then open **http://localhost:8080/** to see the **Born Today** page.
@@ -63,7 +63,7 @@ Then open **http://localhost:8080/** to see the **Born Today** page.
 ## Design in brief
 
 - **Cost scales with sources, not actors.** The index is one SPARQL query a day, and news
-  is one conditional GET per feed per poll. Actors are matched locally, so tracking 80,000
+  is one conditional GET per feed per poll. Actors are matched locally, so tracking 83,000
   actors costs the same as tracking 6 ([ADR-0033](docs/adr/0033-news-first-rss-ingestion.md)).
 - **Kafka is the system of record.** The compacted `ActorTopic` *is* the actor index, and
   Cassandra can be rebuilt from it. A downstream failure costs a replay, never a re-fetch.
@@ -108,7 +108,7 @@ article is about the actor" from 60% to 81%
 |---|---|
 | `GET /` | **Born Today**: actors born on a day, most notable first, with their latest news |
 | `GET /api/born-today?date=MM-DD&inNews=true&limit=50&newsPerActor=3` | The same as JSON. `date` defaults to today (UTC) |
-| `GET /api/actors/{id}` | One actor, typed: dates, age, sitelinks, Wikidata and TMDB ids |
+| `GET /api/actors/{id}` | One actor by Wikidata id (e.g. `Q36301`), typed: dates, age, sitelinks, and IMDb and TMDB ids when known |
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first. `next` is the following page's `before` |
 | `GET /api/news/{id}` | One article |
 | `GET /dead-letters.html`, `GET /api/dead-letters?topic=&limit=` | Records the pipeline couldn't process: origin, error, payload, and how to replay them |
@@ -133,7 +133,7 @@ Keyspace `imdb_keyspace2`. Each table is designed for one query
 
 | Kafka topic | Key | Producer → consumers |
 |---|---|---|
-| `ActorTopic`, compacted | IMDb id (`nm…`); a null value removes the actor | `IndexSync` → `ActorConsumer`, `NewsMatcher` (index) |
+| `ActorTopic`, compacted | Wikidata id (`Q…`); a null value removes the actor | `IndexSync` → `ActorConsumer`, `NewsMatcher` (index) |
 | `NewsTopic` | SHA-256 of the article link | `FeedPoller` → `NewsMatcher` |
 | `DeadLetterTopic`, 30-day retention | The original key | Both consumers → `DeadLetterReplayer`, read API |
 

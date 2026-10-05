@@ -89,6 +89,7 @@ feed into.
 | [0043](0043-read-api-and-page.md) | A Spring Boot read API and page over the serving tables | **Accepted** — implements 0022 with changes (0022 not edited) |
 | [0044](0044-dead-letter-topic.md) | Keep unprocessable records in a dead-letter topic, and replay them | **Accepted** — implements 0020 with changes (0020 not edited) |
 | [0045](0045-metrics-and-alerting.md) | Measure the pipeline with Micrometer, alert with Prometheus and Alertmanager | **Accepted** — implements 0023 with changes (0023 not edited) |
+| [0046](0046-wikidata-id-as-actor-identity.md) | Identify actors by their Wikidata id, not their IMDb id | **Accepted** — amends 0032 and 0035 (not edited): new key, IMDb id optional |
 
 ### Proposed — not implemented
 
