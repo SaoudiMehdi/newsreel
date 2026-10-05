@@ -231,6 +231,62 @@ if ! grep -q '"originalKey":"e2e-poison"' <<<"$dl_api" || ! grep -q "<title>Dead
 fi
 echo "  read API: /api/dead-letters shows it ($(grep -o '"retained":[0-9]*' <<<"$dl_api")); page served"
 
+monitoring="not checked (monitoring profile not started)"
+PROM=http://127.0.0.1:9090
+if curl -fsS --max-time 5 "$PROM/-/ready" >/dev/null 2>&1; then
+  echo "== 10. Monitoring: Prometheus scrapes every service, the dead letter fires its alert (ADR-0045)"
+  # prom <query>: the first result's value, or nothing. Output captured before parsing.
+  prom() {
+    local out
+    out=$(curl -fsS --max-time 10 -G --data-urlencode "query=$1" "$PROM/api/v1/query" 2>/dev/null) || return 0
+    jq -r '.data.result[0].value[1] // empty' <<<"$out"
+  }
+  # The 4 application targets (producer, actor-consumer, news-matcher, read-api) are up.
+  all_up() { [[ "$(prom 'count(up{job=~"pipeline|read-api"} == 1)')" == 4 ]]; }
+  if ! wait_for "Prometheus scraping the 4 application services" 120 all_up; then
+    curl -fsS "$PROM/api/v1/targets" | jq -r '.data.activeTargets[] | "  \(.labels.instance): \(.health) \(.lastError)"' || true
+    exit 1
+  fi
+  # Every metric an alert rule reads exists in the live stack, so a renamed metric can't
+  # silently disable its alert (the rule unit tests only use the names they're given).
+  missing=""
+  for metric in pipeline_records_processed_total pipeline_records_transient_failures_total \
+      pipeline_records_dead_lettered_total kafka_consumer_fetch_manager_records_lag_max \
+      pipeline_index_refreshes_total pipeline_index_last_success_seconds \
+      pipeline_feed_failures_total pipeline_feed_last_success_seconds \
+      http_server_requests_seconds_count; do
+    [[ -n "$(prom "count($metric)")" ]] || missing="$missing $metric"
+  done
+  if [[ -n "$missing" ]]; then
+    echo "::error::metrics the alert rules use are missing:$missing"
+    exit 1
+  fi
+  echo "  every metric the alert rules read is scraped"
+  # Stage 9's poison record: counted, then DeadLetterRecorded fires and reaches Alertmanager.
+  dl_count=$(prom 'sum(pipeline_records_dead_lettered_total{consumer="NewsMatcher"})')
+  echo "  pipeline_records_dead_lettered_total{consumer=NewsMatcher} = ${dl_count:-none}"
+  alert_firing() { [[ -n "$(prom 'ALERTS{alertname="DeadLetterRecorded", alertstate="firing", consumer="NewsMatcher"}')" ]]; }
+  wait_for "the DeadLetterRecorded alert firing in Prometheus" 120 alert_firing
+  in_alertmanager() {
+    local out
+    out=$(curl -fsS --max-time 10 "http://127.0.0.1:9093/api/v2/alerts" 2>/dev/null) || return 1
+    [[ "$(jq '[.[] | select(.labels.alertname == "DeadLetterRecorded")] | length' <<<"$out")" -ge 1 ]]
+  }
+  wait_for "Alertmanager receiving DeadLetterRecorded" 120 in_alertmanager
+  if [[ -n "${INDEX_SYNCTIMEUTC:-}" && "$(prom 'sum(pipeline_index_refreshes_total{outcome="success"})')" != 1 ]]; then
+    echo "::error::stage 6's refresh isn't counted in pipeline_index_refreshes_total{outcome=\"success\"}"
+    exit 1
+  fi
+  dashboard=$(curl -fsS --max-time 10 -u "admin:${GRAFANA_ADMIN_PASSWORD:-admin}" \
+    "http://127.0.0.1:3000/api/dashboards/uid/pipeline-overview" 2>/dev/null || true)
+  if [[ "$(jq -r '.dashboard.title // empty' <<<"$dashboard" 2>/dev/null)" != "Pipeline overview" ]]; then
+    echo "::error::Grafana didn't provision the Pipeline overview dashboard"
+    exit 1
+  fi
+  echo "  Grafana serves the provisioned Pipeline overview dashboard"
+  monitoring="4 services scraped; DeadLetterRecorded fired and reached Alertmanager; dashboard provisioned"
+fi
+
 {
   echo "### End-to-end result"
   echo
@@ -245,5 +301,6 @@ echo "  read API: /api/dead-letters shows it ($(grep -o '"retained":[0-9]*' <<<"
   echo "| Removal by tombstone | $victim deleted |"
   echo "| Read API | /health up; born-today $(grep -o '"count":[0-9]*' <<<"$born" | cut -d: -f2) actors; page served |"
   echo "| Dead letters | malformed NewsTopic record in DeadLetterTopic, matcher kept going |"
+  echo "| Monitoring | $monitoring |"
 } >> "$SUMMARY"
 echo "All end-to-end checks passed."

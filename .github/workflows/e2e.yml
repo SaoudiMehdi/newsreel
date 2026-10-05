@@ -15,6 +15,7 @@ on:
       - "docker-compose.yml"
       - ".github/workflows/e2e.yml"
       - ".github/e2e/**"
+      - "monitoring/**"
   push:
     branches: [develop]
     paths:
@@ -24,6 +25,7 @@ on:
       - "docker-compose.yml"
       - ".github/workflows/e2e.yml"
       - ".github/e2e/**"
+      - "monitoring/**"
   workflow_dispatch:
   schedule:
     # Mondays 05:00 UTC: notices QLever or feed changes even when nothing is merged.
@@ -48,12 +50,13 @@ jobs:
 
       # Built first, so the start time is known: the producer's daily index refresh
       # (ADR-0041) is scheduled 5 minutes after start, and stage 6 checks it happens.
+      # With the monitoring profile (ADR-0045), so stage 10 checks the metrics and alerts.
       - name: Start the stack
         run: |
           export INDEX_SYNCTIMEUTC=$(date -u -d '+5 minutes' +%H:%M)
           echo "INDEX_SYNCTIMEUTC=$INDEX_SYNCTIMEUTC" >> "$GITHUB_ENV"
           echo "Daily refresh scheduled at $INDEX_SYNCTIMEUTC UTC"
-          docker compose up -d
+          docker compose --profile monitoring up -d
 
       - name: Check the pipeline end to end
         run: bash .github/e2e/check.sh
@@ -62,7 +65,7 @@ jobs:
         if: always()
         run: |
           docker compose ps -a
-          for s in kafka-init schema-init index-sync producer actor-consumer news-matcher read-api; do
+          for s in kafka-init schema-init index-sync producer actor-consumer news-matcher read-api prometheus alertmanager grafana; do
             echo "::group::$s"
             docker compose logs --no-color --tail=200 "$s"
             echo "::endgroup::"
@@ -70,4 +73,4 @@ jobs:
 
       - name: Stop the stack
         if: always()
-        run: docker compose down -v
+        run: docker compose --profile monitoring down -v
