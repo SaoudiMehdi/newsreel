@@ -1,5 +1,8 @@
 package consumer;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.Tags;
 import org.apache.kafka.clients.consumer.CommitFailedException;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -15,6 +18,7 @@ import java.time.Duration;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
 /**
@@ -58,6 +62,14 @@ public final class CommitAfterWriteLoop {
     private long resumeAtNanos;
     private volatile boolean running = true;
 
+    // Metrics (ADR-0045), tagged by consumer. Created up front, at 0, so the first event is an
+    // increase Prometheus can see (a series first scraped at 1 shows no increase). The gauge's
+    // AtomicLong must stay referenced here.
+    private final Counter processed;
+    private final Counter transientFailures;
+    private final Counter deadLettered;
+    private final AtomicLong lastProcessedEpochSeconds = new AtomicLong();
+
     public CommitAfterWriteLoop(String name, Consumer<String, String> consumer, RecordHandler handler,
                                 Predicate<Exception> isTransient, DeadLetters deadLetters, Duration pollTimeout,
                                 Duration initialBackoff, Duration maxBackoff) {
@@ -70,6 +82,11 @@ public final class CommitAfterWriteLoop {
         this.initialBackoff = initialBackoff;
         this.maxBackoff = maxBackoff;
         this.nextBackoff = initialBackoff;
+        this.processed = Metrics.counter("pipeline.records.processed", "consumer", name);
+        this.transientFailures = Metrics.counter("pipeline.records.transient.failures", "consumer", name);
+        this.deadLettered = Metrics.counter("pipeline.records.dead.lettered", "consumer", name);
+        Metrics.gauge("pipeline.records.last.processed.seconds", Tags.of("consumer", name),
+                lastProcessedEpochSeconds, AtomicLong::get);
     }
 
     /** Polls until {@link #stop()} is called. */
@@ -106,10 +123,13 @@ public final class CommitAfterWriteLoop {
         try {
             handler.handle(record);
             nextBackoff = initialBackoff;
+            processed.increment();
+            lastProcessedEpochSeconds.set(System.currentTimeMillis() / 1000);
         } catch (WakeupException e) {
             throw e;
         } catch (Exception e) {
             if (isTransient.test(e)) {
+                transientFailures.increment();
                 rewindAndPause(partition, record.offset(), e);
                 return false;
             }
@@ -119,9 +139,11 @@ public final class CommitAfterWriteLoop {
                 // Not stored anywhere yet: don't commit past it. Retry like a transient failure.
                 log.error("{}: couldn't store record {}@{} as a dead letter ({}); retrying it",
                         name, partition, record.offset(), deadLetterFailure.toString());
+                transientFailures.increment();
                 rewindAndPause(partition, record.offset(), deadLetterFailure);
                 return false;
             }
+            deadLettered.increment();
             log.error("{}: record {}@{} can't be processed ({}: {}); sent to the dead letters and skipped",
                     name, partition, record.offset(), e.getClass().getSimpleName(), e.getMessage());
         }

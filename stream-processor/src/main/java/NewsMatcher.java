@@ -4,9 +4,12 @@ import com.datastax.driver.core.Session;
 import com.datastax.driver.core.exceptions.DriverException;
 import com.imdb.common.config.AppConfig;
 import com.imdb.common.contract.Topics;
+import com.imdb.common.metrics.MetricsServer;
 import com.imdb.common.model.Article;
 import consumer.CommitAfterWriteLoop;
 import consumer.KafkaDeadLetters;
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics;
 import matcher.ActorIndexLoader;
 import matcher.NameIndex;
 import matcher.RoleClassifier;
@@ -96,6 +99,7 @@ public class NewsMatcher implements Runnable {
         log.info("NewsMatcher starting (group={}, {} matchable names)", GROUP_ID, index.size());
         KafkaConsumer<String, String> consumer = createConsumer(GROUP_ID);
         consumer.subscribe(Collections.singletonList(Topics.news()));
+        new KafkaClientMetrics(consumer).bindTo(Metrics.globalRegistry); // consumer lag (ADR-0045)
 
         try (CassandraConnector connector = new CassandraConnector();
              KafkaDeadLetters deadLetters = new KafkaDeadLetters(BROKER, Topics.deadLetter())) {
@@ -115,6 +119,7 @@ public class NewsMatcher implements Runnable {
                 Set<String> inSummary = index.match(article.summary());
                 Map<String, Role> actors = RoleClassifier.classify(inTitle, inSummary, index);
                 if (actors.isEmpty()) {
+                    Metrics.counter("pipeline.news.articles", "outcome", "unmatched").increment();
                     log.debug("No actor in: {}", article.title());
                     return;
                 }
@@ -128,10 +133,15 @@ public class NewsMatcher implements Runnable {
                 session.execute(insertNews.bind(article.id(), article.link(), article.title(),
                                                 article.summary(), article.source(), publishedAt));
                 log.info("Matched {} actor(s) {} in: {}", actors.size(), actors, article.title());
+                Metrics.counter("pipeline.news.articles", "outcome", "matched").increment();
+                actors.values().forEach(r -> Metrics.counter("pipeline.news.links", "role", r.value()).increment());
                 Set<String> dropped = new HashSet<>(inTitle);
                 dropped.addAll(inSummary);
                 dropped.removeAll(actors.keySet());
-                if (!dropped.isEmpty()) log.info("Dropped namesake(s) {} in: {}", dropped, article.title());
+                if (!dropped.isEmpty()) {
+                    Metrics.counter("pipeline.news.namesakes.dropped").increment(dropped.size());
+                    log.info("Dropped namesake(s) {} in: {}", dropped, article.title());
+                }
             }, e -> e instanceof DriverException, deadLetters, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
 
             if (running) loop.run();
@@ -145,6 +155,7 @@ public class NewsMatcher implements Runnable {
     }
 
     public static void main(String[] args) {
+        MetricsServer.start("news-matcher");
         NewsMatcher matcher = new NewsMatcher();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.info("Shutdown signal received — stopping NewsMatcher...");

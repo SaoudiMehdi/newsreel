@@ -7,9 +7,12 @@ import com.datastax.driver.core.Session;
 import com.datastax.driver.core.exceptions.DriverException;
 import com.imdb.common.config.AppConfig;
 import com.imdb.common.contract.Topics;
+import com.imdb.common.metrics.MetricsServer;
 import com.imdb.common.model.Actor;
 import consumer.CommitAfterWriteLoop;
 import consumer.KafkaDeadLetters;
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.errors.WakeupException;
@@ -75,6 +78,7 @@ public class ActorConsumer implements Runnable {
         log.info("ActorConsumer starting (group={})", GROUP_ID);
         KafkaConsumer<String, String> consumer = createConsumer();
         consumer.subscribe(Collections.singletonList(TOPIC));
+        new KafkaClientMetrics(consumer).bindTo(Metrics.globalRegistry); // consumer lag (ADR-0045)
 
         try (CassandraConnector connector = new CassandraConnector();
              KafkaDeadLetters deadLetters = new KafkaDeadLetters(BROKER, Topics.deadLetter())) {
@@ -110,6 +114,7 @@ public class ActorConsumer implements Runnable {
                         }
                         session.execute(deleteActor.bind(record.key()));
                     }
+                    Metrics.counter("pipeline.actors.removed").increment();
                     log.info("Actor removed from the index: {}", record.key());
                     return;
                 }
@@ -144,6 +149,7 @@ public class ActorConsumer implements Runnable {
                 setIfPresent(upsert, 6, actor.getTmdbId());
                 session.execute(upsert);
 
+                Metrics.counter("pipeline.actors.upserted").increment();
                 log.debug("Actor upserted: {} (partition={} offset={})", actor.getId(), record.partition(), record.offset());
             }, e -> e instanceof DriverException, deadLetters, Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(30));
 
@@ -170,6 +176,7 @@ public class ActorConsumer implements Runnable {
     }
 
     public static void main(String[] args) {
+        MetricsServer.start("actor-consumer");
         ActorConsumer actorConsumer = new ActorConsumer();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.info("Shutdown signal received — stopping ActorConsumer...");
