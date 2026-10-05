@@ -1,0 +1,123 @@
+{
+  "uid": "pipeline-overview",
+  "title": "Pipeline overview",
+  "description": "Ingestion, matching, failures and the read API (ADR-0045).",
+  "tags": ["pipeline"],
+  "timezone": "utc",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "1m",
+  "time": { "from": "now-24h", "to": "now" },
+  "editable": false,
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Firing alerts",
+      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } }, "overrides": [] },
+      "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 2, "type": "stat", "title": "Dead letters (24 h)",
+      "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "round(sum(increase(pipeline_records_dead_lettered_total[24h]))) or vector(0)" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] } }, "overrides": [] },
+      "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 3, "type": "stat", "title": "Articles matched (24 h)",
+      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "round(sum(increase(pipeline_news_articles_total{outcome=\"matched\"}[24h]))) or vector(0)" }],
+      "options": { "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 4, "type": "stat", "title": "Since last index refresh",
+      "description": "Empty until the producer's first daily refresh (04:00 UTC).",
+      "gridPos": { "x": 12, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "time() - (pipeline_index_last_success_seconds > 0)" }],
+      "fieldConfig": { "defaults": { "unit": "s", "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 93600 }, { "color": "red", "value": 108000 }] } }, "overrides": [] },
+      "options": { "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 5, "type": "stat", "title": "Since last feed read",
+      "gridPos": { "x": 16, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "time() - max(pipeline_feed_last_success_seconds)" }],
+      "fieldConfig": { "defaults": { "unit": "s", "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1800 }, { "color": "red", "value": 3600 }] } }, "overrides": [] },
+      "options": { "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 6, "type": "stat", "title": "Services up",
+      "gridPos": { "x": 20, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum(up{job!=\"prometheus\"})", "legendFormat": "up" }],
+      "options": { "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "Records processed per minute, by consumer",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (consumer) (rate(pipeline_records_processed_total[5m])) * 60", "legendFormat": "{{consumer}}" }]
+    },
+    {
+      "id": 11, "type": "timeseries", "title": "Consumer lag (records behind)",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "max by (app) (kafka_consumer_fetch_manager_records_lag_max)", "legendFormat": "{{app}}" }]
+    },
+    {
+      "id": 20, "type": "timeseries", "title": "Articles per hour: matched vs unmatched",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (outcome) (increase(pipeline_news_articles_total[1h]))", "legendFormat": "{{outcome}}" }],
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "stacking": { "mode": "normal" } } }, "overrides": [] }
+    },
+    {
+      "id": 21, "type": "timeseries", "title": "Actor links per hour, by role (ADR-0039)",
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (role) (increase(pipeline_news_links_total[1h]))", "legendFormat": "{{role}}" },
+        { "refId": "B", "expr": "sum(increase(pipeline_news_namesakes_dropped_total[1h]))", "legendFormat": "namesakes dropped" }
+      ]
+    },
+    {
+      "id": 30, "type": "timeseries", "title": "Articles published per hour, by feed",
+      "gridPos": { "x": 0, "y": 20, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (feed) (increase(pipeline_feed_articles_published_total[1h]))", "legendFormat": "{{feed}}" }]
+    },
+    {
+      "id": 31, "type": "timeseries", "title": "Feed failures per hour, by feed",
+      "gridPos": { "x": 12, "y": 20, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (feed) (increase(pipeline_feed_failures_total[1h]))", "legendFormat": "{{feed}}" }]
+    },
+    {
+      "id": 40, "type": "timeseries", "title": "Failures: retried writes and dead letters, by consumer",
+      "gridPos": { "x": 0, "y": 28, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (consumer) (increase(pipeline_records_transient_failures_total[15m]))", "legendFormat": "retried writes · {{consumer}}" },
+        { "refId": "B", "expr": "sum by (consumer) (increase(pipeline_records_dead_lettered_total[15m]))", "legendFormat": "dead letters · {{consumer}}" }
+      ]
+    },
+    {
+      "id": 41, "type": "timeseries", "title": "Read API requests per minute, by status",
+      "gridPos": { "x": 12, "y": 28, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (status) (rate(http_server_requests_seconds_count{job=\"read-api\"}[5m])) * 60", "legendFormat": "{{status}}" }]
+    },
+    {
+      "id": 50, "type": "timeseries", "title": "JVM heap used, by service",
+      "gridPos": { "x": 0, "y": 36, "w": 24, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (app, job) (jvm_memory_used_bytes{area=\"heap\"})", "legendFormat": "{{app}}{{job}}" }],
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] }
+    }
+  ]
+}

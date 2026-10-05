@@ -1,0 +1,28 @@
+# Prometheus for the pipeline (ADR-0045). Started with: docker compose --profile monitoring up -d
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # The pipeline's own services: MetricsServer on :9404 (imdb-common).
+  - job_name: pipeline
+    static_configs:
+      - targets: ["producer:9404", "actor-consumer:9404", "news-matcher:9404"]
+
+  # Spring Boot Actuator on the read API's internal management port (never published).
+  - job_name: read-api
+    metrics_path: /prometheus
+    static_configs:
+      - targets: ["read-api:8081"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

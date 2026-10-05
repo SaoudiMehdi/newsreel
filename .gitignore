@@ -15,3 +15,5 @@ secrets.properties
 
 # Claude Code internal directory
 .claude/
+# Alertmanager notification secrets (ADR-0045)
+monitoring/alertmanager/secrets/

@@ -1,0 +1,159 @@
+# Unit tests for alerts.yml: promtool test rules alerts_test.yml (run in CI, ADR-0045).
+# Each alert fires on the failure it describes, and stays quiet on the normal case next to it.
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a service down for 5 minutes fires; a blip doesn't
+    interval: 1m
+    input_series:
+      - series: 'up{job="pipeline", instance="news-matcher:9404"}'
+        values: "1 0 0 0 0 0 0 0"
+      - series: 'up{job="pipeline", instance="producer:9404"}'
+        values: "1 0 0 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: pipeline, instance: "news-matcher:9404" }
+            exp_annotations:
+              summary: "news-matcher:9404 (pipeline) has been unreachable for 5 minutes"
+              action: "docker compose ps; docker compose logs <service>"
+
+  - name: the first dead letter fires, because the counter starts at 0
+    interval: 1m
+    input_series:
+      - series: 'pipeline_records_dead_lettered_total{app="news-matcher", consumer="NewsMatcher"}'
+        values: "0 0 1 1 1"
+      - series: 'pipeline_records_dead_lettered_total{app="actor-consumer", consumer="ActorConsumer"}'
+        values: "0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DeadLetterRecorded
+        exp_alerts:
+          - exp_labels: { severity: warning, app: news-matcher, consumer: NewsMatcher }
+            exp_annotations:
+              summary: "NewsMatcher sent a record it can't process to DeadLetterTopic"
+              action: "Open /dead-letters.html, fix the cause, then replay with DeadLetterReplayer (ADR-0044)"
+
+  - name: Cassandra failing for 10 minutes fires; a single retry doesn't
+    interval: 1m
+    input_series:
+      - series: 'pipeline_records_transient_failures_total{app="actor-consumer", consumer="ActorConsumer"}'
+        values: "0+2x20"
+      - series: 'pipeline_records_transient_failures_total{app="news-matcher", consumer="NewsMatcher"}'
+        values: "0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: CassandraWritesFailing
+        exp_alerts:
+          - exp_labels: { severity: critical, app: actor-consumer, consumer: ActorConsumer }
+            exp_annotations:
+              summary: "ActorConsumer has been retrying failed writes for 10 minutes: its partition is paused"
+              action: "Check Cassandra (docker compose logs cassandra) and the schema (SchemaInitializer). No data is lost; it resumes on its own."
+
+  - name: lag fires only when it lasts 30 minutes (a first install catches up in ~10)
+    interval: 5m
+    input_series:
+      - series: 'kafka_consumer_fetch_manager_records_lag_max{app="actor-consumer", client_id="c1"}'
+        values: "80000 40000 0 0 0 0 0 0 0 0"
+      - series: 'kafka_consumer_fetch_manager_records_lag_max{app="news-matcher", client_id="c2"}'
+        values: "5000 5000 5000 5000 5000 5000 5000 5000 5000 5000"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: ConsumerLagHigh
+        exp_alerts:
+          - exp_labels: { severity: warning, app: news-matcher }
+            exp_annotations:
+              summary: "news-matcher is more than 1000 records behind, for 30 minutes"
+              action: "A first install takes ~10 minutes to catch up; longer means the consumer is stuck or too slow"
+
+  - name: giving up on the daily refresh fires; retries alone don't
+    interval: 1m
+    input_series:
+      - series: 'pipeline_index_refreshes_total{app="producer", outcome="gave_up"}'
+        values: "0 0 0 1 1"
+      - series: 'pipeline_index_refreshes_total{app="producer", outcome="retry"}'
+        values: "0 1 2 3 3"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: IndexRefreshGaveUp
+        exp_alerts:
+          - exp_labels: { severity: warning, app: producer, outcome: gave_up }
+            exp_annotations:
+              summary: "The daily actor-index refresh failed after all its retries; yesterday's index is still in use"
+              action: "Check QLever's availability and the producer's log; or run: docker compose run --rm index-sync"
+
+  - name: a stale index fires, but a producer that hasn't refreshed yet (0) doesn't
+    interval: 1h
+    input_series:
+      # Last success at t=0 (epoch 0 + 1s), then never again: stale after 30 h.
+      - series: 'pipeline_index_last_success_seconds{app="producer", instance="a"}'
+        values: "1x40"
+      - series: 'pipeline_index_last_success_seconds{app="producer", instance="b"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 29h
+        alertname: IndexRefreshStale
+        exp_alerts: []
+      - eval_time: 32h
+        alertname: IndexRefreshStale
+        exp_alerts:
+          - exp_labels: { severity: warning, app: producer, instance: a }
+            exp_annotations:
+              summary: "The actor index hasn't been refreshed for more than 30 hours"
+              action: "Check the producer's log for IndexScheduler"
+
+  - name: a feed failing repeatedly fires (info); one failure doesn't
+    interval: 15m
+    input_series:
+      - series: 'pipeline_feed_failures_total{app="producer", feed="collider.com"}'
+        values: "0 1 2 3 4 5 6 7 8"
+      - series: 'pipeline_feed_failures_total{app="producer", feed="variety.com"}'
+        values: "0 0 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: FeedFailing
+        exp_alerts:
+          - exp_labels: { severity: info, app: producer, feed: collider.com }
+            exp_annotations:
+              summary: "The collider.com feed failed at least 4 times in 2 hours"
+              action: "Its URL or format may have changed; the other feeds are unaffected"
+
+  - name: no feed read for an hour fires
+    interval: 10m
+    input_series:
+      # Both feeds last succeeded at t=10m (600 s), then nothing.
+      - series: 'pipeline_feed_last_success_seconds{feed="variety.com"}'
+        values: "0 600 600 600 600 600 600 600 600 600"
+      - series: 'pipeline_feed_last_success_seconds{feed="deadline.com"}'
+        values: "0 600 600 600 600 600 600 600 600 600"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: FeedsSilent
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: FeedsSilent
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "No feed has been read successfully for an hour: no news is coming in"
+              action: "Check the producer and its outbound network access"
+
+  - name: read API failing over 5% of requests for 10 minutes fires
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="read-api", status="200", uri="/api/born-today"}'
+        values: "0+10x20"
+      - series: 'http_server_requests_seconds_count{job="read-api", status="503", uri="/api/dead-letters"}'
+        values: "0+2x20"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: ReadApiErrors
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "More than 5% of read API requests fail"
+              action: "docker compose logs read-api (Cassandra or Kafka unreachable?)"

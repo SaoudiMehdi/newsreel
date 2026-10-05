@@ -1,0 +1,82 @@
+# Alerts (ADR-0045): few, each a real failure of this pipeline, each with what to do.
+# Unit-tested by alerts_test.yml (promtool test rules), run in CI.
+groups:
+  - name: pipeline
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} ({{ $labels.job }}) has been unreachable for 5 minutes"
+          action: "docker compose ps; docker compose logs <service>"
+
+      - alert: DeadLetterRecorded
+        expr: increase(pipeline_records_dead_lettered_total[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.consumer }} sent a record it can't process to DeadLetterTopic"
+          action: "Open /dead-letters.html, fix the cause, then replay with DeadLetterReplayer (ADR-0044)"
+
+      - alert: CassandraWritesFailing
+        expr: rate(pipeline_records_transient_failures_total[5m]) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.consumer }} has been retrying failed writes for 10 minutes: its partition is paused"
+          action: "Check Cassandra (docker compose logs cassandra) and the schema (SchemaInitializer). No data is lost; it resumes on its own."
+
+      - alert: ConsumerLagHigh
+        expr: max by (app) (kafka_consumer_fetch_manager_records_lag_max) > 1000
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.app }} is more than 1000 records behind, for 30 minutes"
+          action: "A first install takes ~10 minutes to catch up; longer means the consumer is stuck or too slow"
+
+      - alert: IndexRefreshGaveUp
+        expr: increase(pipeline_index_refreshes_total{outcome="gave_up"}[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "The daily actor-index refresh failed after all its retries; yesterday's index is still in use"
+          action: "Check QLever's availability and the producer's log; or run: docker compose run --rm index-sync"
+
+      - alert: IndexRefreshStale
+        expr: pipeline_index_last_success_seconds > 0 and time() - pipeline_index_last_success_seconds > 30 * 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "The actor index hasn't been refreshed for more than 30 hours"
+          action: "Check the producer's log for IndexScheduler"
+
+      - alert: FeedFailing
+        expr: increase(pipeline_feed_failures_total[2h]) >= 4
+        labels:
+          severity: info
+        annotations:
+          summary: "The {{ $labels.feed }} feed failed at least 4 times in 2 hours"
+          action: "Its URL or format may have changed; the other feeds are unaffected"
+
+      - alert: FeedsSilent
+        expr: time() - max(pipeline_feed_last_success_seconds) > 3600
+        labels:
+          severity: critical
+        annotations:
+          summary: "No feed has been read successfully for an hour: no news is coming in"
+          action: "Check the producer and its outbound network access"
+
+      - alert: ReadApiErrors
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="read-api", status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{job="read-api"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of read API requests fail"
+          action: "docker compose logs read-api (Cassandra or Kafka unreachable?)"

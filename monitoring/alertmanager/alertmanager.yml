@@ -1,0 +1,46 @@
+# Alertmanager (ADR-0045): groups alerts and sends notifications.
+#
+# By default nothing is sent anywhere: alerts are visible at http://localhost:9093 and in
+# Grafana. To be notified, uncomment ONE receiver below, put its secret in a file next to
+# this one (secrets/ is gitignored), and point route.receiver at it. Secrets are read from
+# *_file settings, never written in this file.
+route:
+  receiver: none
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    # Critical alerts are re-sent more often while they last.
+    - matchers: ['severity = "critical"']
+      receiver: none
+      repeat_interval: 2h
+
+receivers:
+  - name: none
+
+  # --- Discord: a channel webhook (Server settings > Integrations > Webhooks) ---
+  # - name: discord
+  #   discord_configs:
+  #     - webhook_url_file: /etc/alertmanager/secrets/discord_webhook_url
+
+  # --- Telegram: a bot from @BotFather, and your chat id ---
+  # - name: telegram
+  #   telegram_configs:
+  #     - bot_token_file: /etc/alertmanager/secrets/telegram_bot_token
+  #       chat_id: 123456789
+
+  # --- Email (e.g. a Gmail app password) ---
+  # - name: email
+  #   email_configs:
+  #     - to: you@example.com
+  #       from: you@example.com
+  #       smarthost: smtp.gmail.com:587
+  #       auth_username: you@example.com
+  #       auth_password_file: /etc/alertmanager/secrets/smtp_password
+
+# An info alert is muted while a critical one with the same alertname is firing.
+inhibit_rules:
+  - source_matchers: ['severity = "critical"']
+    target_matchers: ['severity =~ "warning|info"']
+    equal: [alertname]
