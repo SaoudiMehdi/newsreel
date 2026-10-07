@@ -4,7 +4,7 @@
 # small runtime image per deployable. Build a single image with --target, or let
 # docker-compose.yml build both. See ADR-0021 and ADR-0034.
 
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.9-eclipse-temurin-26 AS build
 WORKDIR /src
 COPY . .
 # Tests run in `mvn clean install` on the host and in CI; the image build only packages.
