@@ -32,9 +32,15 @@ public final class DevServer {
     private DevServer() {}
 
     public static void main(String[] args) {
+        // Serve the pages straight from the source folder, uncached, so an edit shows on the
+        // next browser refresh; mvn may be started from the repository root or from read-api/.
+        String sources = java.nio.file.Files.isDirectory(java.nio.file.Path.of("read-api/src/main/resources/static"))
+                ? "read-api/src/main/resources/static/" : "src/main/resources/static/";
         new SpringApplicationBuilder(ReadApiApplication.class, Samples.class)
                 .profiles("dev")
                 .properties(
+                        "spring.web.resources.static-locations=file:" + sources + ",classpath:/static/",
+                        "spring.web.resources.cache.period=0",
                         "spring.autoconfigure.exclude="
                                 + "org.springframework.boot.cassandra.autoconfigure.CassandraAutoConfiguration,"
                                 + "org.springframework.boot.cassandra.autoconfigure.health.CassandraHealthContributorAutoConfiguration,"
@@ -45,6 +51,7 @@ public final class DevServer {
                                 + "org.springframework.boot.data.cassandra.autoconfigure.DataCassandraReactiveRepositoriesAutoConfiguration")
                 .run(args);
         System.out.println("Read API dev server with sample data: http://localhost:8080/  (Ctrl+C to stop)");
+        System.out.println("Pages are served from " + sources + ": edit them and refresh the browser.");
     }
 
     /** Four actors born today (UTC), two of them in the news; one headline contains markup. */
@@ -68,7 +75,24 @@ public final class DevServer {
             store.news.put("Q0000300", List.of(
                     news("c", "2026-10-02T09:00:00Z", "<b>Second Actor</b> talks about the role (markup shown as text)",
                             "collider.com", Role.SUBJECT)));
-            store.actors.put(star.id(), new Actor(star.id(), star.name(), star.birthDate(), null, 98, "Q1", "42"));
+            // The rest of the week, for /week, and an accented name, for search.
+            store.born.put(MonthDay.from(today.plusDays(1)), List.of(
+                    actor("Q0000600", "Penélope Ejemplo", today.plusDays(1).withYear(1974), null, 85),
+                    actor("Q0000601", "Tomorrow Twin", today.plusDays(1).withYear(1990), null, 12)));
+            store.born.put(MonthDay.from(today.plusDays(2)), List.of(
+                    actor("Q0000700", "Anne Example", today.plusDays(2).withYear(1982), null, 77)));
+            store.born.put(MonthDay.from(today.plusDays(3)), List.of(
+                    actor("Q0000800", "Old Hollywood", today.plusDays(3).withYear(1899), LocalDate.of(1957, 1, 14), 61)));
+            // 25 more articles for the star, so the actor page's "Load more" has something to load.
+            List<NewsLink> starNews = new java.util.ArrayList<>(store.news.get("Q0000215"));
+            for (int i = 1; i <= 25; i++) {
+                starNews.add(news(Integer.toHexString(i), String.format("2026-09-%02dT09:00:00Z", 30 - i),
+                        "Sample Star in archive story " + i, "deadline.com", i % 3 == 0 ? Role.SUBJECT : Role.MENTIONED));
+            }
+            store.news.put("Q0000215", starNews);
+            // Every actor has a profile, so every actor page opens; the star has external ids.
+            store.born.values().forEach(day -> day.forEach(a -> store.actors.put(a.id(), a)));
+            store.actors.put(star.id(), new Actor(star.id(), star.name(), star.birthDate(), null, 98, "nm0000215", "42"));
             return store;
         }
 

@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import readapi.domain.SampleData;
 import readapi.domain.port.InMemoryActorReadStore;
 import readapi.domain.port.InMemoryDeadLetterReader;
+import readapi.domain.service.ActorSearchService;
 import readapi.infrastructure.config.DomainConfig;
 
 import java.time.Clock;
@@ -60,10 +61,13 @@ class ApiControllerTest {
     MockMvc mvc;
     @Autowired
     InMemoryActorReadStore store;
+    @Autowired
+    ActorSearchService search;
 
     @BeforeEach
     void data() {
         SampleData.load(store);
+        search.refresh();
     }
 
     @Test
@@ -169,11 +173,11 @@ class ApiControllerTest {
                 .andExpect(content().string(not(containsString("<style"))))
                 .andExpect(content().string(not(containsString("<script>"))))
                 .andExpect(content().string(not(containsString(" style="))));
-        mvc.perform(get("/index.js"))
+        mvc.perform(get("/site.js"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("textContent")))
                 .andExpect(content().string(not(containsString(".innerHTML"))));
-        mvc.perform(get("/index.css")).andExpect(status().isOk());
+        mvc.perform(get("/site.css")).andExpect(status().isOk());
     }
 
     @Test
@@ -184,8 +188,79 @@ class ApiControllerTest {
                 .andExpect(content().string(containsString("<title>Privacy &middot; Newsreel</title>")))
                 .andExpect(content().string(containsString("no cookies")))
                 .andExpect(content().string(not(containsString("<style"))))
-                .andExpect(content().string(not(containsString("<script"))))
+                .andExpect(content().string(not(containsString("<script>"))))
                 .andExpect(content().string(not(containsString(" style="))));
-        mvc.perform(get("/index.html")).andExpect(content().string(containsString("href=\"/privacy.html\"")));
+        mvc.perform(get("/index.html")).andExpect(content().string(containsString("href=\"/privacy\"")));
+    }
+
+    @Test
+    void everyPageKeepsItsCodeInFilesAndNeverInjectsHtml() throws Exception {
+        // The strict CSP blocks inline code, so a page that sneaks some in breaks silently in browsers.
+        for (String page : new String[]{"index", "actor", "week", "about", "privacy", "dead-letters"}) {
+            mvc.perform(get("/" + page + ".html"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(not(containsString("<style"))))
+                    .andExpect(content().string(not(containsString("<script>"))))
+                    .andExpect(content().string(not(containsString(" style="))))
+                    .andExpect(content().string(not(org.hamcrest.Matchers.matchesPattern("(?s).*\\son[a-z]+=.*"))));
+        }
+        for (String script : new String[]{"site", "index", "actor", "week", "about", "dead-letters"}) {
+            mvc.perform(get("/" + script + ".js"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(not(containsString(".innerHTML"))));
+        }
+    }
+
+    @Test
+    void pagesHaveCleanUrls() throws Exception {
+        mvc.perform(get("/actors/" + SampleData.HATHAWAY)).andExpect(forwardedUrl("/actor.html"));
+        mvc.perform(get("/week")).andExpect(forwardedUrl("/week.html"));
+        mvc.perform(get("/about")).andExpect(forwardedUrl("/about.html"));
+        mvc.perform(get("/privacy")).andExpect(forwardedUrl("/privacy.html"));
+        // Only Wikidata ids have an actor page.
+        mvc.perform(get("/actors/nm0004266")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void searchFindsActorsByNamePrefixMostNotableFirst() throws Exception {
+        mvc.perform(get("/api/search").param("q", "hath"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.query").value("hath"))
+                .andExpect(jsonPath("$.count").value(1))
+                .andExpect(jsonPath("$.actors[0].idActor").value(SampleData.HATHAWAY))
+                .andExpect(jsonPath("$.actors[0].name").value("Anne Hathaway"));
+        mvc.perform(get("/api/search").param("q", "zzz")).andExpect(jsonPath("$.count").value(0));
+    }
+
+    @Test
+    void searchRejectsTooShortOrTooLongQueries() throws Exception {
+        mvc.perform(get("/api/search")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/search").param("q", "a")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("q must be 2 to 60 characters"));
+        mvc.perform(get("/api/search").param("q", "x".repeat(61))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/search").param("q", "anne").param("limit", "99")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void birthdaysListConsecutiveDays() throws Exception {
+        mvc.perform(get("/api/birthdays"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.from").value("10-04"))
+                .andExpect(jsonPath("$.byDay.length()").value(7))
+                .andExpect(jsonPath("$.byDay[0].actors[0].idActor").value(SampleData.OLD_STAR))
+                .andExpect(jsonPath("$.byDay[6].date").value("10-10"));
+        mvc.perform(get("/api/birthdays").param("from", "11-11").param("days", "2"))
+                .andExpect(jsonPath("$.byDay[1].bornThatDay").value(2));
+        mvc.perform(get("/api/birthdays").param("days", "0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/birthdays").param("from", "13-01")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void statusReportsTheSearchIndex() throws Exception {
+        mvc.perform(get("/api/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.actorsIndexed").value(4))
+                .andExpect(jsonPath("$.actorsIndexedAt").exists())
+                .andExpect(jsonPath("$.today").value("2026-10-04"));
     }
 }

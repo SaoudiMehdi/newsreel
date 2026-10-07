@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About &middot; Newsreel</title>
+<meta name="description" content="What Newsreel is, where its data comes from, and how the pipeline works.">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="site">
+    <a class="brand" href="/">Newsreel</a>
+    <nav class="nav" aria-label="Main"><a href="/">Born today</a><a href="/week">This week</a><a href="/about">About</a></nav>
+    <div class="search" role="search">
+      <input id="search" type="search" placeholder="Search an actor&hellip;" autocomplete="off"
+             role="combobox" aria-label="Search actors by name" aria-controls="searchResults" aria-expanded="false">
+      <ul id="searchResults" class="results" role="listbox" hidden></ul>
+    </div>
+  </header>
+
+  <header>
+    <h1>About Newsreel</h1>
+    <p class="sub">Which notable actors were born today, and what is the news about them?</p>
+  </header>
+
+  <main class="prose">
+    <h2>Right now</h2>
+    <p id="live">Loading&hellip;</p>
+
+    <h2>Where the data comes from</h2>
+    <p>The actors come from <a href="https://www.wikidata.org/" rel="noopener noreferrer">Wikidata</a>, the
+      open knowledge base behind Wikipedia: about 83,000 people who acted, with a birth date and at least five
+      Wikipedia articles. Notability is how many Wikipedia language editions have an article about them.</p>
+    <p>The news comes from public entertainment RSS feeds. Newsreel keeps only each article's headline,
+      a short summary and the link to the publisher.</p>
+
+    <h2>How it works</h2>
+    <p>Newsreel is a streaming pipeline:</p>
+    <ol>
+      <li>Every day, the actor index is fetched from Wikidata in one query, and only the changes are published.</li>
+      <li>Every 15 minutes, the feeds are polled, and each new article is published.</li>
+      <li>Both flow through Apache Kafka, a durable log, so nothing fetched is lost if a later step fails.</li>
+      <li>A matcher finds the actors each article names, and labels each one: <em>about</em> them (named in the
+        headline) or just <em>mentioning</em> them.</li>
+      <li>Apache Cassandra stores the results, one table per question this site asks, so every page is a fast read.</li>
+    </ol>
+    <p>Matching is by name, so it isn't perfect: a namesake or a different spelling can be missed or
+      mislinked. Records that can't be processed are kept aside, alerted on, and replayed once fixed.</p>
+
+    <h2>Privacy</h2>
+    <p>No accounts, no cookies, no tracking. See the <a href="/privacy">privacy page</a>.</p>
+  </main>
+
+  <footer>Newsreel &middot; Data: Wikidata (CC0) and the publishers' RSS feeds &middot; <a href="/privacy">Privacy</a></footer>
+</div>
+
+<script src="/site.js"></script>
+<script src="/about.js"></script>
+</body>
+</html>

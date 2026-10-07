@@ -4,15 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy &middot; Newsreel</title>
-<link rel="stylesheet" href="/index.css">
+<link rel="stylesheet" href="/site.css">
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <div class="top">
-      <h1>Privacy</h1>
-      <a class="navlink" href="/">Born Today</a>
+  <header class="site">
+    <a class="brand" href="/">Newsreel</a>
+    <nav class="nav" aria-label="Main"><a href="/">Born today</a><a href="/week">This week</a><a href="/about">About</a></nav>
+    <div class="search" role="search">
+      <input id="search" type="search" placeholder="Search an actor&hellip;" autocomplete="off"
+             role="combobox" aria-label="Search actors by name" aria-controls="searchResults" aria-expanded="false">
+      <ul id="searchResults" class="results" role="listbox" hidden></ul>
     </div>
+  </header>
+
+  <header>
+    <h1>Privacy</h1>
     <p class="sub">What Newsreel knows about you: almost nothing.</p>
   </header>
 
@@ -45,5 +52,7 @@
 
   <footer>Newsreel &middot; <a href="/">Born Today</a></footer>
 </div>
+
+<script src="/site.js"></script>
 </body>
 </html>

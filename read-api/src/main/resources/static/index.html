@@ -4,15 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Born Today &middot; Newsreel</title>
-<link rel="stylesheet" href="/index.css">
+<meta name="description" content="Actors born on this day, most notable first, with their latest news.">
+<link rel="stylesheet" href="/site.css">
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <div class="top">
-      <h1>Born Today</h1>
-      <a class="navlink" id="dlLink" href="/dead-letters.html">Dead letters</a>
+  <header class="site">
+    <a class="brand" href="/">Newsreel</a>
+    <nav class="nav" aria-label="Main"><a href="/">Born today</a><a href="/week">This week</a><a href="/about">About</a></nav>
+    <div class="search" role="search">
+      <input id="search" type="search" placeholder="Search an actor&hellip;" autocomplete="off"
+             role="combobox" aria-label="Search actors by name" aria-controls="searchResults" aria-expanded="false">
+      <ul id="searchResults" class="results" role="listbox" hidden></ul>
     </div>
+  </header>
+
+  <header>
+    <h1>Born Today</h1>
     <p class="sub">Actors born on this day, most notable first, with their latest news. Data: Wikidata and entertainment RSS feeds.</p>
   </header>
 
@@ -25,9 +33,11 @@
 
   <main class="list" id="list" aria-live="polite"></main>
 
-  <footer>Newsreel &middot; Read-only view of the pipeline's Cassandra tables. JSON at <code>/api/born-today</code>. &middot; <a href="/privacy.html">Privacy</a></footer>
+  <footer>Newsreel &middot; JSON at <code>/api/born-today</code> &middot; <a href="/privacy">Privacy</a>
+    &middot; <a class="navlink" id="dlLink" href="/dead-letters.html">Dead letters</a></footer>
 </div>
 
+<script src="/site.js"></script>
 <script src="/index.js"></script>
 </body>
 </html>
