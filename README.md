@@ -1,7 +1,7 @@
-# IMDb Streaming Pipeline
+# Newsreel
 
-[![CI](https://github.com/SaoudiMehdi/imdb-streaming-pipeline/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/imdb-streaming-pipeline/actions/workflows/ci.yml)
-[![End-to-end](https://github.com/SaoudiMehdi/imdb-streaming-pipeline/actions/workflows/e2e.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/imdb-streaming-pipeline/actions/workflows/e2e.yml)
+[![CI](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml)
+[![End-to-end](https://github.com/SaoudiMehdi/newsreel/actions/workflows/e2e.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/e2e.yml)
 
 A streaming pipeline that answers two questions: **which notable actors were born today,
 and what is the news about them?**
@@ -85,7 +85,7 @@ in **[`docs/adr/`](docs/adr/README.md)**.
 
 | Module | Runs as | Responsibility |
 |---|---|---|
-| `imdb-common` | library | The Kafka wire contract (`Actor`, `Article` and their JSON codec, pinned by golden tests), `AppConfig`, `MetricsServer` |
+| `newsreel-common` | library | The Kafka wire contract (`Actor`, `Article` and their JSON codec, pinned by golden tests), `AppConfig`, `MetricsServer` |
 | `kafka-producer` | `index-sync` (one-shot), `producer` | `IndexSync` publishes the actor index as a **delta** against `ActorTopic`: changed actors, plus tombstones for actors who left. `FeedPoller` publishes new feed articles every 15 minutes. `IndexScheduler` re-runs `IndexSync` daily |
 | `stream-processor` | `schema-init` (one-shot), `actor-consumer`, `news-matcher` | `ActorConsumer` writes actors and birthdays. `NewsMatcher` matches articles against an in-memory name index and labels each link `subject` or `mentioned`. `DeadLetterReplayer` re-sends dead letters |
 | `read-api` | `read-api` | Spring Boot 4.1: the page, a JSON API, the dead letters page, health and metrics |
@@ -121,7 +121,7 @@ Every endpoint is one single-partition read (or a few). Errors are JSON: `400`, 
 
 ## Data model
 
-Keyspace `imdb_keyspace2`. Each table is designed for one query
+Keyspace `newsreel`. Each table is designed for one query
 ([ADR-0008](docs/adr/0008-cassandra-query-first-data-model.md)):
 
 | Table | Primary key | Serves |
@@ -137,7 +137,7 @@ Keyspace `imdb_keyspace2`. Each table is designed for one query
 | `NewsTopic` | SHA-256 of the article link | `FeedPoller` → `NewsMatcher` |
 | `DeadLetterTopic`, 30-day retention | The original key | Both consumers → `DeadLetterReplayer`, read API |
 
-Topics have 3 partitions. Payloads are JSON; the field names are fixed by `imdb-common`'s
+Topics have 3 partitions. Payloads are JSON; the field names are fixed by `newsreel-common`'s
 golden tests.
 
 ## Operations
@@ -209,7 +209,7 @@ rules, e.g. `SPRING_CASSANDRA_CONTACTPOINTS`.
 | Key | Default | Purpose |
 |---|---|---|
 | `kafka.broker` | `localhost:9092` | Kafka bootstrap servers |
-| `cassandra.host`, `cassandra.port`, `cassandra.keyspace` | `localhost`, `9042`, `imdb_keyspace2` | Cassandra |
+| `cassandra.host`, `cassandra.port`, `cassandra.keyspace` | `localhost`, `9042`, `newsreel` | Cassandra |
 | `index.minSitelinks` | `5` | Notability threshold: the minimum number of Wikipedia sitelinks to be indexed |
 | `index.syncTimeUtc` | `04:00` | Daily refresh time; `index.schedule=false` turns the refresh off |
 | `index.maxRemovalPercent` | `5` | A refresh that would remove more of the index than this withholds the removals |

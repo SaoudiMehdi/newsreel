@@ -1,6 +1,6 @@
-# Architecture
+# Newsreel architecture
 
-> Describes the system on `develop` (2026-10-05). Decisions link to the ADR that records
+> Describes the system on `develop` (2026-10-07). Decisions link to the ADR that records
 > them; [`adr/README.md`](adr/README.md) is the index.
 
 ## Contents
@@ -166,7 +166,7 @@ graph TB
         INIT["schema-init (one-shot)"]
     end
 
-    CASS[("Cassandra 4.1<br/>imdb_keyspace2")]
+    CASS[("Cassandra 4.1<br/>newsreel")]
     API["read-api<br/>Spring Boot 4.1"]
     PROM["prometheus · alertmanager · grafana<br/>(profile: monitoring)"]
 
@@ -176,9 +176,9 @@ graph TB
     IS --> TA
     PA --> TA
     PA --> TN
-    TA -->|"group imdb-actor-consumer"| ASC
+    TA -->|"group newsreel-actor-consumer"| ASC
     TA -->|"replayed from the start, no group"| NM
-    TN -->|"group imdb-news-matcher"| NM
+    TN -->|"group newsreel-news-matcher"| NM
     ASC -.->|"unprocessable"| TD
     NM -.->|"unprocessable"| TD
     ASC --> CASS
@@ -208,7 +208,7 @@ graph TB
 | `prometheus`, `alertmanager`, `grafana` | Metrics, alert rules and notifications, dashboard; only with `--profile monitoring` | [ADR-0045](adr/0045-metrics-and-alerting.md) |
 
 The pipeline modules share a parent POM, which manages every version, and the
-`imdb-common` module, which owns the Kafka wire contract. Producers serialise with the
+`newsreel-common` module, which owns the Kafka wire contract. Producers serialise with the
 same code consumers parse with
 ([ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md)).
 The read API inherits from Spring Boot's parent instead, so Spring manages its versions.
@@ -244,7 +244,7 @@ ActorConsumer / NewsMatcher   (main + shutdown hook → consumer.wakeup())
     ├─ KafkaConsumer(group.id, auto-commit off, auto.offset.reset=earliest)
     ├─ [NewsMatcher] ActorIndexLoader: replay ActorTopic → NameIndex; wait for ≥ matcher.minIndexNames
     └─ CommitAfterWriteLoop: poll(500 ms), then per record:
-         decode (imdb-common) → handler writes to Cassandra → commitSync(offset + 1)
+         decode (newsreel-common) → handler writes to Cassandra → commitSync(offset + 1)
          DriverException  → rewind + pause partition, retry with backoff          (§7.2)
          anything else    → DeadLetterTopic, then commit past it
 ```
@@ -261,7 +261,7 @@ ActorConsumer / NewsMatcher   (main + shutdown hook → consumer.wakeup())
 | `DeadLetterReplayer` | On demand: re-publish dead letters to their original topic (`--topic`, `--since`, `--dry-run`) |
 | `SchemaInitializer`, `cassandra/` | Keyspace (`SimpleStrategy`, RF=1) and tables, `IF NOT EXISTS`, adding missing columns |
 
-### 4.3 imdb-common
+### 4.3 newsreel-common
 
 | Component | Role |
 |---|---|
@@ -367,7 +367,7 @@ Compose orders the one-shot jobs:
 |---|---|---|---|
 | Sources | Wikidata (via QLever), RSS feeds | External | Actor index, news |
 | Event log | `ActorTopic` (compacted), `NewsTopic`, `DeadLetterTopic` | Compacted / broker default / 30 days | The index itself; the replay window for re-matching; failed records |
-| Serving | Cassandra `imdb_keyspace2` | Unlimited, RF=1 | Single-partition reads |
+| Serving | Cassandra `newsreel` | Unlimited, RF=1 | Single-partition reads |
 
 ### 6.2 Tables and the queries they serve
 
@@ -534,7 +534,7 @@ graph LR
 |---|---|---|
 | Configuration | `config.properties` per module (Spring's `application.properties` for the read API); every key overridable by environment variable | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0034](adr/0034-docker-compose-kraft-java21.md) |
 | Secrets | The pipeline needs none: every source is public. Alertmanager's notification secrets are read from gitignored files, never from committed config | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0045](adr/0045-metrics-and-alerting.md) |
-| Serialisation | JSON via `org.json`, one codec in `imdb-common`; field names pinned by golden tests | [ADR-0005](adr/0005-json-wire-format.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
+| Serialisation | JSON via `org.json`, one codec in `newsreel-common`; field names pinned by golden tests | [ADR-0005](adr/0005-json-wire-format.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
 | Metrics and alerting | Micrometer in every service; Prometheus with 9 unit-tested alert rules; Alertmanager (Discord optional); a provisioned Grafana dashboard | [ADR-0045](adr/0045-metrics-and-alerting.md) |
 | Logging | SLF4J with Logback, to stdout; read with `docker compose logs`. No aggregation | — |
 | Tracing | None: two hops and no fan-out | — |
