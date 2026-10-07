@@ -279,12 +279,20 @@ Layered, with dependencies pointing inwards ([ADR-0043](adr/0043-read-api-and-pa
 
 | Layer | Contents |
 |---|---|
-| `domain/` | Plain Java, no Spring or Cassandra: models (with the age rule), the `ActorReadStore` and `DeadLetterReader` ports, and the services |
-| `infrastructure/` | `CassandraActorReadStore` (explicit CQL, driver 4.x; `text` columns typed once, unparseable → `null`), `KafkaDeadLetterReader` (newest records, no consumer group), Spring wiring |
-| `web/` | Controllers, response DTOs, JSON errors (`400`/`404`/`405`), security headers |
+| `domain/` | Plain Java, no Spring or Cassandra: models (with the age rule), the `ActorReadStore` and `DeadLetterReader` ports, and the services, including `ActorSearchService`, the in-memory name index ([ADR-0050](adr/0050-actor-search-and-ui-release-1.md)) |
+| `infrastructure/` | `CassandraActorReadStore` (explicit CQL, driver 4.x; `text` columns typed once, unparseable → `null`), `KafkaDeadLetterReader` (newest records, no consumer group), `SearchIndexRefresher` (rebuilds the search index every 15 minutes), Spring wiring |
+| `web/` | Controllers, response DTOs, JSON errors (`400`/`404`/`405`), security headers, page routes (`/actors/{Q-id}`, `/week`, `/about`) |
+| `static/` | The pages: plain HTML, CSS and JavaScript, no build step. Shared `site.css` and `site.js` (header, search box, safe DOM helpers); one small script per page; no inline code (strict CSP) |
 
 It runs on virtual threads. Actuator serves `/health` on the public port and `/prometheus`
 on the unpublished management port 8081.
+
+**Search** is the one query Cassandra can't answer: "name starts with" has no partition
+key. The read API therefore keeps every name in memory (~83k actors, a few MB), rebuilt
+from a full scan of `actors` every 15 minutes, and answers prefix queries by binary search.
+That's eventually consistent, and each instance holds its own copy; a shared search service
+would only pay off at many instances or millions of names
+([ADR-0050](adr/0050-actor-search-and-ui-release-1.md)).
 
 ---
 

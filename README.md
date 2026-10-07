@@ -106,20 +106,35 @@ article is about the actor" from 60% to 81%
 
 ## Read API
 
+**Pages**, each with a search box for actors in the header:
+
+| Page | Shows |
+|---|---|
+| `/` | **Born Today**: actors born on a day, most notable first, with their latest news |
+| `/week` | **Birthdays this week**: seven days, the most notable actors of each day |
+| `/actors/{id}` | **An actor**: profile, links to Wikidata, IMDb and TMDB, and their full news timeline (about them, or mentions) |
+| `/about` | What Newsreel is and how it works, with live figures |
+| `/privacy` | No accounts, no cookies, no tracking |
+
+**API** (JSON):
+
 | Endpoint | Returns |
 |---|---|
-| `GET /` | **Born Today**: actors born on a day, most notable first, with their latest news |
-| `GET /api/born-today?date=MM-DD&inNews=true&limit=50&newsPerActor=3` | The same as JSON. `date` defaults to today (UTC) |
+| `GET /api/born-today?date=MM-DD&inNews=true&limit=50&newsPerActor=3` | Born Today. `date` defaults to today (UTC) |
+| `GET /api/birthdays?from=MM-DD&days=7&perDay=8` | Consecutive days of birthdays, most notable first, without news |
+| `GET /api/search?q=anne+hath&limit=8` | Actors by name: each word starts a word of the name, in any order, ignoring case and accents; most notable first ([ADR-0050](docs/adr/0050-actor-search-and-ui-release-1.md)) |
 | `GET /api/actors/{id}` | One actor by Wikidata id (e.g. `Q36301`), typed: dates, age, sitelinks, and IMDb and TMDB ids when known |
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first. `next` is the following page's `before` |
 | `GET /api/news/{id}` | One article |
+| `GET /api/status` | The search index's size and age, and today's date |
 | `GET /dead-letters.html`, `GET /api/dead-letters?topic=&limit=` | Records the pipeline couldn't process: origin, error, payload, and how to replay them |
 | `GET /health` | `200` when up, `503` when Cassandra is unreachable |
 | `GET :8081/prometheus` | Metrics, on a management port that Compose doesn't publish |
 
-Every endpoint is one single-partition read (or a few). Errors are JSON: `400`, `404`, or
-`405` for anything but `GET`. There is **no authentication**: Compose binds the API to
-`127.0.0.1:8080`, and it shouldn't be exposed as is.
+Every endpoint is one single-partition read (or a few), except search, which is answered
+from an in-memory index of all names, rebuilt from Cassandra every 15 minutes. Errors are
+JSON: `400`, `404`, or `405` for anything but `GET`. There is **no authentication**:
+Compose binds the API to `127.0.0.1:8080`, and it shouldn't be exposed as is.
 
 ## Data model
 
@@ -246,6 +261,7 @@ rules, e.g. `SPRING_CASSANDRA_CONTACTPOINTS`.
 | `news.feeds`, `news.pollMinutes` | 7 feeds, `15` | Feeds polled, and how often |
 | `matcher.minIndexNames` | `10000` | `NewsMatcher` waits until its index holds this many names |
 | `metrics.port` | `9404` | Metrics endpoint of each pipeline service |
+| `search.refresh-interval` (`SEARCH_REFRESHINTERVAL`) | `PT15M` | How often the read API rebuilds its search index from Cassandra |
 
 The full files are
 [`kafka-producer/…/config.properties`](kafka-producer/src/main/resources/config.properties),
@@ -263,7 +279,8 @@ mvn clean install
 These need neither Docker nor Kafka:
 
 ```bash
-# The read API's page, on sample data
+# The read API and its pages on sample data, at http://localhost:8080/. The pages are served
+# straight from read-api/src/main/resources/static/: edit them (e.g. in VS Code) and refresh.
 mvn -q -f read-api/pom.xml exec:java -Dexec.classpathScope=test -Dexec.mainClass=readapi.DevServer
 # Fetch and parse the actor index, or poll the feeds once, without publishing
 mvn -q -f kafka-producer/pom.xml exec:java -Dexec.mainClass=IndexSync  -Dexec.args="--dry-run"
