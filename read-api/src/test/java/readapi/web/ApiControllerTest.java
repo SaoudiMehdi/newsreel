@@ -17,6 +17,8 @@ import readapi.infrastructure.config.DomainConfig;
 import java.time.Clock;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -142,7 +144,18 @@ class ApiControllerTest {
     void responseHeaders() throws Exception {
         mvc.perform(get("/api/born-today"))
                 .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+                .andExpect(header().string("Content-Security-Policy", ResponseHeadersFilter.CONTENT_SECURITY_POLICY))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().exists("Permissions-Policy"));
+    }
+
+    @Test
+    void theCspAllowsNothingInlineOrForeign() {
+        String csp = ResponseHeadersFilter.CONTENT_SECURITY_POLICY;
+        assertFalse(csp.contains("unsafe-inline") || csp.contains("unsafe-eval") || csp.contains("*"), csp);
+        assertTrue(csp.contains("frame-ancestors 'none'"), csp);
     }
 
     @Test
@@ -150,8 +163,16 @@ class ApiControllerTest {
         mvc.perform(get("/")).andExpect(forwardedUrl("index.html"));
         mvc.perform(get("/index.html"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Security-Policy", ResponseHeadersFilter.CONTENT_SECURITY_POLICY))
                 .andExpect(content().string(containsString("<title>Born Today &middot; Newsreel</title>")))
+                // The CSP allows no inline code: CSS and JS must stay in their files.
+                .andExpect(content().string(not(containsString("<style"))))
+                .andExpect(content().string(not(containsString("<script>"))))
+                .andExpect(content().string(not(containsString(" style="))));
+        mvc.perform(get("/index.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("textContent")))
                 .andExpect(content().string(not(containsString(".innerHTML"))));
+        mvc.perform(get("/index.css")).andExpect(status().isOk());
     }
 }

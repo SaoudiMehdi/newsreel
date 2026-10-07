@@ -104,8 +104,15 @@ class DeadLetterControllerTest {
         mvc.perform(get("/dead-letters.html"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("<title>Dead Letters &middot; Newsreel</title>")))
+                // The CSP allows no inline code: CSS and JS must stay in their files.
+                .andExpect(content().string(not(containsString("<style"))))
+                .andExpect(content().string(not(containsString("<script>"))))
+                .andExpect(content().string(not(containsString(" style="))));
+        mvc.perform(get("/dead-letters.js"))
+                .andExpect(status().isOk())
                 .andExpect(content().string(containsString("DeadLetterReplayer")))
                 .andExpect(content().string(not(containsString(".innerHTML"))));
+        mvc.perform(get("/dead-letters.css")).andExpect(status().isOk());
         mvc.perform(get("/index.html"))
                 .andExpect(content().string(containsString("href=\"/dead-letters.html\"")));
     }
