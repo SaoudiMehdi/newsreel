@@ -3,7 +3,7 @@ package index;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
-import com.imdb.common.model.Actor;
+import com.newsreel.common.model.Actor;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;

@@ -1,6 +1,6 @@
-import com.imdb.common.config.AppConfig;
-import com.imdb.common.contract.Topics;
-import com.imdb.common.model.Article;
+import com.newsreel.common.config.AppConfig;
+import com.newsreel.common.contract.Topics;
+import com.newsreel.common.model.Article;
 import feed.FeedFetcher;
 import feed.FeedParser;
 import feed.SeenArticles;
@@ -44,7 +44,7 @@ public final class FeedPoller implements Runnable {
             "https://screenrant.com/feed/",
             "https://www.etonline.com/news/rss");
     private static final String USER_AGENT =
-            "imdb-streaming-pipeline FeedPoller (personal, non-commercial; https://github.com/SaoudiMehdi/imdb-streaming-pipeline)";
+            "Newsreel FeedPoller (personal, non-commercial; https://github.com/SaoudiMehdi/newsreel)";
 
     private final List<String> feeds = Arrays.stream(AppConfig.get("news.feeds", DEFAULT_FEEDS).split(","))
             .map(String::trim).filter(s -> !s.isEmpty()).toList();

@@ -1,4 +1,4 @@
-import com.imdb.common.metrics.MetricsServer;
+import com.newsreel.common.metrics.MetricsServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

@@ -5,13 +5,13 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!-- ADR-0024: parent POM + shared module. Supersedes ADR-0016's standalone modules. -->
-    <groupId>projet.stdt</groupId>
-    <artifactId>imdb-streaming-pipeline</artifactId>
+    <groupId>com.newsreel</groupId>
+    <artifactId>newsreel</artifactId>
     <version>1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <modules>
-        <module>imdb-common</module>
+        <module>newsreel-common</module>
         <module>kafka-producer</module>
         <module>stream-processor</module>
         <!-- ADR-0043: read-only HTTP API and page over Cassandra -->
@@ -46,8 +46,8 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>projet.stdt</groupId>
-                <artifactId>imdb-common</artifactId>
+                <groupId>com.newsreel</groupId>
+                <artifactId>newsreel-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

@@ -13,7 +13,7 @@
 # Host ports: Kafka localhost:9092, Cassandra localhost:9042, so the modules can also be run
 # from the IDE or with `mvn exec:java` against this stack using the default config.properties.
 
-name: imdb-streaming-pipeline
+name: newsreel
 
 x-app: &app
   build:
@@ -90,7 +90,7 @@ services:
     ports:
       - "9042:9042"
     environment:
-      CASSANDRA_CLUSTER_NAME: imdb
+      CASSANDRA_CLUSTER_NAME: newsreel
       # The default heap is sized for a real server; this stack has to fit in a few GB.
       MAX_HEAP_SIZE: 512M
       HEAP_NEWSIZE: 128M
@@ -109,7 +109,7 @@ services:
     build:
       context: .
       target: stream-processor
-    image: imdb-streaming-pipeline/stream-processor:dev
+    image: newsreel/stream-processor:dev
     command: ["cassandra.SchemaInitializer"]
     depends_on:
       cassandra:
@@ -121,7 +121,7 @@ services:
     build:
       context: .
       target: stream-processor
-    image: imdb-streaming-pipeline/stream-processor:dev
+    image: newsreel/stream-processor:dev
     command: ["ActorConsumer"]
     depends_on: &consumer-deps
       kafka-init:
@@ -140,7 +140,7 @@ services:
     build:
       context: .
       target: stream-processor
-    image: imdb-streaming-pipeline/stream-processor:dev
+    image: newsreel/stream-processor:dev
     command: ["NewsMatcher"]
     depends_on:
       <<: *consumer-deps
@@ -157,7 +157,7 @@ services:
     build:
       context: .
       target: kafka-producer
-    image: imdb-streaming-pipeline/kafka-producer:dev
+    image: newsreel/kafka-producer:dev
     command: ["IndexSync"]
     depends_on:
       kafka-init:
@@ -172,7 +172,7 @@ services:
     build:
       context: .
       target: kafka-producer
-    image: imdb-streaming-pipeline/kafka-producer:dev
+    image: newsreel/kafka-producer:dev
     command: ["ProducerApplication"]
     environment:
       <<: *app-env
@@ -190,7 +190,7 @@ services:
     build:
       context: .
       target: read-api
-    image: imdb-streaming-pipeline/read-api:dev
+    image: newsreel/read-api:dev
     environment:
       # Spring Boot's own settings (application.properties), not the pipeline's AppConfig keys.
       SPRING_CASSANDRA_CONTACTPOINTS: cassandra:9042

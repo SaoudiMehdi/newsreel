@@ -1,6 +1,6 @@
 package index;
 
-import com.imdb.common.model.Actor;
+import com.newsreel.common.model.Actor;
 import org.junit.Test;
 
 import java.util.List;

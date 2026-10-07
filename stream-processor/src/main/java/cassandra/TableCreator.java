@@ -1,7 +1,7 @@
 package cassandra;
 
 import com.datastax.driver.core.TableMetadata;
-import com.imdb.common.config.AppConfig;
+import com.newsreel.common.config.AppConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

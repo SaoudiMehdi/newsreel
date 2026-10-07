@@ -5,8 +5,8 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>projet.stdt</groupId>
-        <artifactId>imdb-streaming-pipeline</artifactId>
+        <groupId>com.newsreel</groupId>
+        <artifactId>newsreel</artifactId>
         <version>1.0-SNAPSHOT</version>
     </parent>
 
@@ -17,8 +17,8 @@
 
         <!-- Wire contract: Actor/Article models + JSON codec, AppConfig, topic names -->
         <dependency>
-            <groupId>projet.stdt</groupId>
-            <artifactId>imdb-common</artifactId>
+            <groupId>com.newsreel</groupId>
+            <artifactId>newsreel-common</artifactId>
         </dependency>
 
         <!-- Kafka producer (modern client, stable producer API) -->
@@ -29,7 +29,7 @@
 
         <!-- JSON: ActorIndexParser streams SPARQL results with jackson-core, so the ~80k-row actor
              index is never held in memory as one document. The wire codec's org.json
-             comes from imdb-common. HTTP is the JDK's java.net.http client, so there is no
+             comes from newsreel-common. HTTP is the JDK's java.net.http client, so there is no
              HTTP library dependency. -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>

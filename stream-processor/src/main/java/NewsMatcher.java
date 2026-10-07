@@ -2,10 +2,10 @@ import cassandra.CassandraConnector;
 import com.datastax.driver.core.PreparedStatement;
 import com.datastax.driver.core.Session;
 import com.datastax.driver.core.exceptions.DriverException;
-import com.imdb.common.config.AppConfig;
-import com.imdb.common.contract.Topics;
-import com.imdb.common.metrics.MetricsServer;
-import com.imdb.common.model.Article;
+import com.newsreel.common.config.AppConfig;
+import com.newsreel.common.contract.Topics;
+import com.newsreel.common.metrics.MetricsServer;
+import com.newsreel.common.model.Article;
 import consumer.CommitAfterWriteLoop;
 import consumer.KafkaDeadLetters;
 import io.micrometer.core.instrument.Metrics;
@@ -50,7 +50,7 @@ public class NewsMatcher implements Runnable {
     private static final Logger log = LoggerFactory.getLogger(NewsMatcher.class);
 
     private static final String BROKER         = AppConfig.get("kafka.broker",              "localhost:9092");
-    private static final String GROUP_ID       = AppConfig.get("kafka.consumer.group.news", "imdb-news-matcher");
+    private static final String GROUP_ID       = AppConfig.get("kafka.consumer.group.news", "newsreel-news-matcher");
     private static final String CASSANDRA_HOST = AppConfig.get("cassandra.host",            "localhost");
     private static final int    CASSANDRA_PORT = AppConfig.getInt("cassandra.port",         9042);
     // A fresh ActorTopic is empty while IndexSync runs; don't match against a near-empty index.

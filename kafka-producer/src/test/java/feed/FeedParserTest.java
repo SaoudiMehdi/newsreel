@@ -1,6 +1,6 @@
 package feed;
 
-import com.imdb.common.model.Article;
+import com.newsreel.common.model.Article;
 import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;

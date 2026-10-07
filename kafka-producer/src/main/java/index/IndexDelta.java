@@ -1,6 +1,6 @@
 package index;
 
-import com.imdb.common.model.Actor;
+import com.newsreel.common.model.Actor;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;

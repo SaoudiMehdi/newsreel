@@ -12,7 +12,7 @@ alerting:
         - targets: ["alertmanager:9093"]
 
 scrape_configs:
-  # The pipeline's own services: MetricsServer on :9404 (imdb-common).
+  # The pipeline's own services: MetricsServer on :9404 (newsreel-common).
   - job_name: pipeline
     static_configs:
       - targets: ["producer:9404", "actor-consumer:9404", "news-matcher:9404"]

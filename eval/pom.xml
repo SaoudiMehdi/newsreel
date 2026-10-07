@@ -5,8 +5,8 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>projet.stdt</groupId>
-        <artifactId>imdb-streaming-pipeline</artifactId>
+        <groupId>com.newsreel</groupId>
+        <artifactId>newsreel</artifactId>
         <version>1.0-SNAPSHOT</version>
     </parent>
 
@@ -18,19 +18,19 @@
     <dependencies>
         <!-- FeedFetcher / FeedParser, WikidataActorQuery / SparqlClient / ActorIndexParser -->
         <dependency>
-            <groupId>projet.stdt</groupId>
+            <groupId>com.newsreel</groupId>
             <artifactId>kafka-producer</artifactId>
             <version>${project.version}</version>
         </dependency>
         <!-- NameIndex / Tokens -->
         <dependency>
-            <groupId>projet.stdt</groupId>
+            <groupId>com.newsreel</groupId>
             <artifactId>stream-processor</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>projet.stdt</groupId>
-            <artifactId>imdb-common</artifactId>
+            <groupId>com.newsreel</groupId>
+            <artifactId>newsreel-common</artifactId>
         </dependency>
         <!-- Claude API (ADR-0038). Used only by this offline eval for now. -->
         <dependency>

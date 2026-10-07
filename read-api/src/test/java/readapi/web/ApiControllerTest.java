@@ -151,7 +151,7 @@ class ApiControllerTest {
         mvc.perform(get("/index.html"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
-                .andExpect(content().string(containsString("<title>Born Today</title>")))
+                .andExpect(content().string(containsString("<title>Born Today &middot; Newsreel</title>")))
                 .andExpect(content().string(not(containsString(".innerHTML"))));
     }
 }

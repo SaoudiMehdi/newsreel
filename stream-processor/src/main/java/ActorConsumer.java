@@ -5,10 +5,10 @@ import com.datastax.driver.core.PreparedStatement;
 import com.datastax.driver.core.Row;
 import com.datastax.driver.core.Session;
 import com.datastax.driver.core.exceptions.DriverException;
-import com.imdb.common.config.AppConfig;
-import com.imdb.common.contract.Topics;
-import com.imdb.common.metrics.MetricsServer;
-import com.imdb.common.model.Actor;
+import com.newsreel.common.config.AppConfig;
+import com.newsreel.common.contract.Topics;
+import com.newsreel.common.metrics.MetricsServer;
+import com.newsreel.common.model.Actor;
 import consumer.CommitAfterWriteLoop;
 import consumer.KafkaDeadLetters;
 import io.micrometer.core.instrument.Metrics;
@@ -49,7 +49,7 @@ public class ActorConsumer implements Runnable {
 
     private static final String TOPIC          = Topics.actor();
     private static final String BROKER         = AppConfig.get("kafka.broker",                "localhost:9092");
-    private static final String GROUP_ID       = AppConfig.get("kafka.consumer.group.actor",  "imdb-actor-consumer");
+    private static final String GROUP_ID       = AppConfig.get("kafka.consumer.group.actor",  "newsreel-actor-consumer");
     private static final String CASSANDRA_HOST = AppConfig.get("cassandra.host",              "localhost");
     private static final int    CASSANDRA_PORT = AppConfig.getInt("cassandra.port",           9042);
 

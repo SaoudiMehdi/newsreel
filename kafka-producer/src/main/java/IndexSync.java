@@ -1,6 +1,6 @@
-import com.imdb.common.config.AppConfig;
-import com.imdb.common.contract.Topics;
-import com.imdb.common.model.Actor;
+import com.newsreel.common.config.AppConfig;
+import com.newsreel.common.contract.Topics;
+import com.newsreel.common.model.Actor;
 import index.ActorIndexParser;
 import index.ActorTopicSnapshot;
 import index.IndexDelta;
@@ -47,7 +47,7 @@ public final class IndexSync {
     private static final int    MAX_REMOVAL_PERCENT = AppConfig.getInt("index.maxRemovalPercent", 5);
     private static final String BROKER         = AppConfig.get("kafka.broker", "localhost:9092");
     private static final String USER_AGENT =
-            "imdb-streaming-pipeline IndexSync (personal, non-commercial; https://github.com/SaoudiMehdi/imdb-streaming-pipeline)";
+            "Newsreel IndexSync (personal, non-commercial; https://github.com/SaoudiMehdi/newsreel)";
 
     /** What one sync published. */
     record Summary(int published, int removed, int unchanged, int removalsWithheld) {

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# One build stage for the whole Maven reactor (the modules depend on imdb-common), then one
+# One build stage for the whole Maven reactor (the modules depend on newsreel-common), then one
 # small runtime image per deployable. Build a single image with --target, or let
 # docker-compose.yml build both. See ADR-0021 and ADR-0034.
 

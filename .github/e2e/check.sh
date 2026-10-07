@@ -3,7 +3,7 @@
 # Each stage waits for the data it expects, and fails with a message naming the stage.
 set -euo pipefail
 
-KS=imdb_keyspace2
+KS=newsreel
 MIN_ACTORS=${MIN_ACTORS:-70000}   # the index held ~83,400 actors in October 2026 (ADR-0046)
 SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/null}
 
@@ -191,7 +191,7 @@ fi
 # Captured first, then searched: `curl | grep -q` fails under pipefail when grep stops
 # reading early and curl gets a broken pipe (this failed PR #20's run).
 page=$(curl -fsS --max-time 10 "$API/" || true)
-if ! grep -q "<title>Born Today</title>" <<<"$page"; then
+if ! grep -q "<title>Born Today &middot; Newsreel</title>" <<<"$page"; then
   echo "::error::the page at / wasn't served"
   exit 1
 fi
@@ -225,7 +225,7 @@ if ! grep -q "sent to the dead letters and skipped" <<<"$matcher_log"; then
 fi
 dl_api=$(curl -fsS --max-time 30 "$API/api/dead-letters?topic=NewsTopic" || true)
 dl_page=$(curl -fsS --max-time 10 "$API/dead-letters.html" || true)
-if ! grep -q '"originalKey":"e2e-poison"' <<<"$dl_api" || ! grep -q "<title>Dead Letters</title>" <<<"$dl_page"; then
+if ! grep -q '"originalKey":"e2e-poison"' <<<"$dl_api" || ! grep -q "<title>Dead Letters &middot; Newsreel</title>" <<<"$dl_page"; then
   echo "::error::the read API's dead letters endpoint or page doesn't show the poison record: $dl_api"
   exit 1
 fi

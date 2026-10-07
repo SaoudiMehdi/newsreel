@@ -5,8 +5,8 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>projet.stdt</groupId>
-        <artifactId>imdb-streaming-pipeline</artifactId>
+        <groupId>com.newsreel</groupId>
+        <artifactId>newsreel</artifactId>
         <version>1.0-SNAPSHOT</version>
     </parent>
 
@@ -17,8 +17,8 @@
 
         <!-- Wire contract: Actor/News models + JSON codec, AppConfig, topic names -->
         <dependency>
-            <groupId>projet.stdt</groupId>
-            <artifactId>imdb-common</artifactId>
+            <groupId>com.newsreel</groupId>
+            <artifactId>newsreel-common</artifactId>
         </dependency>
 
         <!-- Kafka consumer (ADR-0026: plain KafkaConsumer, Spark removed entirely) -->

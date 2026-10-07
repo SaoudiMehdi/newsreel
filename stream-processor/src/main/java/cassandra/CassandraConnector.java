@@ -2,7 +2,7 @@ package cassandra;
 
 import com.datastax.driver.core.Cluster;
 import com.datastax.driver.core.Session;
-import com.imdb.common.config.AppConfig;
+import com.newsreel.common.config.AppConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,7 +15,7 @@ public class CassandraConnector implements AutoCloseable {
      * into CQL (a keyspace can't be a bind parameter), so it is validated as a plain
      * Cassandra identifier up front instead of failing — or worse — mid-query.
      */
-    public static final String KEYSPACE = validKeyspace(AppConfig.get("cassandra.keyspace", "imdb_keyspace2"));
+    public static final String KEYSPACE = validKeyspace(AppConfig.get("cassandra.keyspace", "newsreel"));
 
     private static String validKeyspace(String name) {
         if (!name.matches("[A-Za-z][A-Za-z0-9_]{0,47}")) {

@@ -103,7 +103,7 @@ class DeadLetterControllerTest {
     void thePageIsServedAndNeverInjectsRecordText() throws Exception {
         mvc.perform(get("/dead-letters.html"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("<title>Dead Letters</title>")))
+                .andExpect(content().string(containsString("<title>Dead Letters &middot; Newsreel</title>")))
                 .andExpect(content().string(containsString("DeadLetterReplayer")))
                 .andExpect(content().string(not(containsString(".innerHTML"))));
         mvc.perform(get("/index.html"))

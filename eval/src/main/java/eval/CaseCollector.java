@@ -1,7 +1,7 @@
 package eval;
 
-import com.imdb.common.model.Actor;
-import com.imdb.common.model.Article;
+import com.newsreel.common.model.Actor;
+import com.newsreel.common.model.Article;
 import feed.FeedFetcher;
 import feed.FeedParser;
 import index.ActorIndexParser;
@@ -44,7 +44,7 @@ public final class CaseCollector {
 
     private static final String QLEVER = "https://qlever.dev/api/wikidata";
     private static final String USER_AGENT =
-            "imdb-streaming-pipeline eval CaseCollector (personal, non-commercial; ADR-0038 phase 0)";
+            "Newsreel eval CaseCollector (personal, non-commercial; ADR-0038 phase 0)";
     private static final List<String> FEEDS = List.of(
             "https://variety.com/feed/",
             "https://deadline.com/feed/",

@@ -1,5 +1,5 @@
-import com.imdb.common.config.AppConfig;
-import com.imdb.common.contract.Topics;
+import com.newsreel.common.config.AppConfig;
+import com.newsreel.common.contract.Topics;
 import consumer.DeadLetterEnvelope;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;

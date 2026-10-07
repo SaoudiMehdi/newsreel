@@ -1,6 +1,6 @@
 package feed;
 
-import com.imdb.common.model.Article;
+import com.newsreel.common.model.Article;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;

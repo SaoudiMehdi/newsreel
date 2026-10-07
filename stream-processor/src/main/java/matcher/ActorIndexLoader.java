@@ -1,6 +1,6 @@
 package matcher;
 
-import com.imdb.common.model.Actor;
+import com.newsreel.common.model.Actor;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.PartitionInfo;

@@ -16,7 +16,7 @@
         <relativePath/>
     </parent>
 
-    <groupId>projet.stdt</groupId>
+    <groupId>com.newsreel</groupId>
     <artifactId>read-api</artifactId>
     <version>1.0-SNAPSHOT</version>
 
