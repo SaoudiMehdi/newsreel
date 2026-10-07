@@ -175,4 +175,17 @@ class ApiControllerTest {
                 .andExpect(content().string(not(containsString(".innerHTML"))));
         mvc.perform(get("/index.css")).andExpect(status().isOk());
     }
+
+    @Test
+    void thePrivacyPageIsServedAndLinked() throws Exception {
+        mvc.perform(get("/privacy.html"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy", ResponseHeadersFilter.CONTENT_SECURITY_POLICY))
+                .andExpect(content().string(containsString("<title>Privacy &middot; Newsreel</title>")))
+                .andExpect(content().string(containsString("no cookies")))
+                .andExpect(content().string(not(containsString("<style"))))
+                .andExpect(content().string(not(containsString("<script"))))
+                .andExpect(content().string(not(containsString(" style="))));
+        mvc.perform(get("/index.html")).andExpect(content().string(containsString("href=\"/privacy.html\"")));
+    }
 }
