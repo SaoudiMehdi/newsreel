@@ -1,0 +1,40 @@
+# Dependency updates as pull requests to develop, checked by CI like any other change.
+# Weekly, with minor and patch updates grouped per ecosystem, so routine bumps arrive as a
+# few PRs; a major version always gets its own PR, since it may need code changes.
+version: 2
+updates:
+  - package-ecosystem: maven          # the whole reactor, read-api included
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      maven-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions # actions are pinned by commit SHA; this keeps them current
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker         # Dockerfile base images (Maven build, Temurin runtime)
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      base-images:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker-compose # Kafka, Cassandra, Prometheus, Alertmanager, Grafana
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      compose-images:
+        update-types: [minor, patch]
