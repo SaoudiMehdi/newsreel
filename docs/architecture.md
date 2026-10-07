@@ -576,10 +576,10 @@ Ordered by impact:
    ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)).
 3. **Development-grade deployment.**
    - Single node and RF=1.
-   - Compose publishes Kafka and Cassandra on all interfaces, without authentication.
-   - The read API has no TLS.
-   - Before it runs on a public server, those ports must be closed and a reverse proxy
-     added.
+   - Kafka and Cassandra have no authentication. Compose binds every published port to
+     `127.0.0.1` (Docker's publishing bypasses host firewalls such as ufw, so a public
+     bind would expose them), and remote access is through an SSH tunnel.
+   - The read API has no TLS; serving it publicly needs a reverse proxy in front of it.
 4. **The pipeline's Cassandra driver is the end-of-life 3.x line**
    ([ADR-0030](adr/0030-datastax-driver-4-migration.md)). The read API already uses 4.x.
 5. **Kafka and Cassandra aren't measured.** Their problems surface from the pipeline's

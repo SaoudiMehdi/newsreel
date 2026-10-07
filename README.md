@@ -265,9 +265,10 @@ ADRs are never edited, only superseded.
   ([ADR-0035](docs/adr/0035-qlever-for-the-actor-index.md)).
 - **Single node, development-grade.**
   - Kafka has one broker and Cassandra uses `SimpleStrategy` RF=1, so losing a node loses data.
-  - Compose publishes Kafka and Cassandra on all interfaces, without authentication.
-  - Deploying to a server needs those ports closed and a TLS reverse proxy in front of the
-    read API.
+  - Kafka and Cassandra have no authentication. Compose binds every published port to
+    `127.0.0.1`, so nothing is reachable from the network, and no port may ever be bound
+    publicly.
+  - Serving the read API publicly needs a TLS reverse proxy in front of it.
 - **The pipeline's Cassandra driver is the end-of-life 3.x line.** The read API already
   uses 4.x ([ADR-0030](docs/adr/0030-datastax-driver-4-migration.md)).
 - **Kafka and Cassandra aren't measured.** Their problems show up from the pipeline's side
