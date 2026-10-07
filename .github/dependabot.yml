@@ -29,6 +29,14 @@ updates:
     groups:
       base-images:
         update-types: [minor, patch]
+    # The JDK is a decision (ADR-0029: Java 21), not a routine bump. Both tags float within
+    # Java 21 (upstream rebuilds them with each security fix), so image builds already get
+    # the patches. The maven tag encodes the JDK (3.9-eclipse-temurin-21), and Dependabot
+    # treats -21 -> -26 as a patch, so it is ignored entirely; change it with the JDK.
+    ignore:
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "maven"
 
   - package-ecosystem: docker-compose # Kafka, Cassandra, Prometheus, Alertmanager, Grafana
     directory: "/"
