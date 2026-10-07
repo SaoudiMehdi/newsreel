@@ -202,6 +202,29 @@ if [[ "$missing" != "404" ]]; then
 fi
 echo "  page served; unknown actor -> 404"
 
+# Release 1 of the UI (ADR-0050): actor page, birthdays this week, search by name.
+actor_page=$(curl -fsS --max-time 10 "$API/actors/$with_news" || true)
+if ! grep -q "<title>Actor &middot; Newsreel</title>" <<<"$actor_page"; then
+  echo "::error::the actor page /actors/$with_news wasn't served"
+  exit 1
+fi
+week=$(curl -fsS --max-time 30 "$API/api/birthdays?days=7" || true)
+if [[ "$(jq '.byDay | length' <<<"$week" 2>/dev/null)" != 7 ]]; then
+  echo "::error::/api/birthdays didn't return 7 days: $week"
+  exit 1
+fi
+name=$(curl -fsS --max-time 10 "$API/api/actors/$with_news" | jq -r '.name')
+found_by_search() { # the search index is rebuilt every minute here (SEARCH_REFRESHINTERVAL)
+  local out
+  out=$(curl -fsS --max-time 10 -G --data-urlencode "q=$name" --data-urlencode "limit=20" "$API/api/search" 2>/dev/null) || return 1
+  jq -e --arg id "$with_news" '.actors | any(.idActor == $id)' <<<"$out" >/dev/null
+}
+if ! wait_for "search finding \"$name\" ($with_news)" 180 found_by_search; then
+  echo "::error::/api/search didn't find $with_news by its name; status: $(curl -fsS "$API/api/status" || true)"
+  exit 1
+fi
+echo "  actor page, 7 days of birthdays, and search by name: $(curl -fsS "$API/api/status" | jq -r '.actorsIndexed') actors indexed"
+
 echo "== 9. Dead letters: an unprocessable record lands in DeadLetterTopic with why (ADR-0044)"
 echo "e2e-poison:{this is not json" | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
   --bootstrap-server localhost:9092 --topic NewsTopic --property parse.key=true --property key.separator=:
@@ -366,7 +389,7 @@ backup="$in_backup articles backed up, tables emptied, all restored"
   echo "| Roles | $(echo $roles | tr -s ' ') |"
   echo "| Daily index refresh | $refresh |"
   echo "| Removal by tombstone | $victim deleted |"
-  echo "| Read API | /health up; born-today $(grep -o '"count":[0-9]*' <<<"$born" | cut -d: -f2) actors; page served |"
+  echo "| Read API | /health up; born-today $(grep -o '"count":[0-9]*' <<<"$born" | cut -d: -f2) actors; pages served; actor page, birthdays and search by name work |"
   echo "| Dead letters | malformed NewsTopic record in DeadLetterTopic, matcher kept going |"
   echo "| Monitoring | $monitoring |"
   echo "| Health | all of $LONG_RUNNING healthy |"

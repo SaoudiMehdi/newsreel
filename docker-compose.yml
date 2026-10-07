@@ -239,6 +239,8 @@ services:
       SPRING_CASSANDRA_CONTACTPOINTS: cassandra:9042
       # The dead letters page reads DeadLetterTopic (ADR-0044).
       DEADLETTERS_BOOTSTRAPSERVERS: kafka:19092
+      # How often the in-memory search index is rebuilt from Cassandra (ADR-0050).
+      SEARCH_REFRESHINTERVAL: ${SEARCH_REFRESHINTERVAL:-PT15M}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
