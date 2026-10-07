@@ -304,6 +304,24 @@ if curl -fsS --max-time 5 "$PROM/-/ready" >/dev/null 2>&1; then
   monitoring="4 services scraped; DeadLetterRecorded fired and reached Alertmanager (Discord: $discord); dashboard provisioned"
 fi
 
+echo "== 11. Health: every long-running service reports healthy (Compose health checks)"
+LONG_RUNNING="kafka cassandra producer actor-consumer news-matcher read-api"
+health() { # health <service>: its health status, e.g. healthy, starting, unhealthy
+  local out
+  out=$(docker compose ps --format '{{.Service}} {{.Health}}' 2>/dev/null) || return 0
+  awk -v s="$1" '$1 == s { print $2 }' <<<"$out"
+}
+all_healthy() {
+  local s
+  for s in $LONG_RUNNING; do [[ "$(health "$s")" == healthy ]] || return 1; done
+}
+if ! wait_for "all long-running services healthy" 180 all_healthy; then
+  for s in $LONG_RUNNING; do echo "  $s: $(health "$s")"; done
+  echo "::error::a service isn't healthy; its health check log is in 'docker inspect'"
+  exit 1
+fi
+
+
 {
   echo "### End-to-end result"
   echo
@@ -319,5 +337,6 @@ fi
   echo "| Read API | /health up; born-today $(grep -o '"count":[0-9]*' <<<"$born" | cut -d: -f2) actors; page served |"
   echo "| Dead letters | malformed NewsTopic record in DeadLetterTopic, matcher kept going |"
   echo "| Monitoring | $monitoring |"
+  echo "| Health | all of $LONG_RUNNING healthy |"
 } >> "$SUMMARY"
 echo "All end-to-end checks passed."

@@ -26,8 +26,21 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
+# Health of a pipeline service: its metrics endpoint (MetricsServer, :9404) answers 200.
+# Checked with bash's /dev/tcp, so the image needs no HTTP client. An unhealthy service shows
+# in `docker compose ps`; Prometheus' ServiceDown alert covers the same failure.
+x-metrics-healthcheck: &metrics-healthcheck
+  test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9404 && printf 'GET /metrics HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 30s
+
+# Memory caps: a leak or a spike in one service can't starve the others. The application
+# JVMs run with -Xmx256m (Dockerfile); 512 MB leaves room for metaspace, threads and buffers.
 x-app: &app
   logging: *logging
+  mem_limit: 512m
   build:
     context: .
   environment: &app-env
@@ -39,6 +52,7 @@ services:
   kafka:
     image: apache/kafka:4.3.1
     logging: *logging
+    mem_limit: 1g        # heap 512m (KAFKA_HEAP_OPTS) plus page cache headroom
     ports:
       - "127.0.0.1:9092:9092"
     environment:
@@ -72,6 +86,7 @@ services:
   kafka-init:
     image: apache/kafka:4.3.1
     logging: *logging
+    mem_limit: 512m  # the Kafka CLI tools, once
     depends_on:
       kafka:
         condition: service_healthy
@@ -102,6 +117,7 @@ services:
   cassandra:
     image: cassandra:4.1
     logging: *logging
+    mem_limit: 1536m  # heap 512M (MAX_HEAP_SIZE) plus off-heap memtables and caches
     ports:
       - "127.0.0.1:9042:9042"
     environment:
@@ -144,6 +160,7 @@ services:
       schema-init:
         condition: service_completed_successfully
     restart: unless-stopped
+    healthcheck: *metrics-healthcheck
 
   # Matches every NewsTopic article against the actor index read from ActorTopic (ADR-0033).
   # Starts after index-sync has published the index: on a fresh install ActorTopic is empty
@@ -162,6 +179,7 @@ services:
       index-sync:
         condition: service_completed_successfully
     restart: unless-stopped
+    healthcheck: *metrics-healthcheck
 
   # One-shot: builds the first actor index from Wikidata (via QLever, ADR-0035) and
   # publishes it to ActorTopic; news-matcher waits for it. Daily refreshes are the
@@ -198,6 +216,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     restart: unless-stopped
+    healthcheck: *metrics-healthcheck
 
   # Read-only API and page over Cassandra (ADR-0043): http://localhost:8080/
   # No authentication: published on the host's loopback interface only. Don't expose it as is.
@@ -207,6 +226,14 @@ services:
       target: read-api
     image: newsreel/read-api:dev
     logging: *logging
+    mem_limit: 512m
+    # Actuator health on the public port: 200 when up, 503 when Cassandra is unreachable.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
     environment:
       # Spring Boot's own settings (application.properties), not the pipeline's AppConfig keys.
       SPRING_CASSANDRA_CONTACTPOINTS: cassandra:9042
@@ -226,6 +253,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.15.0
     logging: *logging
+    mem_limit: 512m
     profiles: ["monitoring"]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -240,6 +268,7 @@ services:
   alertmanager:
     image: prom/alertmanager:v0.34.1
     logging: *logging
+    mem_limit: 128m
     profiles: ["monitoring"]
     command:
       # alertmanager.yml notifies nobody; set ALERTMANAGER_CONFIG=alertmanager.discord.yml in
@@ -254,6 +283,7 @@ services:
   grafana:
     image: grafana/grafana:13.2.3
     logging: *logging
+    mem_limit: 384m
     profiles: ["monitoring"]
     # No default admin password: Grafana refuses to start until GRAFANA_ADMIN_PASSWORD is set
     # (in .env). The check is here, not as a required Compose variable, so that commands
