@@ -32,7 +32,8 @@
         <!-- 4.0.2: fixes Dependabot alerts #64 (producer buffer-pool race) and #65 (sensitive data
              in DEBUG logs) -->
         <kafka.version>4.0.2</kafka.version>
-        <cassandra-driver.version>3.11.5</cassandra-driver.version>
+        <!-- The same version Spring Boot gives read-api, so the project has one driver line -->
+        <cassandra-driver.version>4.19.3</cassandra-driver.version>
         <!-- 2.18.11: fixes Dependabot alerts #66-#75 (first fully patched release: 2.18.10) -->
         <jackson.version>2.18.11</jackson.version>
         <!-- Metrics (ADR-0045). Same line as Spring Boot 4.1 (read-api) -->
@@ -57,30 +58,18 @@
                 <version>${kafka.version}</version>
             </dependency>
 
-            <!-- Cassandra driver — NOT bumped: 3.x → the current DataStax Java Driver 4.x
-                 (com.datastax.oss:java-driver-core) is a full API rewrite (Cluster/Session
-                 become CqlSession, different builder and exception types), not a version
-                 bump. Tracked as its own decision — see ADR-0030. -->
+            <!-- Cassandra Java driver 4.x (ADR-0048). Since 4.18 it's published under
+                 org.apache.cassandra; the Java packages are still com.datastax.oss.driver. -->
             <dependency>
-                <groupId>com.datastax.cassandra</groupId>
-                <artifactId>cassandra-driver-core</artifactId>
-                <version>${cassandra-driver.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.datastax.cassandra</groupId>
-                <artifactId>cassandra-driver-mapping</artifactId>
-                <version>${cassandra-driver.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.datastax.cassandra</groupId>
-                <artifactId>cassandra-driver-extras</artifactId>
+                <groupId>org.apache.cassandra</groupId>
+                <artifactId>java-driver-core</artifactId>
                 <version>${cassandra-driver.version}</version>
             </dependency>
 
-            <!-- Jackson isn't used by our code: it's a runtime dependency of
-                 cassandra-driver-core 3.x. Managed here (via the BOM, so databind, core and
-                 annotations stay on one patch release) because the driver's own declared
-                 version is what Dependabot flags. -->
+            <!-- Jackson: kafka-producer's IndexSync streams the actor index with jackson-core,
+                 and the Cassandra driver depends on it at runtime. Managed here (via the BOM,
+                 so databind, core and annotations stay on one patch release) because a
+                 library's own declared version is what Dependabot flags. -->
             <dependency>
                 <groupId>com.fasterxml.jackson</groupId>
                 <artifactId>jackson-bom</artifactId>

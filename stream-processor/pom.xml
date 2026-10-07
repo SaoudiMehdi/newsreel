@@ -27,18 +27,10 @@
             <artifactId>kafka-clients</artifactId>
         </dependency>
 
-        <!-- Cassandra driver 3.x — see the parent POM and ADR-0030 -->
+        <!-- Cassandra Java driver 4.x (ADR-0048), the same line as read-api -->
         <dependency>
-            <groupId>com.datastax.cassandra</groupId>
-            <artifactId>cassandra-driver-core</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.datastax.cassandra</groupId>
-            <artifactId>cassandra-driver-mapping</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.datastax.cassandra</groupId>
-            <artifactId>cassandra-driver-extras</artifactId>
+            <groupId>org.apache.cassandra</groupId>
+            <artifactId>java-driver-core</artifactId>
         </dependency>
 
         <!-- Logging -->

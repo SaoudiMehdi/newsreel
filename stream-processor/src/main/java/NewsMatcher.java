@@ -1,11 +1,11 @@
 import cassandra.CassandraConnector;
-import com.datastax.driver.core.PreparedStatement;
-import com.datastax.driver.core.Session;
-import com.datastax.driver.core.exceptions.DriverException;
 import com.newsreel.common.config.AppConfig;
 import com.newsreel.common.contract.Topics;
 import com.newsreel.common.metrics.MetricsServer;
 import com.newsreel.common.model.Article;
+import com.datastax.oss.driver.api.core.CqlSession;
+import com.datastax.oss.driver.api.core.DriverException;
+import com.datastax.oss.driver.api.core.cql.PreparedStatement;
 import consumer.CommitAfterWriteLoop;
 import consumer.KafkaDeadLetters;
 import io.micrometer.core.instrument.Metrics;
@@ -104,7 +104,7 @@ public class NewsMatcher implements Runnable {
         try (CassandraConnector connector = new CassandraConnector();
              KafkaDeadLetters deadLetters = new KafkaDeadLetters(BROKER, Topics.deadLetter())) {
             connector.connectdb(CASSANDRA_HOST, CASSANDRA_PORT);
-            Session session = connector.getSession();
+            CqlSession session = connector.getSession();
             String ks = CassandraConnector.KEYSPACE;
             PreparedStatement insertNews = session.prepare(
                 "INSERT INTO " + ks + ".news (id, link, title, summary, source, publishedAt) VALUES (?,?,?,?,?,?)");

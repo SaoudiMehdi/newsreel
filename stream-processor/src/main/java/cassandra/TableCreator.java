@@ -1,11 +1,14 @@
 package cassandra;
 
-import com.datastax.driver.core.TableMetadata;
 import com.newsreel.common.config.AppConfig;
+import com.datastax.oss.driver.api.core.cql.Row;
+import com.datastax.oss.driver.api.core.cql.SimpleStatement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 public class TableCreator {
 
@@ -62,11 +65,17 @@ public class TableCreator {
     }
 
     private static void addMissingColumns(CassandraConnector connector, String table, String... columns) {
-        TableMetadata metadata = connector.getSession().getCluster().getMetadata()
-                .getKeyspace(CassandraConnector.KEYSPACE).getTable(table);
+        // Read the columns from Cassandra's own schema table rather than the driver's metadata
+        // cache, which refreshes asynchronously after DDL. Unquoted identifiers are stored
+        // lower-case.
+        Set<String> existing = new HashSet<>();
+        for (Row row : connector.getSession().execute(SimpleStatement.newInstance(
+                "SELECT column_name FROM system_schema.columns WHERE keyspace_name = ? AND table_name = ?",
+                CassandraConnector.KEYSPACE.toLowerCase(Locale.ROOT), table.toLowerCase(Locale.ROOT)))) {
+            existing.add(row.getString("column_name"));
+        }
         for (String column : columns) {
-            // Unquoted CQL identifiers are stored lower-case.
-            if (metadata.getColumn(column.toLowerCase(Locale.ROOT)) == null) {
+            if (!existing.contains(column.toLowerCase(Locale.ROOT))) {
                 connector.getSession().execute(
                     "ALTER TABLE " + CassandraConnector.KEYSPACE + "." + table + " ADD " + column + " text");
                 log.info("Added column {}.{}", table, column);

@@ -1,14 +1,14 @@
 import cassandra.BirthdayKey;
 import cassandra.CassandraConnector;
-import com.datastax.driver.core.BoundStatement;
-import com.datastax.driver.core.PreparedStatement;
-import com.datastax.driver.core.Row;
-import com.datastax.driver.core.Session;
-import com.datastax.driver.core.exceptions.DriverException;
 import com.newsreel.common.config.AppConfig;
 import com.newsreel.common.contract.Topics;
 import com.newsreel.common.metrics.MetricsServer;
 import com.newsreel.common.model.Actor;
+import com.datastax.oss.driver.api.core.CqlSession;
+import com.datastax.oss.driver.api.core.DriverException;
+import com.datastax.oss.driver.api.core.cql.BoundStatement;
+import com.datastax.oss.driver.api.core.cql.PreparedStatement;
+import com.datastax.oss.driver.api.core.cql.Row;
 import consumer.CommitAfterWriteLoop;
 import consumer.KafkaDeadLetters;
 import io.micrometer.core.instrument.Metrics;
@@ -84,7 +84,7 @@ public class ActorConsumer implements Runnable {
              KafkaDeadLetters deadLetters = new KafkaDeadLetters(BROKER, Topics.deadLetter())) {
             connector.connectdb(CASSANDRA_HOST, CASSANDRA_PORT);
 
-            Session session = connector.getSession();
+            CqlSession session = connector.getSession();
             String ks = CassandraConnector.KEYSPACE;
             PreparedStatement upsertActor = session.prepare(
                 "INSERT INTO " + ks + ".actors (idActor, name, birthDate, " +
@@ -137,17 +137,7 @@ public class ActorConsumer implements Runnable {
                                                         actor.getName(), actor.getBirthDate(), actor.getDeathDate()));
                 }
 
-                // Bind only the fields this record carries. Unset variables aren't written, so an
-                // optional field missing from this record doesn't erase a stored value (null would delete).
-                BoundStatement upsert = upsertActor.bind();
-                setIfPresent(upsert, 0, actor.getId());
-                setIfPresent(upsert, 1, actor.getName());
-                setIfPresent(upsert, 2, actor.getBirthDate());
-                setIfPresent(upsert, 3, actor.getImdbId());
-                setIfPresent(upsert, 4, actor.getDeathDate());
-                setIfPresent(upsert, 5, actor.getSitelinks() == null ? null : actor.getSitelinks().toString());
-                setIfPresent(upsert, 6, actor.getTmdbId());
-                session.execute(upsert);
+                session.execute(upsertOf(upsertActor, actor)); // only the fields the record carries
 
                 Metrics.counter("pipeline.actors.upserted").increment();
                 log.debug("Actor upserted: {} (partition={} offset={})", actor.getId(), record.partition(), record.offset());
@@ -162,8 +152,29 @@ public class ActorConsumer implements Runnable {
         }
     }
 
-    private static void setIfPresent(BoundStatement statement, int index, String value) {
-        if (value != null) statement.setString(index, value);
+    /**
+     * The {@code actors} upsert with only the fields this record carries bound. Unset variables
+     * aren't written, so an optional field missing from the record doesn't erase a stored value
+     * (binding null would delete it).
+     */
+    static BoundStatement upsertOf(PreparedStatement upsertActor, Actor actor) {
+        BoundStatement upsert = upsertActor.bind();
+        upsert = setIfPresent(upsert, 0, actor.getId());
+        upsert = setIfPresent(upsert, 1, actor.getName());
+        upsert = setIfPresent(upsert, 2, actor.getBirthDate());
+        upsert = setIfPresent(upsert, 3, actor.getImdbId());
+        upsert = setIfPresent(upsert, 4, actor.getDeathDate());
+        upsert = setIfPresent(upsert, 5, actor.getSitelinks() == null ? null : actor.getSitelinks().toString());
+        upsert = setIfPresent(upsert, 6, actor.getTmdbId());
+        return upsert;
+    }
+
+    /**
+     * Driver 4.x statements are immutable: {@code setString} returns a new statement, which
+     * the caller must keep. Ignoring the result would silently bind nothing.
+     */
+    private static BoundStatement setIfPresent(BoundStatement statement, int index, String value) {
+        return value == null ? statement : statement.setString(index, value);
     }
 
     private static Integer parseIntOrNull(String value) {
