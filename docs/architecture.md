@@ -531,10 +531,11 @@ graph LR
 | Concern | Approach | Decision |
 |---|---|---|
 | Configuration | `config.properties` per module (Spring's `application.properties` for the read API); every key overridable by environment variable | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0034](adr/0034-docker-compose-kraft-java21.md) |
-| Secrets | The pipeline needs none: every source is public. Alertmanager's notification secrets are read from gitignored files, never from committed config | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0045](adr/0045-metrics-and-alerting.md) |
+| Secrets | The pipeline needs none: every source is public. Alertmanager's notification secrets are read from gitignored files, never from committed config; Grafana has no default password | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0045](adr/0045-metrics-and-alerting.md) |
+| Security | Every published port bound to `127.0.0.1`; containers run as non-root; the read API sends a strict CSP (`'self'` only, no inline code), `nosniff`, no framing, no referrer; Dependabot updates Maven, Actions (pinned by SHA) and images. The model is in [`SECURITY.md`](../SECURITY.md) | — |
 | Serialisation | JSON via `org.json`, one codec in `newsreel-common`; field names pinned by golden tests | [ADR-0005](adr/0005-json-wire-format.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
 | Metrics and alerting | Micrometer in every service; Prometheus with 9 unit-tested alert rules; Alertmanager (Discord optional); a provisioned Grafana dashboard | [ADR-0045](adr/0045-metrics-and-alerting.md) |
-| Logging | SLF4J with Logback, to stdout; read with `docker compose logs`. No aggregation | — |
+| Logging | SLF4J with Logback, to stdout; read with `docker compose logs`, rotated at 3 × 10 MB per service. No aggregation | — |
 | Tracing | None: two hops and no fan-out | — |
 | Lifecycle | A JVM shutdown hook in each process: producers flush and close; consumers `wakeup()` and close | — |
 | Build | Maven multi-module, Java 21, one `mvn clean install` | [ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0029](adr/0029-java-21-and-dependency-refresh.md) |

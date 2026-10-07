@@ -36,6 +36,7 @@ RSS feeds ─FeedPoller, every 15 min─▶ NewsTopic ────────�
 - [Development](#development)
 - [Limitations](#limitations)
 - [Documentation](#documentation)
+- [License](#license)
 
 ## Quick start
 
@@ -145,12 +146,13 @@ golden tests.
 ### Monitoring and alerts
 
 ```bash
+echo "GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> .env   # required: Grafana has no default
 docker compose --profile monitoring up -d     # adds about 400 MB
 ```
 
 | UI | Address |
 |---|---|
-| Grafana, "Pipeline overview" dashboard | http://localhost:3000 (`admin` / `admin`, or `GRAFANA_ADMIN_PASSWORD`) |
+| Grafana, "Pipeline overview" dashboard | http://localhost:3000 (`admin` / your `GRAFANA_ADMIN_PASSWORD`) |
 | Prometheus: targets and alert rules | http://localhost:9090 |
 | Alertmanager | http://localhost:9093 |
 
@@ -284,3 +286,9 @@ ADRs are never edited, only superseded.
 | [`docs/adr/`](docs/adr/README.md) | Architecture decision records: what was decided, why, and what was rejected. The index shows which are in force |
 | [`docs/news-role-comparison.md`](docs/news-role-comparison.md) | Rule-based vs LLM-based relevance labelling, measured on the same articles |
 | [`eval/README.md`](eval/README.md) | How matching precision is measured |
+| [`SECURITY.md`](SECURITY.md) | How to report a vulnerability, and the security model |
+
+## License
+
+[MIT](LICENSE). The actor data comes from [Wikidata](https://www.wikidata.org/) (CC0); news
+headlines and links belong to their publishers.
