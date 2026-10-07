@@ -78,4 +78,25 @@ class BornTodayServiceTest {
         assertEquals(0, b.bornThatDay());
         assertTrue(b.actors().isEmpty());
     }
+
+    @Test
+    void daysAreConsecutiveFromTodayWithoutNews() {
+        List<BornToday> week = service.days(null, 3, 5);
+
+        assertEquals(List.of(MonthDay.of(10, 4), MonthDay.of(10, 5), MonthDay.of(10, 6)),
+                week.stream().map(BornToday::day).toList());
+        assertEquals(1, week.get(0).actors().size());
+        assertTrue(week.get(0).actors().get(0).news().isEmpty());
+        // One birthday read per day, and no news read at all.
+        assertEquals(List.of("bornOn --10-04", "bornOn --10-05", "bornOn --10-06"), store.calls);
+    }
+
+    @Test
+    void daysStartWhereAskedAndCapEachDay() {
+        List<BornToday> days = service.days(MonthDay.of(11, 11), 2, 1);
+
+        assertEquals(MonthDay.of(11, 12), days.get(1).day());
+        assertEquals(2, days.get(1).bornThatDay());
+        assertEquals(1, days.get(1).actors().size());
+    }
 }

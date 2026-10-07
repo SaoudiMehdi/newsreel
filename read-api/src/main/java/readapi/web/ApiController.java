@@ -7,12 +7,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import readapi.domain.model.Role;
+import readapi.domain.service.ActorSearchService;
 import readapi.domain.service.ActorService;
 import readapi.domain.service.BornTodayService;
 import readapi.web.dto.Responses.ActorNewsResponse;
 import readapi.web.dto.Responses.ActorResponse;
 import readapi.web.dto.Responses.ArticleResponse;
+import readapi.web.dto.Responses.BirthdaysResponse;
 import readapi.web.dto.Responses.BornTodayResponse;
+import readapi.web.dto.Responses.SearchResponse;
+import readapi.web.dto.Responses.StatusResponse;
 
 import java.time.Instant;
 import java.time.MonthDay;
@@ -32,13 +36,16 @@ class ApiController {
     private static final Pattern MONTH_DAY = Pattern.compile("(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])");
     private static final Pattern ACTOR_ID = Pattern.compile("Q\\d{1,12}"); // a Wikidata item id (ADR-0046)
     private static final Pattern NEWS_ID = Pattern.compile("[0-9a-f]{64}");
+    private static final int MAX_QUERY_LENGTH = 60;
 
     private final BornTodayService bornToday;
     private final ActorService actors;
+    private final ActorSearchService search;
 
-    ApiController(BornTodayService bornToday, ActorService actors) {
+    ApiController(BornTodayService bornToday, ActorService actors, ActorSearchService search) {
         this.bornToday = bornToday;
         this.actors = actors;
+        this.search = search;
     }
 
     @GetMapping("/born-today")
@@ -49,6 +56,32 @@ class ApiController {
         MonthDay day = date == null ? null : monthDay(date);
         return BornTodayResponse.of(bornToday.bornOn(day, Boolean.parseBoolean(inNews),
                 intParam("limit", limit, 50, 1, 500), intParam("newsPerActor", newsPerActor, 3, 0, 10)));
+    }
+
+    /** The "this week" view: {@code days} days from {@code from} (default today), most notable actors first. */
+    @GetMapping("/birthdays")
+    BirthdaysResponse birthdays(@RequestParam(required = false) String from,
+                                @RequestParam(required = false) String days,
+                                @RequestParam(required = false) String perDay) {
+        MonthDay start = from == null ? null : monthDay(from);
+        return BirthdaysResponse.of(bornToday.days(start, intParam("days", days, 7, 1, 14),
+                intParam("perDay", perDay, 8, 1, 50)));
+    }
+
+    /** Actors by name (ADR-0050): each word of {@code q} starts a word of the name, most notable first. */
+    @GetMapping("/search")
+    SearchResponse search(@RequestParam(required = false) String q,
+                          @RequestParam(required = false) String limit) {
+        String query = q == null ? "" : q.strip();
+        if (query.length() < ActorSearchService.MIN_QUERY_LENGTH || query.length() > MAX_QUERY_LENGTH) {
+            throw badRequest("q must be " + ActorSearchService.MIN_QUERY_LENGTH + " to " + MAX_QUERY_LENGTH + " characters");
+        }
+        return SearchResponse.of(query, search.search(query, intParam("limit", limit, 8, 1, 20)));
+    }
+
+    @GetMapping("/status")
+    StatusResponse status() {
+        return new StatusResponse(search.size(), search.refreshedAt(), bornToday.today());
     }
 
     @GetMapping("/actors/{id}")

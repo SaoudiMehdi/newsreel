@@ -1,5 +1,6 @@
 package readapi.web.dto;
 
+import readapi.domain.model.Actor;
 import readapi.domain.model.ActorProfile;
 import readapi.domain.model.Article;
 import readapi.domain.model.BornToday;
@@ -47,6 +48,30 @@ public final class Responses {
             return new BornTodayResponse(b.day().format(MONTH_DAY), b.bornThatDay(), actors.size(), actors);
         }
     }
+
+    /** Consecutive days, each with its most notable actors (no news): the "this week" view. */
+    public record BirthdaysResponse(String from, List<BornTodayResponse> byDay) {
+        public static BirthdaysResponse of(List<BornToday> days) {
+            List<BornTodayResponse> byDay = days.stream().map(BornTodayResponse::of).toList();
+            return new BirthdaysResponse(byDay.isEmpty() ? null : byDay.get(0).date(), byDay);
+        }
+    }
+
+    public record ActorHit(String idActor, String name, LocalDate birthDate, LocalDate deathDate, Integer sitelinks) {
+        static ActorHit of(Actor a) {
+            return new ActorHit(a.id(), a.name(), a.birthDate(), a.deathDate(), a.sitelinks());
+        }
+    }
+
+    /** Actors whose name matches the query, most notable first. */
+    public record SearchResponse(String query, int count, List<ActorHit> actors) {
+        public static SearchResponse of(String query, List<Actor> actors) {
+            return new SearchResponse(query, actors.size(), actors.stream().map(ActorHit::of).toList());
+        }
+    }
+
+    /** What the About page shows: the size and age of the search index, and today's date (UTC). */
+    public record StatusResponse(int actorsIndexed, Instant actorsIndexedAt, LocalDate today) {}
 
     public record ActorResponse(String idActor, String name, LocalDate birthDate, LocalDate deathDate, Integer age,
                                 Integer sitelinks, String imdbId, String tmdbId) {

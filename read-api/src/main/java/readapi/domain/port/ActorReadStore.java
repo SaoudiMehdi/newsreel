@@ -29,4 +29,10 @@ public interface ActorReadStore {
     List<NewsLink> news(String actorId, int limit, Instant before);
 
     Optional<Article> findArticle(String id);
+
+    /**
+     * Every actor in the index (id, name, dates, sitelinks; no external ids): a full scan,
+     * for the in-memory search index. Its only use; seconds for ~83k actors.
+     */
+    List<Actor> allActors();
 }

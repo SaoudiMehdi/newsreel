@@ -71,4 +71,13 @@ public class InMemoryActorReadStore implements ActorReadStore {
     public Optional<Article> findArticle(String id) {
         return Optional.ofNullable(articles.get(id));
     }
+
+    @Override
+    public List<Actor> allActors() {
+        calls.add("allActors");
+        // Every actor the sample data knows, from the profiles and the birthday lists, once each.
+        Map<String, Actor> all = new LinkedHashMap<>(actors);
+        born.values().forEach(day -> day.forEach(a -> all.putIfAbsent(a.id(), a)));
+        return new ArrayList<>(all.values());
+    }
 }

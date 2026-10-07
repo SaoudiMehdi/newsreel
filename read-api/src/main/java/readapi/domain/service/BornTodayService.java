@@ -64,6 +64,22 @@ public class BornTodayService {
         return new BornToday(wanted, today, born.size(), entries);
     }
 
+    /**
+     * {@code days} consecutive days starting at {@code from} (or today), each with its
+     * {@code perDay} most notable actors, without news: the "this week" view. One
+     * single-partition read per day. Dates follow this year's calendar, so 29 February only
+     * appears in leap years; a direct {@link #bornOn} for it always works.
+     */
+    public List<BornToday> days(MonthDay from, int days, int perDay) {
+        LocalDate today = today();
+        LocalDate start = (from != null ? from : MonthDay.from(today)).atYear(today.getYear());
+        List<BornToday> out = new ArrayList<>(days);
+        for (int i = 0; i < days; i++) {
+            out.add(bornOn(MonthDay.from(start.plusDays(i)), false, perDay, 0));
+        }
+        return out;
+    }
+
     /** Subjects before mentions; within each group, the given (newest-first) order is kept. */
     public static List<NewsLink> subjectsFirst(List<NewsLink> links) {
         List<NewsLink> sorted = new ArrayList<>(links);

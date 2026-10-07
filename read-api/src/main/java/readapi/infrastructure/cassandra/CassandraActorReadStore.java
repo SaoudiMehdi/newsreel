@@ -4,6 +4,7 @@ import com.datastax.oss.driver.api.core.CqlSession;
 import com.datastax.oss.driver.api.core.cql.AsyncResultSet;
 import com.datastax.oss.driver.api.core.cql.PreparedStatement;
 import com.datastax.oss.driver.api.core.cql.Row;
+import com.datastax.oss.driver.api.core.cql.SimpleStatement;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 import readapi.domain.model.Actor;
@@ -95,6 +96,21 @@ class CassandraActorReadStore implements ActorReadStore {
         return r == null ? Optional.empty() : Optional.of(new Article(r.getString("id"), r.getString("title"),
                 r.getString("summary"), r.getString("link"), r.getString("source"),
                 TextValues.instant(r.getString("publishedAt"))));
+    }
+
+    @Override
+    public List<Actor> allActors() {
+        // A full scan, paged by the driver; actors.sitelinks is text there, typed here.
+        List<Actor> out = new ArrayList<>(100_000);
+        for (Row r : session.execute(SimpleStatement.newInstance(
+                "SELECT idActor, name, birthDate, deathDate, sitelinks FROM actors").setPageSize(5_000))) {
+            String name = r.getString("name");
+            if (name == null) continue;
+            out.add(new Actor(r.getString("idActor"), name, TextValues.date(r.getString("birthDate")),
+                    TextValues.date(r.getString("deathDate")), TextValues.integer(r.getString("sitelinks")),
+                    null, null));
+        }
+        return out;
     }
 
     private static List<NewsLink> links(Iterable<Row> rows) {
