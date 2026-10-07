@@ -259,7 +259,8 @@ ActorConsumer / NewsMatcher   (main + shutdown hook → consumer.wakeup())
 | `CommitAfterWriteLoop` | The shared poll → handle → commit loop: retry transient failures, dead-letter the rest (§7.2) |
 | `KafkaDeadLetters`, `DeadLetterEnvelope` | Publish an unprocessable record with its origin and error; acknowledged before the loop commits past it ([ADR-0044](adr/0044-dead-letter-topic.md)) |
 | `DeadLetterReplayer` | On demand: re-publish dead letters to their original topic (`--topic`, `--since`, `--dry-run`) |
-| `SchemaInitializer`, `cassandra/` | Keyspace (`SimpleStrategy`, RF=1) and tables, `IF NOT EXISTS`, adding missing columns |
+| `CassandraConnector` | One `CqlSession` per process: Cassandra Java driver 4.x, the same line as the read API, with the local datacenter and a 12 s request timeout from config ([ADR-0048](adr/0048-cassandra-driver-4.md)) |
+| `SchemaInitializer`, `cassandra/` | Keyspace (`SimpleStrategy`, RF=1) and tables, `IF NOT EXISTS`, adding missing columns (read from `system_schema`) |
 
 ### 4.3 newsreel-common
 
@@ -522,9 +523,6 @@ graph LR
   start, so start-up time grows with the index.
 - **`IndexSync` holds the parsed index in memory** before diffing (~48 MB for ~80k actors, measured before ADR-0046 added ~3k).
   The response itself is streamed.
-- **The pipeline's Cassandra driver is the end-of-life 3.x line**
-  ([ADR-0030](adr/0030-datastax-driver-4-migration.md)). It doesn't limit scale at this
-  size, but it limits Cassandra features and security fixes.
 
 ---
 
@@ -580,14 +578,12 @@ Ordered by impact:
      `127.0.0.1` (Docker's publishing bypasses host firewalls such as ufw, so a public
      bind would expose them), and remote access is through an SSH tunnel.
    - The read API has no TLS; serving it publicly needs a reverse proxy in front of it.
-4. **The pipeline's Cassandra driver is the end-of-life 3.x line**
-   ([ADR-0030](adr/0030-datastax-driver-4-migration.md)). The read API already uses 4.x.
-5. **Kafka and Cassandra aren't measured.** Their problems surface from the pipeline's
+4. **Kafka and Cassandra aren't measured.** Their problems surface from the pipeline's
    side (failing writes, lag, `ServiceDown`), but there are no broker, disk or compaction
    metrics.
-6. **The end-to-end check depends on live sources.** It queries the real QLever and feeds,
+5. **The end-to-end check depends on live sources.** It queries the real QLever and feeds,
    so their outages can fail it.
-7. **No movie data.** There's no filmography or rating source
+6. **No movie data.** There's no filmography or rating source
    ([ADR-0037](adr/0037-remove-imdb8-and-csv-seed-tier.md)).
 
 ---

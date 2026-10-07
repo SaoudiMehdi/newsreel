@@ -91,6 +91,7 @@ feed into.
 | [0045](0045-metrics-and-alerting.md) | Measure the pipeline with Micrometer, alert with Prometheus and Alertmanager | **Accepted** — implements 0023 with changes (0023 not edited) |
 | [0046](0046-wikidata-id-as-actor-identity.md) | Identify actors by their Wikidata id, not their IMDb id | **Accepted** — amends 0032 and 0035 (not edited): new key, IMDb id optional |
 | [0047](0047-rename-to-newsreel.md) | Rename the project to Newsreel | **Accepted** — repository, modules, packages, keyspace, groups, images |
+| [0048](0048-cassandra-driver-4.md) | Move the pipeline to the Cassandra Java driver 4.x | **Accepted** — implements 0030 with changes (0030 not edited) |
 
 ### Proposed — not implemented
 

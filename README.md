@@ -210,6 +210,7 @@ rules, e.g. `SPRING_CASSANDRA_CONTACTPOINTS`.
 |---|---|---|
 | `kafka.broker` | `localhost:9092` | Kafka bootstrap servers |
 | `cassandra.host`, `cassandra.port`, `cassandra.keyspace` | `localhost`, `9042`, `newsreel` | Cassandra |
+| `cassandra.datacenter`, `cassandra.requestTimeoutSeconds` | `datacenter1`, `12` | Local datacenter (required by driver 4.x) and per-request timeout |
 | `index.minSitelinks` | `5` | Notability threshold: the minimum number of Wikipedia sitelinks to be indexed |
 | `index.syncTimeUtc` | `04:00` | Daily refresh time; `index.schedule=false` turns the refresh off |
 | `index.maxRemovalPercent` | `5` | A refresh that would remove more of the index than this withholds the removals |
@@ -269,8 +270,6 @@ ADRs are never edited, only superseded.
     `127.0.0.1`, so nothing is reachable from the network, and no port may ever be bound
     publicly.
   - Serving the read API publicly needs a TLS reverse proxy in front of it.
-- **The pipeline's Cassandra driver is the end-of-life 3.x line.** The read API already
-  uses 4.x ([ADR-0030](docs/adr/0030-datastax-driver-4-migration.md)).
 - **Kafka and Cassandra aren't measured.** Their problems show up from the pipeline's side
   (failing writes, lag, a service down), but there are no broker, disk or compaction
   metrics.
