@@ -12,3 +12,4 @@ secrets.properties
 Dockerfile
 docker-compose.yml
 .dockerignore
+backups/

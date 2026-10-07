@@ -246,6 +246,30 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Daily backup of the tables that can't be rebuilt (ADR-0049): news and news_by_actor, as
+  # CSV in a newsreel-<time>.tar.gz under ./backups (BACKUP_DIR), kept BACKUP_KEEP_DAYS days.
+  # Copy that directory off the host to survive a lost disk. Uses the cassandra image for
+  # cqlsh; the script replaces its entrypoint, so no second Cassandra starts. By hand:
+  #   docker compose run --rm cassandra-backup now
+  #   docker compose run --rm cassandra-backup restore /backups/newsreel-<time>.tar.gz
+  cassandra-backup:
+    image: cassandra:4.1
+    logging: *logging
+    mem_limit: 512m
+    entrypoint: ["bash", "/ops/cassandra-backup.sh"]
+    environment:
+      CASSANDRA_HOST: cassandra
+      CASSANDRA_KEYSPACE: newsreel
+      BACKUP_TIMEUTC: ${BACKUP_TIMEUTC:-03:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./ops/cassandra-backup.sh:/ops/cassandra-backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      schema-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   # --- Monitoring (ADR-0045): only with `docker compose --profile monitoring up -d` ----------
   # Prometheus scrapes every service, evaluates monitoring/prometheus/alerts.yml and sends
   # alerts to Alertmanager; Grafana shows the provisioned "Pipeline overview" dashboard.

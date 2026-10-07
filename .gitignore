@@ -21,3 +21,6 @@ monitoring/alertmanager/secrets/
 # IDE settings stay local
 .idea/
 *.iml
+
+# Cassandra backups (ADR-0049)
+backups/

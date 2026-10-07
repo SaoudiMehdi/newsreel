@@ -321,6 +321,38 @@ if ! wait_for "all long-running services healthy" 180 all_healthy; then
   exit 1
 fi
 
+echo "== 12. Backup and restore: news survives a lost table (ADR-0049)"
+backup_out=$(docker compose run --rm -T --no-deps cassandra-backup now 2>&1) || true
+echo "  $(grep 'Backup written' <<<"$backup_out" | sed 's#: /backups/#: backups/#')"
+archive=$(ls -t backups/newsreel-*.tar.gz 2>/dev/null | head -1 || true)
+if [[ -z "$archive" ]]; then
+  echo "::error::cassandra-backup wrote no archive: $backup_out"
+  exit 1
+fi
+in_backup=$(( $(tar -xzOf "$archive" ./news.csv | wc -l) - 1 ))
+sample=$(tar -xzOf "$archive" ./news.csv | sed -n 2p | cut -d, -f1)
+if (( in_backup < 1 )); then
+  echo "::error::the backup holds no news, although stage 4 stored some"
+  exit 1
+fi
+cql_retry "TRUNCATE $KS.news; TRUNCATE $KS.news_by_actor" > /dev/null
+echo "  tables emptied: news now $(count news) rows"
+if ! restore_out=$(docker compose run --rm -T --no-deps cassandra-backup restore "/backups/$(basename "$archive")" 2>&1); then
+  echo "::error::the restore failed: $restore_out"
+  exit 1
+fi
+echo "  $restore_out" | sed "s#/backups/#backups/#"
+restored() {
+  local n
+  n=$(count news)
+  [[ -n "$n" && "$n" -ge "$in_backup" ]] || return 1
+  grep -q "$sample" <<<"$(cql "SELECT id FROM $KS.news WHERE id = '$sample'" 2>/dev/null)"
+}
+if ! wait_for "the $in_backup backed-up articles back in news" 120 restored; then
+  echo "::error::the restore didn't bring the news back (news has $(count news) rows, the backup $in_backup)"
+  exit 1
+fi
+backup="$in_backup articles backed up, tables emptied, all restored"
 
 {
   echo "### End-to-end result"
@@ -338,5 +370,6 @@ fi
   echo "| Dead letters | malformed NewsTopic record in DeadLetterTopic, matcher kept going |"
   echo "| Monitoring | $monitoring |"
   echo "| Health | all of $LONG_RUNNING healthy |"
+  echo "| Backup | $backup |"
 } >> "$SUMMARY"
 echo "All end-to-end checks passed."
