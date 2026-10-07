@@ -59,7 +59,8 @@ Then open **http://localhost:8080/** to see the **Born Today** page.
 | `docker compose run --rm index-sync` | Refresh the actor index now (the producer also does it daily at 04:00 UTC) |
 | `docker compose run --rm index-sync IndexSync --full` | Republish every actor, e.g. after wiping Cassandra |
 | `docker compose --profile monitoring up -d` | Add Prometheus, Alertmanager and Grafana ([Operations](#operations)) |
-| `docker compose down -v` | Stop and delete all data |
+| `docker compose run --rm cassandra-backup now` | Back up the news tables now (also done daily, [Backups](#backups)) |
+| `docker compose down -v` | Stop and delete all data (backups in `./backups` are kept) |
 
 ## Design in brief
 
@@ -201,6 +202,32 @@ docker compose run --rm actor-consumer DeadLetterReplayer --dry-run      # list 
 docker compose run --rm actor-consumer DeadLetterReplayer --topic NewsTopic --since 2026-10-01T00:00:00Z
 ```
 
+### Backups
+
+The news history is the only data that can't be fetched again: feeds only show their
+latest items. The `cassandra-backup` service exports `news` and `news_by_actor` every day
+at 03:00 UTC into `./backups/newsreel-<time>.tar.gz` (CSV inside), and keeps 14 days
+([ADR-0049](docs/adr/0049-daily-news-backup.md)). Every end-to-end run empties the tables
+and restores them from a fresh backup, so restoring is known to work.
+
+```bash
+docker compose run --rm cassandra-backup now                                         # back up now
+docker compose run --rm cassandra-backup restore /backups/newsreel-<time>.tar.gz     # restore one
+```
+
+`BACKUP_DIR`, `BACKUP_TIMEUTC` and `BACKUP_KEEP_DAYS` change the place, time and retention.
+**The backups stay on the same disk until you copy them elsewhere**, e.g. a nightly
+`rclone` of `./backups` to object storage.
+
+Actors don't need a backup: `docker compose run --rm index-sync IndexSync --full` rebuilds
+them from Wikidata.
+
+### Health and resources
+
+Every long-running service has a health check (`docker compose ps` shows `healthy`) and a
+memory cap (`mem_limit`), so one service can't starve the others. The application JVMs
+use a 256 MB heap within a 512 MB cap. Logs are rotated at 3 × 10 MB per service.
+
 ## Configuration
 
 The pipeline modules read `config.properties` from their jar, and the read API reads
@@ -249,7 +276,7 @@ To run a module from the IDE, run it against the Compose stack, which publishes 
 **CI** ([`.github/workflows`](.github/workflows)) has two workflows:
 - `CI` runs the build and tests, and the `promtool` and `amtool` checks.
 - `End-to-end` starts the whole Compose stack on code changes and every Monday. It then
-  checks 10 stages, from the index in Cassandra to the dead-letter alert reaching
+  checks 12 stages, from the index in Cassandra to the dead-letter alert reaching
   Alertmanager ([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md)).
 
 Changes go through pull requests to `develop`, as [Conventional Commits](https://www.conventionalcommits.org/),
@@ -267,7 +294,8 @@ ADRs are never edited, only superseded.
   service with no uptime guarantee and no fallback
   ([ADR-0035](docs/adr/0035-qlever-for-the-actor-index.md)).
 - **Single node, development-grade.**
-  - Kafka has one broker and Cassandra uses `SimpleStrategy` RF=1, so losing a node loses data.
+  - Kafka has one broker and Cassandra uses `SimpleStrategy` RF=1. Losing the disk loses
+    everything but the daily news backups, and those only if they were copied off the host.
   - Kafka and Cassandra have no authentication. Compose binds every published port to
     `127.0.0.1`, so nothing is reachable from the network, and no port may ever be bound
     publicly.

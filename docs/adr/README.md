@@ -92,6 +92,7 @@ feed into.
 | [0046](0046-wikidata-id-as-actor-identity.md) | Identify actors by their Wikidata id, not their IMDb id | **Accepted** — amends 0032 and 0035 (not edited): new key, IMDb id optional |
 | [0047](0047-rename-to-newsreel.md) | Rename the project to Newsreel | **Accepted** — repository, modules, packages, keyspace, groups, images |
 | [0048](0048-cassandra-driver-4.md) | Move the pipeline to the Cassandra Java driver 4.x | **Accepted** — implements 0030 with changes (0030 not edited) |
+| [0049](0049-daily-news-backup.md) | Back up the news tables daily, and test the restore in CI | **Accepted** — the only data that can't be rebuilt |
 
 ### Proposed — not implemented
 
