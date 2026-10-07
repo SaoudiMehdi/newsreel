@@ -70,6 +70,11 @@ jobs:
       # With the monitoring profile (ADR-0045), so stage 10 checks the metrics and alerts.
       - name: Start the stack
         run: |
+          # Grafana has no default password: a random one for this run, masked in the logs.
+          GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)
+          echo "::add-mask::$GRAFANA_ADMIN_PASSWORD"
+          echo "GRAFANA_ADMIN_PASSWORD=$GRAFANA_ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          export GRAFANA_ADMIN_PASSWORD
           export INDEX_SYNCTIMEUTC=$(date -u -d '+5 minutes' +%H:%M)
           echo "INDEX_SYNCTIMEUTC=$INDEX_SYNCTIMEUTC" >> "$GITHUB_ENV"
           echo "Daily refresh scheduled at $INDEX_SYNCTIMEUTC UTC"

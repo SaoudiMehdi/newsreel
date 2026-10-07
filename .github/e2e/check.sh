@@ -294,7 +294,7 @@ if curl -fsS --max-time 5 "$PROM/-/ready" >/dev/null 2>&1; then
     echo "::error::stage 6's refresh isn't counted in pipeline_index_refreshes_total{outcome=\"success\"}"
     exit 1
   fi
-  dashboard=$(curl -fsS --max-time 10 -u "admin:${GRAFANA_ADMIN_PASSWORD:-admin}" \
+  dashboard=$(curl -fsS --max-time 10 -u "admin:${GRAFANA_ADMIN_PASSWORD:?set by the workflow}" \
     "http://127.0.0.1:3000/api/dashboards/uid/pipeline-overview" 2>/dev/null || true)
   if [[ "$(jq -r '.dashboard.title // empty' <<<"$dashboard" 2>/dev/null)" != "Pipeline overview" ]]; then
     echo "::error::Grafana didn't provision the Pipeline overview dashboard"
