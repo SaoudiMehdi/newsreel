@@ -15,8 +15,7 @@ mvn -q -B -f eval/pom.xml exec:java -Dexec.mainClass=eval.CaseCollector
 
 Each run builds the actor index from QLever, polls the same 7 feeds as `FeedPoller`,
 matches with `NameIndex`, and appends every new matched article to
-`.claude/hillclimb/article-enrichment/cases/live.jsonl` with its candidate actors and
-their Wikidata descriptions. Articles already collected are skipped. It needs no
+`eval/data/cases/live.jsonl` with its candidate actors and their Wikidata descriptions. Articles already collected are skipped. It needs no
 Kafka, Cassandra or API key, takes ~30 s and ~300 MB of RAM. The first run
 (2026-09-30) produced 36 cases with 55 candidate links.
 
@@ -25,10 +24,12 @@ Run `mvn -q -B install -DskipTests` once first, so the module can see the pipeli
 ## 2. Label
 
 Each case is labelled with, per candidate actor, `subject` / `mentioned` /
-`not_this_person`, plus one category per article. The policy is on the labelling page.
-Claude drafts the labels; the owner confirms or corrects every one, and only confirmed
-labels are gold. Cases where two careful people could disagree are tagged
-`borderline` and reported separately.
+`not_this_person`, plus one category per article, in `eval/data/cases/gold.jsonl`. Cases
+where two careful people could disagree are tagged `borderline` and reported separately.
+
+The first 36 cases were labelled by Claude Opus 5.5 under a written policy (v1); each
+label records this in its `labelledBy` field. They are model labels, not independent human
+judgements, so treat the figures below as indicative.
 
 ## 3. Grade
 
@@ -38,7 +39,7 @@ mvn -q -B -f eval/pom.xml exec:java -Dexec.mainClass=eval.EnrichmentEval -Dexec.
 
 This is free and needs no key. It compares name-only matching, the headline heuristic and
 the production `RoleClassifier` ([ADR-0039](../docs/adr/0039-free-rule-based-role-classifier.md))
-against the gold labels, and writes `summary.md`. On the first 36 cases, precision on
+against the gold labels, and writes `eval/data/summary.md`. On the first 36 cases, precision on
 "about this actor" was 60% for name-only and 81% for the rules.
 
 `--model claude-sonnet-5` (with `--limit 5` for a pilot) also runs ADR-0038's Claude
@@ -57,3 +58,20 @@ The grading is programmatic, per (case, candidate) link:
 - **Category accuracy:** exact match, also accepting the listed alternates.
 - **Evidence:** the share of quotes that appear verbatim in the article.
 - **Cost and latency**, from each response's `usage` and timing.
+
+## Published data
+
+`eval/data/` holds what the figures were measured on, except the articles' text:
+
+| File | Published | Contents |
+|---|---|---|
+| `cases/gold.jsonl` | Yes | The labels: per case, each candidate actor's role, the category, `borderline`, `labelledBy` |
+| `cases/articles.jsonl` | Yes | Per case: the article's link, source and date, and its candidate actors (Wikidata id, name, description, dates, sitelinks) |
+| `summary.md` | Yes | The results tables, as last generated |
+| `cases/live.jsonl` | **No** (gitignored) | The same cases with each publisher's headline and summary |
+| `runs/` | **No** (gitignored) | Model responses, which quote the articles |
+
+The headlines and summaries belong to their publishers, so they aren't redistributed here.
+The labels and links let anyone inspect what was measured. To re-run the grading, collect
+and label your own cases (sections 1 and 2): without `live.jsonl`, the grader stops with an
+explanation rather than writing empty results.

@@ -101,8 +101,10 @@ actors. Matching is case-sensitive and whole-word, and single-word names are ski
 
 **Labels.** An actor named in the headline is labelled `subject`; one named only in the
 summary is `mentioned`. When two matched actors share a name, only the better-known one is
-kept. On a hand-labelled set of real articles, these rules raised precision on "this
-article is about the actor" from 60% to 81%
+kept. On 36 real articles (55 actor links) labelled by Claude Opus under a written policy,
+these rules raised precision on "this article is about the actor" from 60% to 81%, give or
+take about 13 points on a set this small. The labels and article links are in
+[`eval/data`](eval/data); the articles' text isn't redistributed
 ([ADR-0039](docs/adr/0039-free-rule-based-role-classifier.md),
 [comparison with an LLM-based alternative](docs/news-role-comparison.md)).
 
