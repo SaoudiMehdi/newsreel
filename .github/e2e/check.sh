@@ -300,18 +300,20 @@ fi
 echo "  read API: /api/dead-letters shows it ($(grep -o '"retained":[0-9]*' <<<"$dl_api")); page served"
 
 monitoring="not checked (monitoring profile not started)"
+monitored=false
 PROM=http://127.0.0.1:9090
 if curl -fsS --max-time 5 "$PROM/-/ready" >/dev/null 2>&1; then
   echo "== 10. Monitoring: Prometheus scrapes every service, the dead letter fires its alert (ADR-0045)"
+  monitored=true
   # prom <query>: the first result's value, or nothing. Output captured before parsing.
   prom() {
     local out
     out=$(curl -fsS --max-time 10 -G --data-urlencode "query=$1" "$PROM/api/v1/query" 2>/dev/null) || return 0
     jq -r '.data.result[0].value[1] // empty' <<<"$out"
   }
-  # The 4 application targets (producer, actor-consumer, news-matcher, read-api) are up.
-  all_up() { [[ "$(prom 'count(up{job=~"pipeline|read-api"} == 1)')" == 4 ]]; }
-  if ! wait_for "Prometheus scraping the 4 application services" 120 all_up; then
+  # The 5 targets (producer, actor-consumer, news-matcher, read-api, cassandra-backup) are up.
+  all_up() { [[ "$(prom 'count(up{job=~"pipeline|read-api|backup"} == 1)')" == 5 ]]; }
+  if ! wait_for "Prometheus scraping the 5 services" 120 all_up; then
     curl -fsS "$PROM/api/v1/targets" | jq -r '.data.activeTargets[] | "  \(.labels.instance): \(.health) \(.lastError)"' || true
     exit 1
   fi
@@ -322,7 +324,8 @@ if curl -fsS --max-time 5 "$PROM/-/ready" >/dev/null 2>&1; then
       pipeline_records_dead_lettered_total kafka_consumer_fetch_manager_records_lag_max \
       pipeline_index_refreshes_total pipeline_index_last_success_seconds \
       pipeline_feed_failures_total pipeline_feed_last_success_seconds \
-      http_server_requests_seconds_count; do
+      http_server_requests_seconds_count \
+      backup_last_success_seconds backup_last_failure_seconds backup_process_start_seconds; do
     [[ -n "$(prom "count($metric)")" ]] || missing="$missing $metric"
   done
   if [[ -n "$missing" ]]; then
@@ -369,11 +372,11 @@ if curl -fsS --max-time 5 "$PROM/-/ready" >/dev/null 2>&1; then
     exit 1
   fi
   echo "  Grafana serves the provisioned Pipeline overview dashboard"
-  monitoring="4 services scraped; DeadLetterRecorded fired and reached Alertmanager (Discord: $discord); dashboard provisioned"
+  monitoring="5 services scraped; DeadLetterRecorded fired and reached Alertmanager (Discord: $discord); dashboard provisioned"
 fi
 
 echo "== 11. Health: every long-running service reports healthy (Compose health checks)"
-LONG_RUNNING="kafka cassandra producer actor-consumer news-matcher read-api"
+LONG_RUNNING="kafka cassandra producer actor-consumer news-matcher read-api cassandra-backup"
 health() { # health <service>: its health status, e.g. healthy, starting, unhealthy
   local out
   out=$(docker compose ps --format '{{.Service}} {{.Health}}' 2>/dev/null) || return 0
@@ -389,13 +392,55 @@ if ! wait_for "all long-running services healthy" 180 all_healthy; then
   exit 1
 fi
 
-echo "== 12. Backup and restore: news survives a lost table (ADR-0049)"
+echo "== 12. Backup and restore: news survives a lost table (ADR-0049); a failure is alerted (ADR-0053)"
+# backup_metric <name>: its value from the daily backup container's :9404/metrics, or nothing.
+backup_metric() {
+  local out
+  out=$(docker compose exec -T cassandra-backup bash -c \
+    'exec 3<>/dev/tcp/127.0.0.1/9404 && printf "GET /metrics HTTP/1.0\r\n\r\n" >&3 && cat <&3' 2>/dev/null) || return 0
+  awk -v m="$1" '$1 == m { print $2 }' <<<"$out"
+}
+# archives: how many backups are in ./backups (0 when none; never fails under pipefail).
+archives() { { find backups -maxdepth 1 -name 'newsreel-*.tar.gz' 2>/dev/null || true; } | wc -l; }
+# A backup that can't reach Cassandra must fail, leave no archive, and be reported.
+archives_before=$(archives)
+if docker compose run --rm -T --no-deps -e CASSANDRA_HOST=no-such-host cassandra-backup now > /dev/null 2>&1; then
+  echo "::error::a backup with Cassandra unreachable reported success"
+  exit 1
+fi
+if [[ "$(archives)" != "$archives_before" ]]; then
+  echo "::error::a failed backup left an archive behind"
+  exit 1
+fi
+last_failed() { awk -v f="$(backup_metric backup_last_failure_seconds)" -v s="$(backup_metric backup_last_success_seconds)" \
+  'BEGIN { exit !(f != "" && s != "" && f > s) }'; }
+if ! wait_for "backup metrics reporting the failure" 60 last_failed; then
+  echo "::error::backup_last_failure_seconds doesn't show the failed backup"
+  exit 1
+fi
+failure_alert="reported in the metrics"
+if [[ "$monitored" == true ]]; then
+  backup_alert() { [[ -n "$(prom 'ALERTS{alertname="BackupFailed", alertstate="firing"}')" ]]; }
+  wait_for "the BackupFailed alert firing in Prometheus" 120 backup_alert
+  failure_alert="BackupFailed fired"
+fi
+echo "  a backup with Cassandra unreachable failed, left no archive, and was $failure_alert"
+
 backup_out=$(docker compose run --rm -T --no-deps cassandra-backup now 2>&1) || true
 echo "  $(grep 'Backup written' <<<"$backup_out" | sed 's#: /backups/#: backups/#')"
 archive=$(ls -t backups/newsreel-*.tar.gz 2>/dev/null | head -1 || true)
 if [[ -z "$archive" ]]; then
   echo "::error::cassandra-backup wrote no archive: $backup_out"
   exit 1
+fi
+recovered() { ! last_failed && [[ "$(backup_metric backup_archives)" -gt "$archives_before" ]]; }
+if ! wait_for "backup metrics showing the new archive" 60 recovered; then
+  echo "::error::the backup metrics still report the failure after a good backup"
+  exit 1
+fi
+if [[ "$monitored" == true ]]; then
+  backup_alert_gone() { ! backup_alert; }
+  wait_for "the BackupFailed alert resolving" 120 backup_alert_gone
 fi
 in_backup=$(( $(tar -xzOf "$archive" ./news.csv | wc -l) - 1 ))
 sample=$(tar -xzOf "$archive" ./news.csv | sed -n 2p | cut -d, -f1)
@@ -423,7 +468,7 @@ if ! wait_for "the $in_backup backed-up articles back in news" 120 restored; the
   echo "::error::the restore didn't bring the news back (news has $(count news) rows, the backup $in_backup)"
   exit 1
 fi
-backup="$in_backup articles ($in_backup_by_day in the daily feed) backed up, tables emptied, all restored"
+backup="a failed backup $failure_alert, then cleared; $in_backup articles ($in_backup_by_day in the daily feed) backed up, tables emptied, all restored"
 
 {
   echo "### End-to-end result"
