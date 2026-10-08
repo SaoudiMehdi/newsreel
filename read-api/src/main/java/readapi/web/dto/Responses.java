@@ -10,6 +10,7 @@ import readapi.domain.model.DiedOn;
 import readapi.domain.model.FeedPage;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
+import readapi.domain.model.SearchResult;
 import readapi.domain.model.Trend;
 
 import java.time.Instant;
@@ -81,10 +82,14 @@ public final class Responses {
         }
     }
 
-    /** Actors whose name matches the query, most notable first. */
-    public record SearchResponse(String query, int count, List<ActorHit> actors) {
-        public static SearchResponse of(String query, List<Actor> actors) {
-            return new SearchResponse(query, actors.size(), actors.stream().map(ActorHit::of).toList());
+    /**
+     * Actors whose name matches the query, most notable first; {@code approximate} when none
+     * matched exactly and these are close spellings (ADR-0054).
+     */
+    public record SearchResponse(String query, boolean approximate, int count, List<ActorHit> actors) {
+        public static SearchResponse of(String query, SearchResult result) {
+            return new SearchResponse(query, result.approximate(), result.actors().size(),
+                    result.actors().stream().map(ActorHit::of).toList());
         }
     }
 

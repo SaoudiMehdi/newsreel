@@ -1,6 +1,7 @@
 package readapi.domain.service;
 
 import readapi.domain.model.Actor;
+import readapi.domain.model.SearchResult;
 import readapi.domain.port.ActorReadStore;
 
 import java.text.Normalizer;
@@ -23,6 +24,9 @@ import java.util.regex.Pattern;
  * Every word of the query must be the start of a word of the name, in any order, ignoring
  * case and accents: "hath", "anne hath" and "hathaway an" all find Anne Hathaway. Results
  * are ranked by notability (Wikipedia sitelinks), then by name.
+ *
+ * When nothing matches, the same search is retried allowing a typo or two per word
+ * (ADR-0054): "hathway" finds Anne Hathaway, and the result is marked approximate.
  */
 public class ActorSearchService {
 
@@ -46,8 +50,56 @@ public class ActorSearchService {
     }
 
     /** At most {@code limit} actors matching {@code query}, most notable first; none for a too-short query. */
-    public List<Actor> search(String query, int limit) {
+    public SearchResult search(String query, int limit) {
         return index.search(words(query), limit);
+    }
+
+    /**
+     * Typos tolerated in a query word when nothing matches exactly: none under 4 letters
+     * ("ann" would match half the index), one up to 7, two from 8.
+     */
+    static int maxTypos(String word) {
+        return word.length() < 4 ? 0 : word.length() < 8 ? 1 : 2;
+    }
+
+    /**
+     * The fewest edits (insertion, deletion, substitution, or swapping two neighbours) that
+     * turn {@code typed} into the start of {@code word}, so a half-typed misspelling matches
+     * too: "hathw" is one edit from "hatha…". Stops early, returning {@code max + 1}, once
+     * no alignment can stay within {@code max}.
+     */
+    static int prefixDistance(String typed, String word, int max) {
+        return prefixDistance(typed, word, max, rows(typed, max));
+    }
+
+    /** Three rows of the distance table, reusable across words for one {@code typed}. */
+    private static int[][] rows(String typed, int max) {
+        return new int[3][typed.length() + max + 1];
+    }
+
+    private static int prefixDistance(String typed, String word, int max, int[][] rows) {
+        // A prefix longer than typed + max letters would need more than max deletions.
+        int n = typed.length(), m = Math.min(word.length(), n + max);
+        int[] before = rows[0], prev = rows[1], cur = rows[2];
+        for (int j = 0; j <= m; j++) prev[j] = j;
+        for (int i = 1; i <= n; i++) {
+            cur[0] = i;
+            int rowMin = cur[0];
+            for (int j = 1; j <= m; j++) {
+                int cost = typed.charAt(i - 1) == word.charAt(j - 1) ? 0 : 1;
+                int d = Math.min(Math.min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + cost);
+                if (i > 1 && j > 1 && typed.charAt(i - 1) == word.charAt(j - 2) && typed.charAt(i - 2) == word.charAt(j - 1)) {
+                    d = Math.min(d, before[j - 2] + 1);
+                }
+                cur[j] = d;
+                rowMin = Math.min(rowMin, d);
+            }
+            if (rowMin > max) return max + 1;
+            int[] t = before; before = prev; prev = cur; cur = t;
+        }
+        int best = Integer.MAX_VALUE;   // the whole query against any prefix of the word
+        for (int j = 0; j <= m; j++) best = Math.min(best, prev[j]);
+        return best;
     }
 
     /**
@@ -93,6 +145,7 @@ public class ActorSearchService {
         final Actor[] actors;
         final String[] words;   // sorted
         final int[] positions;  // positions[i] = the actor that words[i] belongs to
+        final int[] runs;       // where each distinct word starts in words, then words.length
         final Instant builtAt;
         final java.util.Map<String, Actor> byId;
         final java.util.Map<MonthDay, List<Actor>> byDeathDay;  // each list in rank order
@@ -101,6 +154,10 @@ public class ActorSearchService {
             this.actors = actors;
             this.words = words;
             this.positions = positions;
+            List<Integer> starts = new ArrayList<>();
+            for (int i = 0; i < words.length; i++) if (i == 0 || !words[i].equals(words[i - 1])) starts.add(i);
+            starts.add(words.length);
+            this.runs = starts.stream().mapToInt(Integer::intValue).toArray();
             this.builtAt = builtAt;
             java.util.Map<String, Actor> ids = new java.util.HashMap<>(actors.length * 2);
             for (Actor a : actors) ids.put(a.id(), a);
@@ -132,11 +189,20 @@ public class ActorSearchService {
             return new Index(ranked, words, positions, builtAt);
         }
 
-        List<Actor> search(List<String> query, int limit) {
-            if (query.isEmpty() || String.join("", query).length() < MIN_QUERY_LENGTH) return List.of();
+        SearchResult search(List<String> query, int limit) {
+            if (query.isEmpty() || String.join("", query).length() < MIN_QUERY_LENGTH) return SearchResult.NONE;
+            List<Actor> exact = matching(query, limit, false);
+            if (!exact.isEmpty()) return new SearchResult(exact, false);
+            List<Actor> close = matching(query, limit, true);
+            return close.isEmpty() ? SearchResult.NONE : new SearchResult(close, true);
+        }
+
+        /** Actors with a word matching each query word: by prefix, or also within a typo or two. */
+        private List<Actor> matching(List<String> query, int limit, boolean fuzzy) {
             BitSet matches = null;
-            for (String prefix : query) {
-                BitSet forWord = actorsWithWordStarting(prefix);
+            for (String word : query) {
+                BitSet forWord = actorsWithWordStarting(word);
+                if (fuzzy && forWord.isEmpty()) forWord = actorsWithWordNear(word);   // only words with no exact match
                 if (matches == null) matches = forWord; else matches.and(forWord);
                 if (matches.isEmpty()) return List.of();
             }
@@ -147,6 +213,25 @@ public class ActorSearchService {
             }
             return out;
         }
+
+        /**
+         * Actors with a word that starts with something within {@link #maxTypos} edits of
+         * {@code typed}: a scan of the distinct words, only run when nothing matched exactly.
+         */
+        private BitSet actorsWithWordNear(String typed) {
+            BitSet out = new BitSet(actors.length);
+            int max = maxTypos(typed);
+            if (max == 0) return out;
+            int[][] rows = rows(typed, max);
+            for (int r = 0; r + 1 < runs.length; r++) {   // each distinct word once
+                String word = words[runs[r]];
+                if (word.length() >= typed.length() - max && prefixDistance(typed, word, max, rows) <= max) {
+                    for (int j = runs[r]; j < runs[r + 1]; j++) out.set(positions[j]);
+                }
+            }
+            return out;
+        }
+
 
         private BitSet actorsWithWordStarting(String prefix) {
             BitSet out = new BitSet(actors.length);

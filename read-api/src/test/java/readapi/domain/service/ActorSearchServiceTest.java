@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,7 +39,7 @@ class ActorSearchServiceTest {
     }
 
     private List<String> ids(String query) {
-        return search.search(query, 10).stream().map(Actor::id).toList();
+        return search.search(query, 10).actors().stream().map(Actor::id).toList();
     }
 
     @Test
@@ -78,7 +79,7 @@ class ActorSearchServiceTest {
 
     @Test
     void theLimitApplies() {
-        assertEquals(2, search.search("ann", 2).size());
+        assertEquals(2, search.search("ann", 2).actors().size());
     }
 
     @Test
@@ -86,7 +87,7 @@ class ActorSearchServiceTest {
         ActorSearchService fresh = new ActorSearchService(store, Clock.systemUTC());
         assertEquals(0, fresh.size());
         assertNull(fresh.refreshedAt());
-        assertEquals(List.of(), fresh.search("anne", 5));
+        assertEquals(List.of(), fresh.search("anne", 5).actors());
 
         fresh.refresh();
         assertEquals(6, fresh.size());
@@ -95,7 +96,39 @@ class ActorSearchServiceTest {
         store.actors.remove("Q1");
         fresh.refresh();
         // Anne Hathaway is gone; "anne" still starts Anne Bancroft and Annette Bening.
-        assertEquals(List.of("Q2", "Q4"), fresh.search("anne", 5).stream().map(Actor::id).toList());
+        assertEquals(List.of("Q2", "Q4"), fresh.search("anne", 5).actors().stream().map(Actor::id).toList());
+    }
+
+    @Test
+    void aTypoFindsCloseSpellingsOnlyWhenNothingMatchesExactly() {
+        assertEquals(List.of("Q1"), ids("hathway"), "a missing letter");
+        assertEquals(List.of("Q1"), ids("hathawya"), "two letters swapped");
+        assertEquals(List.of("Q1"), ids("hatgaway"), "a wrong letter");
+        assertEquals(List.of("Q1"), ids("anne hathway"), "with an exact word");
+        assertEquals(List.of("Q3"), ids("penelpe"), "accents still ignored");
+        assertEquals(List.of("Q1"), ids("hathw"), "a half-typed misspelling matches the start of a word");
+        assertTrue(search.search("hathway", 10).approximate());
+        assertFalse(search.search("hath", 10).approximate(), "an exact match is never approximate");
+    }
+
+    @Test
+    void shortWordsAndFarSpellingsFindNothing() {
+        assertEquals(List.of(), ids("anx"), "no typos under 4 letters");
+        assertEquals(List.of(), ids("hthwy"), "too many typos for 5 letters");
+        assertEquals(List.of(), ids("anne cruzz hathaway"), "every word must match");
+        assertFalse(search.search("zzzz", 10).approximate());
+    }
+
+    @Test
+    void prefixDistance() {
+        assertEquals(0, ActorSearchService.prefixDistance("hath", "hathaway", 2));
+        assertEquals(1, ActorSearchService.prefixDistance("hathway", "hathaway", 2));
+        assertEquals(1, ActorSearchService.prefixDistance("hathawya", "hathaway", 2), "a swap is one edit");
+        assertEquals(1, ActorSearchService.prefixDistance("schwarzeneger", "schwarzenegger", 2), "a doubled letter typed once");
+        assertEquals(3, ActorSearchService.prefixDistance("xxxxxx", "hathaway", 2), "stops at max + 1");
+        assertEquals(0, ActorSearchService.maxTypos("ann"));
+        assertEquals(1, ActorSearchService.maxTypos("hathway"));
+        assertEquals(2, ActorSearchService.maxTypos("hathaways"));
     }
 
     @Test

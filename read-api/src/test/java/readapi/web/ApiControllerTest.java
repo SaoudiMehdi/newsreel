@@ -228,10 +228,14 @@ class ApiControllerTest {
         mvc.perform(get("/api/search").param("q", "hath"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.query").value("hath"))
+                .andExpect(jsonPath("$.approximate").value(false))
                 .andExpect(jsonPath("$.count").value(1))
                 .andExpect(jsonPath("$.actors[0].idActor").value(SampleData.HATHAWAY))
                 .andExpect(jsonPath("$.actors[0].name").value("Anne Hathaway"));
         mvc.perform(get("/api/search").param("q", "zzz")).andExpect(jsonPath("$.count").value(0));
+        mvc.perform(get("/api/search").param("q", "hathway"))
+                .andExpect(jsonPath("$.approximate").value(true))
+                .andExpect(jsonPath("$.actors[0].idActor").value(SampleData.HATHAWAY));
     }
 
     @Test

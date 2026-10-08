@@ -76,6 +76,8 @@
       list.replaceChildren();
       if (data.actors.length === 0) {
         list.appendChild(el("li", "hint", "No actor matches “" + data.query + "”"));
+      } else if (data.approximate) {
+        list.appendChild(el("li", "hint", "No exact match. Close spellings:"));
       }
       data.actors.forEach(function (a, i) {
         var li = el("li");
