@@ -23,6 +23,11 @@ scrape_configs:
     static_configs:
       - targets: ["read-api:8081"]
 
+  # The daily news backup (ADR-0053): served by ops/cassandra-backup.sh, read from ./backups.
+  - job_name: backup
+    static_configs:
+      - targets: ["cassandra-backup:9404"]
+
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

@@ -12,7 +12,14 @@
 # archives older than BACKUP_KEEP_DAYS are deleted. Copy BACKUP_DIR off the host to survive
 # a lost disk.
 #
-# A failed backup touches BACKUP_DIR/.last-failure.
+# A failed backup touches BACKUP_DIR/.last-failure. In daily mode the script also serves
+# Prometheus metrics on :9404/metrics (ADR-0053), read from BACKUP_DIR itself at each
+# scrape, so manual `now` runs count too and a restart forgets nothing:
+#   backup_last_success_seconds   the newest archive's time, 0 if none
+#   backup_last_failure_seconds   .last-failure's time, 0 if none
+#   backup_last_size_bytes        the newest archive's size
+#   backup_archives               archives kept
+#   backup_process_start_seconds  when daily mode started
 set -euo pipefail
 
 HOST=${CASSANDRA_HOST:-cassandra}
@@ -21,6 +28,7 @@ DIR=${BACKUP_DIR:-/backups}
 KEEP=${BACKUP_KEEP_DAYS:-14}
 AT=${BACKUP_TIMEUTC:-03:00}
 TABLES=(news news_by_actor news_by_day)
+METRICS_PORT=9404
 
 cql() { cqlsh "$HOST" --request-timeout=300 -e "$1"; }
 
@@ -43,6 +51,53 @@ backup_once() {
     "$(($(tar -xzOf "$archive" "./$t.csv" | wc -l) - 1))"; done))"
 }
 
+# Serves the metrics above, computed from DIR at each scrape. Uses the image's python3,
+# which cqlsh needs anyway.
+serve_metrics() {
+  python3 - "$DIR" "$METRICS_PORT" <<'PY'
+import glob, os, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DIR, PORT, STARTED = sys.argv[1], int(sys.argv[2]), time.time()
+
+def stat(path):
+    try:
+        return os.stat(path)
+    except OSError:
+        return None
+
+def metrics():
+    archives = [s for s in map(stat, glob.glob(os.path.join(DIR, "newsreel-*.tar.gz"))) if s]
+    newest = max(archives, key=lambda s: s.st_mtime, default=None)
+    failure = stat(os.path.join(DIR, ".last-failure"))
+    values = [
+        ("backup_last_success_seconds", "Time of the newest backup archive, 0 if none", newest.st_mtime if newest else 0),
+        ("backup_last_failure_seconds", "Time of the last failed backup, 0 if none", failure.st_mtime if failure else 0),
+        ("backup_last_size_bytes", "Size of the newest backup archive", newest.st_size if newest else 0),
+        ("backup_archives", "Backup archives kept", len(archives)),
+        ("backup_process_start_seconds", "When the daily backup loop started", STARTED),
+    ]
+    return "".join(f"# HELP {n} {h}\n# TYPE {n} gauge\n{n} {v}\n" for n, h, v in values)
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/metrics":
+            self.send_error(404)
+            return
+        body = metrics().encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass  # one line per scrape would drown the backup log
+
+ThreadingHTTPServer(("", PORT), Handler).serve_forever()
+PY
+}
+
 restore() {
   local archive=$1 tmp
   tmp=$(mktemp -d)
@@ -56,13 +111,14 @@ restore() {
 
 case "${1:-}" in
   now)
-    # On any failure (set -e exits), leave a marker next to the archives.
+    # On any failure (set -e exits), leave a marker for the metrics and the alert.
     trap 'touch "$DIR/.last-failure"; echo "Backup FAILED at $(date -u +%FT%TZ)" >&2' EXIT
     backup_once
     trap - EXIT ;;
   restore) restore "${2:?usage: cassandra-backup.sh restore <archive>}" ;;
   "")
     echo "Backing up ${TABLES[*]} daily at $AT UTC into $DIR, keeping $KEEP days"
+    serve_metrics &
     while true; do
       now=$(date -u +%s)
       next=$(date -u -d "today $AT" +%s)

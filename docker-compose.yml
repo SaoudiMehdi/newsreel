@@ -254,6 +254,8 @@ services:
   # cqlsh; the script replaces its entrypoint, so no second Cassandra starts. By hand:
   #   docker compose run --rm cassandra-backup now
   #   docker compose run --rm cassandra-backup restore /backups/newsreel-<time>.tar.gz
+  # It serves backup metrics on :9404 (not published), for the BackupFailed and BackupStale
+  # alerts (ADR-0053).
   cassandra-backup:
     image: cassandra:4.1
     logging: *logging
@@ -271,6 +273,7 @@ services:
       schema-init:
         condition: service_completed_successfully
     restart: unless-stopped
+    healthcheck: *metrics-healthcheck
 
   # --- Monitoring (ADR-0045): only with `docker compose --profile monitoring up -d` ----------
   # Prometheus scrapes every service, evaluates monitoring/prometheus/alerts.yml and sends

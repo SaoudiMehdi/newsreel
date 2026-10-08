@@ -157,3 +157,51 @@ tests:
             exp_annotations:
               summary: "More than 5% of read API requests fail"
               action: "docker compose logs read-api (Cassandra or Kafka unreachable?)"
+
+  - name: a failed backup fires until the next good one; a success after an old failure doesn't
+    interval: 1h
+    input_series:
+      # A good backup at t=1h (3600), a failure at t=3h (10800), then a good one at t=5h (18000).
+      - series: 'backup_last_success_seconds{job="backup", instance="cassandra-backup:9404"}'
+        values: "0 3600 3600 3600 3600 18000 18000"
+      - series: 'backup_last_failure_seconds{job="backup", instance="cassandra-backup:9404"}'
+        values: "0 0 0 10800 10800 10800 10800"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: BackupFailed
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: BackupFailed
+        exp_alerts:
+          - exp_labels: { severity: warning, job: backup, instance: "cassandra-backup:9404" }
+            exp_annotations:
+              summary: "The last news backup failed: the newest archive in ./backups is older than the failure"
+              action: "docker compose logs cassandra-backup; then retry: docker compose run --rm cassandra-backup now"
+      - eval_time: 6h
+        alertname: BackupFailed
+        exp_alerts: []
+
+  - name: no good backup for 26 hours fires; a fresh install gets its first day
+    interval: 1h
+    input_series:
+      # Running since t=0; one good backup at t=1h (3600), then none.
+      - series: 'backup_last_success_seconds{job="backup", instance="old"}'
+        values: "0 3600x30"
+      - series: 'backup_process_start_seconds{job="backup", instance="old"}'
+        values: "0x30"
+      # A fresh install started at t=10h (36000) with no backup yet.
+      - series: 'backup_last_success_seconds{job="backup", instance="fresh"}'
+        values: "0x30"
+      - series: 'backup_process_start_seconds{job="backup", instance="fresh"}'
+        values: "36000x30"
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: BackupStale
+        exp_alerts: []
+      - eval_time: 28h
+        alertname: BackupStale
+        exp_alerts:
+          - exp_labels: { severity: critical, job: backup, instance: old }
+            exp_annotations:
+              summary: "No news backup has succeeded for more than 26 hours"
+              action: "docker compose logs cassandra-backup; check the disk under ./backups (BACKUP_DIR)"

@@ -80,3 +80,23 @@ groups:
         annotations:
           summary: "More than 5% of read API requests fail"
           action: "docker compose logs read-api (Cassandra or Kafka unreachable?)"
+
+      # ADR-0053: the daily news backup, the one dataset that can't be fetched again (ADR-0049).
+      # A stopped backup container is ServiceDown (job "backup").
+      - alert: BackupFailed
+        expr: backup_last_failure_seconds > backup_last_success_seconds
+        labels:
+          severity: warning
+        annotations:
+          summary: "The last news backup failed: the newest archive in ./backups is older than the failure"
+          action: "docker compose logs cassandra-backup; then retry: docker compose run --rm cassandra-backup now"
+
+      - alert: BackupStale
+        expr: |
+          time() - backup_last_success_seconds > 26 * 3600
+            and time() - backup_process_start_seconds > 26 * 3600
+        labels:
+          severity: critical
+        annotations:
+          summary: "No news backup has succeeded for more than 26 hours"
+          action: "docker compose logs cassandra-backup; check the disk under ./backups (BACKUP_DIR)"
