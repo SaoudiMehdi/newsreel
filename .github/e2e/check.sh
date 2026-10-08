@@ -371,7 +371,11 @@ if curl -fsS --max-time 5 "$PROM/-/ready" >/dev/null 2>&1; then
     echo "::error::Grafana didn't provision the Pipeline overview dashboard"
     exit 1
   fi
-  echo "  Grafana serves the provisioned Pipeline overview dashboard"
+  if ! jq -e '[.dashboard.panels[] | select(.type == "row" and (.title | startswith("News backup")))] | length == 1' <<<"$dashboard" >/dev/null; then
+    echo "::error::the Pipeline overview dashboard has no News backup row (ADR-0053)"
+    exit 1
+  fi
+  echo "  Grafana serves the provisioned Pipeline overview dashboard, with its News backup row"
   monitoring="5 services scraped; DeadLetterRecorded fired and reached Alertmanager (Discord: $discord); dashboard provisioned"
 fi
 
