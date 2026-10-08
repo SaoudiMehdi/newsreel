@@ -247,6 +247,29 @@ if ! grep -q "<title>Latest News &middot; Newsreel</title>" <<<"$news_page"; the
 fi
 echo "  latest news: $(jq -r '.news[0].title' <<<"$feed" | cut -c1-60)…; trending: $(jq -r '[.actors[:3][] | .name] | join(", ")' <<<"$trending")"
 
+# Release 3 (ADR-0052): who died on this day, from the search index (built above). Some
+# days of the full index could have no deaths, so a whole week is checked.
+died_week=0
+for offset in 0 1 2 3 4 5 6; do
+  d=$(date -u -d "+$offset day" +%m-%d)
+  otd=$(curl -fsS --max-time 10 "$API/api/on-this-day?date=$d&limit=3" || true)
+  if ! jq -e --arg d "$d" '.date == $d and (.actors | all(.deathDate != null and .yearsAgo >= 0))' <<<"$otd" >/dev/null 2>&1; then
+    echo "::error::/api/on-this-day?date=$d is malformed: $otd"
+    exit 1
+  fi
+  died_week=$((died_week + $(jq '.diedThatDay' <<<"$otd")))
+done
+if [[ "$died_week" -lt 1 ]]; then
+  echo "::error::/api/on-this-day found nobody who died over 7 days"
+  exit 1
+fi
+otd_page=$(curl -fsS --max-time 10 "$API/on-this-day" || true)
+if ! grep -q "<title>On This Day &middot; Newsreel</title>" <<<"$otd_page"; then
+  echo "::error::the On this day page /on-this-day wasn't served"
+  exit 1
+fi
+echo "  on this day: $died_week actors died over the next 7 dates; today, $(curl -fsS "$API/api/on-this-day?limit=1" | jq -r '.actors[0].name // "nobody"') first"
+
 echo "== 9. Dead letters: an unprocessable record lands in DeadLetterTopic with why (ADR-0044)"
 echo "e2e-poison:{this is not json" | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
   --bootstrap-server localhost:9092 --topic NewsTopic --property parse.key=true --property key.separator=:
