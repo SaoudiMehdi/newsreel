@@ -11,6 +11,8 @@
 # Each backup is one newsreel-<UTC time>.tar.gz in BACKUP_DIR, holding one CSV per table;
 # archives older than BACKUP_KEEP_DAYS are deleted. Copy BACKUP_DIR off the host to survive
 # a lost disk.
+#
+# A failed backup touches BACKUP_DIR/.last-failure.
 set -euo pipefail
 
 HOST=${CASSANDRA_HOST:-cassandra}
@@ -33,7 +35,8 @@ backup_once() {
     cql "COPY $KS.$t TO '$tmp/$t.csv' WITH HEADER = TRUE" > /dev/null
   done
   # Written to a temporary name, then renamed: a half-written archive is never left behind.
-  tar -czf "$archive.part" -C "$tmp" . && mv "$archive.part" "$archive"
+  tar -czf "$archive.part" -C "$tmp" .
+  mv "$archive.part" "$archive"
   rm -rf "$tmp"
   find "$DIR" -maxdepth 1 -name 'newsreel-*.tar.gz' -mtime +"$KEEP" -delete
   echo "Backup written: $archive ($(for t in "${TABLES[@]}"; do printf '%s %s rows; ' "$t" \
@@ -52,7 +55,11 @@ restore() {
 }
 
 case "${1:-}" in
-  now)     backup_once ;;
+  now)
+    # On any failure (set -e exits), leave a marker next to the archives.
+    trap 'touch "$DIR/.last-failure"; echo "Backup FAILED at $(date -u +%FT%TZ)" >&2' EXIT
+    backup_once
+    trap - EXIT ;;
   restore) restore "${2:?usage: cassandra-backup.sh restore <archive>}" ;;
   "")
     echo "Backing up ${TABLES[*]} daily at $AT UTC into $DIR, keeping $KEEP days"
@@ -61,7 +68,9 @@ case "${1:-}" in
       next=$(date -u -d "today $AT" +%s)
       (( next > now )) || next=$(date -u -d "tomorrow $AT" +%s)
       sleep $(( next - now ))
-      backup_once || echo "Backup FAILED at $(date -u +%FT%TZ)" >&2
+      # A separate process: set -e is ignored in a function called on the left of ||, so
+      # calling backup_once here would carry on past a failed COPY and archive a partial backup.
+      bash "$0" now || true
     done ;;
   *) echo "usage: cassandra-backup.sh [now | restore <archive>]" >&2; exit 2 ;;
 esac
