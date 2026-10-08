@@ -94,6 +94,7 @@ feed into.
 | [0048](0048-cassandra-driver-4.md) | Move the pipeline to the Cassandra Java driver 4.x | **Accepted** — implements 0030 with changes (0030 not edited) |
 | [0049](0049-daily-news-backup.md) | Back up the news tables daily, and test the restore in CI | **Accepted** — the only data that can't be rebuilt |
 | [0050](0050-actor-search-and-ui-release-1.md) | Search actors from an in-memory index, and add actor, week and about pages | **Accepted** — UI release 1; no pipeline change |
+| [0051](0051-latest-news-feed-and-trending.md) | A cross-actor news feed and trending actors, from a news_by_day table | **Accepted** — UI release 2; NewsMatcher writes one more table |
 
 ### Proposed — not implemented
 

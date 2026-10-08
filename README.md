@@ -19,7 +19,7 @@ No API key or paid service is needed.
 Wikidata (QLever) ─IndexSync, daily─▶ ActorTopic (compacted) ─▶ ActorConsumer ─▶ actors, actors_by_birthday ─┐
                                             │                                                                │
                                             └─▶ name index (in memory) ─┐                                    ├─▶ read-api ─▶ page + JSON
-RSS feeds ─FeedPoller, every 15 min─▶ NewsTopic ──────────────────▶ NewsMatcher ─▶ news, news_by_actor ───────┘
+RSS feeds ─FeedPoller, every 15 min─▶ NewsTopic ──────────────────▶ NewsMatcher ─▶ news (+ by actor, by day) ─┘
                                                                          │
                                                   unprocessable records ─┴─▶ DeadLetterTopic ─▶ alert, replay
 ```
@@ -111,6 +111,7 @@ article is about the actor" from 60% to 81%
 | Page | Shows |
 |---|---|
 | `/` | **Born Today**: actors born on a day, most notable first, with their latest news |
+| `/news` | **Latest news**: every matched article, newest first, with the actors it names, and who is trending this week ([ADR-0051](docs/adr/0051-latest-news-feed-and-trending.md)) |
 | `/week` | **Birthdays this week**: seven days, the most notable actors of each day |
 | `/actors/{id}` | **An actor**: profile, links to Wikidata, IMDb and TMDB, and their full news timeline (about them, or mentions) |
 | `/about` | What Newsreel is and how it works, with live figures |
@@ -122,6 +123,8 @@ article is about the actor" from 60% to 81%
 |---|---|
 | `GET /api/born-today?date=MM-DD&inNews=true&limit=50&newsPerActor=3` | Born Today. `date` defaults to today (UTC) |
 | `GET /api/birthdays?from=MM-DD&days=7&perDay=8` | Consecutive days of birthdays, most notable first, without news |
+| `GET /api/news?before=…&limit=20` | The latest news across all actors, newest first, each with its actors (id, current name, role); `next` is the following page's `before` |
+| `GET /api/trending?days=7&limit=10` | The actors most in the news over the last days: articles about them count double |
 | `GET /api/search?q=anne+hath&limit=8` | Actors by name: each word starts a word of the name, in any order, ignoring case and accents; most notable first ([ADR-0050](docs/adr/0050-actor-search-and-ui-release-1.md)) |
 | `GET /api/actors/{id}` | One actor by Wikidata id (e.g. `Q36301`), typed: dates, age, sitelinks, and IMDb and TMDB ids when known |
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first. `next` is the following page's `before` |
@@ -147,6 +150,7 @@ Keyspace `newsreel`. Each table is designed for one query
 | `actors_by_birthday` | `((monthDay), sitelinks DESC, idActor)` | Actors born on a day, most notable first |
 | `news` | `(id)`, the SHA-256 of the link | An article. Only articles that matched at least one actor are stored |
 | `news_by_actor` | `((idActor), publishedAt DESC, newsId)` | An actor's latest news, each with its `role` |
+| `news_by_day` | `((day), publishedAt DESC, newsId)` | The latest news across all actors, one partition per UTC day, with the actors each article names ([ADR-0051](docs/adr/0051-latest-news-feed-and-trending.md)) |
 
 | Kafka topic | Key | Producer → consumers |
 |---|---|---|
@@ -220,7 +224,7 @@ docker compose run --rm actor-consumer DeadLetterReplayer --topic NewsTopic --si
 ### Backups
 
 The news history is the only data that can't be fetched again: feeds only show their
-latest items. The `cassandra-backup` service exports `news` and `news_by_actor` every day
+latest items. The `cassandra-backup` service exports `news`, `news_by_actor` and `news_by_day` every day
 at 03:00 UTC into `./backups/newsreel-<time>.tar.gz` (CSV inside), and keeps 14 days
 ([ADR-0049](docs/adr/0049-daily-news-backup.md)). Every end-to-end run empties the tables
 and restores them from a fresh backup, so restoring is known to work.

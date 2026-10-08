@@ -252,7 +252,7 @@ ActorConsumer / NewsMatcher   (main + shutdown hook → consumer.wakeup())
 | Component | Role |
 |---|---|
 | `ActorConsumer` | Upsert `actors`, writing only the fields a record carries; keep `actors_by_birthday` in step, deleting the stale row when the birth date or sitelinks change; a tombstone deletes both rows ([ADR-0042](adr/0042-delta-index-sync.md)) |
-| `NewsMatcher` | Match title and summary; store matched articles in `news` and one `news_by_actor` row per actor. Unmatched articles stay in Kafka only |
+| `NewsMatcher` | Match title and summary; store matched articles in `news`, one `news_by_actor` row per actor, and one `news_by_day` row for the cross-actor feed ([ADR-0051](adr/0051-latest-news-feed-and-trending.md)). Unmatched articles stay in Kafka only |
 | `NameIndex`, `Tokens` | Every run of 2–6 consecutive tokens is looked up, so cost grows with the article, not with the ~80k names. Case-sensitive, whole-word; single-word names skipped |
 | `RoleClassifier` | `subject` if named in the title, otherwise `mentioned`; of matched actors sharing a name, keep the one with most sitelinks ([ADR-0039](adr/0039-free-rule-based-role-classifier.md)) |
 | `ActorIndexLoader` | Replay the compacted `ActorTopic` into `NameIndex` without a consumer group, signal ready when caught up, then apply updates and tombstones |
@@ -279,9 +279,9 @@ Layered, with dependencies pointing inwards ([ADR-0043](adr/0043-read-api-and-pa
 
 | Layer | Contents |
 |---|---|
-| `domain/` | Plain Java, no Spring or Cassandra: models (with the age rule), the `ActorReadStore` and `DeadLetterReader` ports, and the services, including `ActorSearchService`, the in-memory name index ([ADR-0050](adr/0050-actor-search-and-ui-release-1.md)) |
+| `domain/` | Plain Java, no Spring or Cassandra: models (with the age rule), the `ActorReadStore` and `DeadLetterReader` ports, and the services, including `ActorSearchService`, the in-memory name index ([ADR-0050](adr/0050-actor-search-and-ui-release-1.md)), and `NewsFeedService`, the cross-actor feed and trending ([ADR-0051](adr/0051-latest-news-feed-and-trending.md)) |
 | `infrastructure/` | `CassandraActorReadStore` (explicit CQL, driver 4.x; `text` columns typed once, unparseable → `null`), `KafkaDeadLetterReader` (newest records, no consumer group), `SearchIndexRefresher` (rebuilds the search index every 15 minutes), Spring wiring |
-| `web/` | Controllers, response DTOs, JSON errors (`400`/`404`/`405`), security headers, page routes (`/actors/{Q-id}`, `/week`, `/about`) |
+| `web/` | Controllers, response DTOs, JSON errors (`400`/`404`/`405`), security headers, page routes (`/actors/{Q-id}`, `/news`, `/week`, `/about`) |
 | `static/` | The pages: plain HTML, CSS and JavaScript, no build step. Shared `site.css` and `site.js` (header, search box, safe DOM helpers); one small script per page; no inline code (strict CSP) |
 
 It runs on virtual threads. Actuator serves `/health` on the public port and `/prometheus`
@@ -352,7 +352,7 @@ sequenceDiagram
         NM->>K: poll NewsTopic
         Note over NM: match(title) ∪ match(summary), label subject / mentioned
         alt at least one actor
-            NM->>CASS: insert news_by_actor (one row per actor), then news
+            NM->>CASS: insert news_by_actor (one row per actor), then news, then news_by_day
         end
         NM->>K: commitSync(offset + 1)
     end
@@ -377,7 +377,7 @@ Compose orders the one-shot jobs:
 | Sources | Wikidata (via QLever), RSS feeds | External | Actor index, news |
 | Event log | `ActorTopic` (compacted), `NewsTopic`, `DeadLetterTopic` | Compacted / broker default / 30 days | The index itself; the replay window for re-matching; failed records |
 | Serving | Cassandra `newsreel` | Unlimited, RF=1 | Single-partition reads |
-| Backup | `./backups/newsreel-<time>.tar.gz`: CSV of `news` and `news_by_actor` | Daily, 14 days, on the same host until copied off | The one dataset that can't be fetched again ([ADR-0049](adr/0049-daily-news-backup.md)) |
+| Backup | `./backups/newsreel-<time>.tar.gz`: CSV of `news`, `news_by_actor` and `news_by_day` | Daily, 14 days, on the same host until copied off | The one dataset that can't be fetched again ([ADR-0049](adr/0049-daily-news-backup.md)) |
 
 ### 6.2 Tables and the queries they serve
 
@@ -387,6 +387,7 @@ Compose orders the one-shot jobs:
 | `actors_by_birthday` | `monthDay` (`MM-DD`) | `sitelinks DESC`, `idActor` | Actors born on a day, most notable first |
 | `news` | `id` (SHA-256 of the link) | — | An article; matched articles only |
 | `news_by_actor` | `idActor` | `publishedAt DESC`, `newsId` | An actor's latest news, each row with its `role` (`subject` / `mentioned`) |
+| `news_by_day` | `day` (UTC, `YYYY-MM-DD`) | `publishedAt DESC`, `newsId` | The latest news across all actors, and trending; `actors` lists the ids and roles of the actors named ([ADR-0051](adr/0051-latest-news-feed-and-trending.md)) |
 
 **"Born today"** is one read of `actors_by_birthday`, plus one `news_by_actor` read per
 actor shown.
