@@ -99,6 +99,7 @@ feed into.
 | [0053](0053-backup-metrics-and-alerts.md) | Expose the news backup's state as metrics, and alert on a failed or missing backup | **Accepted** — closes 0049's "logged, not alerted" (0049 not edited) |
 | [0054](0054-typo-tolerant-search.md) | Tolerate typos in actor search, only when nothing matches exactly | **Accepted** — extends 0050 (not edited) |
 | [0055](0055-trending-favours-recent-and-unusual-news.md) | Score trending by recent news, relative to each actor's usual amount | **Accepted** — replaces 0051's plain count (0051 not edited) |
+| [0056](0056-stable-article-time-and-tie-safe-paging.md) | Keep each article's first stored time, and page news by (publishedAt, newsId) | **Accepted** — makes 0009's convergence hold for re-published articles; amends 0036, 0043 and 0051 (not edited) |
 
 ### Proposed — not implemented
 

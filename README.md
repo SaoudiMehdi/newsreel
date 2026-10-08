@@ -71,7 +71,9 @@ Then open **http://localhost:8080/** to see the **Born Today** page.
   Cassandra can be rebuilt from it. A downstream failure costs a replay, never a re-fetch.
 - **At-least-once delivery, made safe by idempotent writes.** Offsets are committed only
   after the Cassandra write. Every write is an upsert on a stable key, so a replay
-  converges to the same rows ([ADR-0009](docs/adr/0009-at-least-once-with-idempotent-upserts.md)).
+  converges to the same rows ([ADR-0009](docs/adr/0009-at-least-once-with-idempotent-upserts.md)). An
+  article keeps the time it was first stored under, so a re-published copy converges too
+  ([ADR-0056](docs/adr/0056-stable-article-time-and-tie-safe-paging.md)).
 - **No record is silently lost.**
   - A Cassandra failure pauses and retries the partition.
   - A record that can never be processed goes to `DeadLetterTopic` with its error, raises
@@ -125,11 +127,11 @@ article is about the actor" from 60% to 81%
 | `GET /api/born-today?date=MM-DD&inNews=true&limit=50&newsPerActor=3` | Born Today. `date` defaults to today (UTC) |
 | `GET /api/birthdays?from=MM-DD&days=7&perDay=8` | Consecutive days of birthdays, most notable first, without news |
 | `GET /api/on-this-day?date=MM-DD&limit=50` | Actors who died on a day, most notable first, with `ageAtDeath` and `yearsAgo`. `date` defaults to today (UTC) |
-| `GET /api/news?before=…&limit=20` | The latest news across all actors, newest first, each with its actors (id, current name, role); `next` is the following page's `before` |
+| `GET /api/news?before=…&limit=20` | The latest news across all actors, newest first, each with its actors (id, current name, role); `next` is the following page's `before`: the last article's time and id, so articles sharing a second are never skipped ([ADR-0056](docs/adr/0056-stable-article-time-and-tie-safe-paging.md)) |
 | `GET /api/trending?days=7&limit=10` | The actors trending over the last days: articles about them count double, newer ones more, and an actor's usual amount of news less ([ADR-0055](docs/adr/0055-trending-favours-recent-and-unusual-news.md)) |
 | `GET /api/search?q=anne+hath&limit=8` | Actors by name: each word starts a word of the name, in any order, ignoring case and accents; most notable first ([ADR-0050](docs/adr/0050-actor-search-and-ui-release-1.md)). With no exact match, close spellings, marked `approximate` ([ADR-0054](docs/adr/0054-typo-tolerant-search.md)) |
 | `GET /api/actors/{id}` | One actor by Wikidata id (e.g. `Q36301`), typed: dates, age, sitelinks, and IMDb and TMDB ids when known |
-| `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first. `next` is the following page's `before` |
+| `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first. `next` is the following page's `before`, as for `/api/news` |
 | `GET /api/news/{id}` | One article |
 | `GET /api/status` | The search index's size and age, and today's date |
 | `GET /dead-letters.html`, `GET /api/dead-letters?topic=&limit=` | Records the pipeline couldn't process: origin, error, payload, and how to replay them |

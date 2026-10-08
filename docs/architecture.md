@@ -356,7 +356,7 @@ sequenceDiagram
         NM->>K: poll NewsTopic
         Note over NM: match(title) ∪ match(summary), label subject / mentioned
         alt at least one actor
-            NM->>CASS: insert news_by_actor (one row per actor), then news, then news_by_day
+            NM->>CASS: read news.publishedAt if stored, then insert news, news_by_actor (one row per actor), news_by_day
         end
         NM->>K: commitSync(offset + 1)
     end
@@ -425,6 +425,14 @@ record twice yields the same rows. This is the load-bearing property of the desi
 it is why exactly-once machinery is unnecessary
 ([ADR-0009](adr/0009-at-least-once-with-idempotent-upserts.md)).
 
+One key column isn't an id: `publishedAt` orders `news_by_actor` and `news_by_day`. An undated
+feed item is stamped with its fetch time, and an Atom entry can change its `<updated>`, so a
+copy re-published after a producer restart could carry a new time and add rows. NewsMatcher
+therefore reuses the time already stored in `news` for that article id, and writes `news`
+first so the time is fixed before any row depends on it. Pages of news continue after the
+last row's `(publishedAt, newsId)`, so articles that share a second are neither skipped nor
+repeated ([ADR-0056](adr/0056-stable-article-time-and-tie-safe-paging.md)).
+
 <!-- Old anchor kept on purpose: ADRs 0006, 0009, 0018 and 0022 link to it, and ADR files are never edited. -->
 <a id="72-where-the-guarantee-breaks-restart"></a>
 
@@ -490,7 +498,7 @@ Alerts are those of [`monitoring/prometheus/alerts.yml`](../monitoring/prometheu
 | Cassandra's disk lost | Actors rebuilt with `IndexSync --full`; news restored from the last daily backup ([ADR-0049](adr/0049-daily-news-backup.md)) | — | Up to a day of news, mostly replayable from `NewsTopic`; all of it if the backups weren't copied off the host |
 | Kafka down | Producer sends fail after retries; consumers wait | `ServiceDown` on dependants, lag | Articles from a missed poll reappear in the next one while still in the feed |
 | Consumer restart or rebalance | Resumes from the committed offset | — | Duplicates, absorbed by the upsert |
-| `FeedPoller` restart | Its in-memory "already published" set is empty, so current feed items are published again | — | Duplicates, absorbed by the upsert |
+| `FeedPoller` restart | Its in-memory "already published" set is empty, so current feed items are published again | — | Duplicates, absorbed by the upsert: an article keeps its first stored time ([ADR-0056](adr/0056-stable-article-time-and-tie-safe-paging.md)) |
 | Read API errors | 5xx responses | `ReadApiErrors` (> 5% for 10 min) | — |
 
 ---
