@@ -11,9 +11,9 @@ import readapi.domain.model.Actor;
 import readapi.domain.model.Article;
 import readapi.domain.model.FeedItem;
 import readapi.domain.model.NewsLink;
+import readapi.domain.model.PageCursor;
 import readapi.domain.port.ActorReadStore;
 
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.MonthDay;
 import java.time.format.DateTimeFormatter;
@@ -26,9 +26,10 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * {@link ActorReadStore} over the serving tables, on the CqlSession Spring Boot configures
- * from {@code spring.cassandra.*} (keyspace and LOCAL_ONE included). Every method is one
- * prepared single-partition or point read, so the API can't express a query the data model
- * doesn't support (ADR-0043). Explicit CQL rather than Spring Data repositories keeps that
+ * from {@code spring.cassandra.*} (keyspace and LOCAL_ONE included). Every method is made of
+ * prepared single-partition or point reads, so the API can't express a query the data model
+ * doesn't support (ADR-0043). The one exception is {@link #allActors()}, the documented full
+ * scan behind the in-memory search index (ADR-0050). Explicit CQL rather than Spring Data repositories keeps that
  * visible. Stored text becomes typed values here ({@link TextValues}).
  */
 @Repository
@@ -41,10 +42,12 @@ class CassandraActorReadStore implements ActorReadStore {
     private final PreparedStatement bornOn;
     private final PreparedStatement latestNews;
     private final PreparedStatement newsBefore;
+    private final PreparedStatement newsSameSecond;
     private final PreparedStatement actor;
     private final PreparedStatement article;
     private final PreparedStatement newsOn;
     private final PreparedStatement newsOnBefore;
+    private final PreparedStatement newsOnSameSecond;
 
     CassandraActorReadStore(CqlSession session) {
         this.session = session;
@@ -52,11 +55,15 @@ class CassandraActorReadStore implements ActorReadStore {
         latestNews = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor WHERE idActor = ? LIMIT ?");
         newsBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor "
                 + "WHERE idActor = ? AND publishedAt < ? LIMIT ?");
+        newsSameSecond = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor "
+                + "WHERE idActor = ? AND publishedAt = ? AND newsId > ? LIMIT ?");
         actor = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, imdbId, tmdbId FROM actors WHERE idActor = ?");
         article = session.prepare("SELECT id, title, summary, link, source, publishedAt FROM news WHERE id = ?");
         newsOn = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day WHERE day = ? LIMIT ?");
         newsOnBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day "
                 + "WHERE day = ? AND publishedAt < ? LIMIT ?");
+        newsOnSameSecond = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day "
+                + "WHERE day = ? AND publishedAt = ? AND newsId > ? LIMIT ?");
     }
 
     @Override
@@ -91,10 +98,15 @@ class CassandraActorReadStore implements ActorReadStore {
     }
 
     @Override
-    public List<NewsLink> news(String actorId, int limit, Instant before) {
-        return links(session.execute(before == null
-                ? latestNews.bind(actorId, limit)
-                : newsBefore.bind(actorId, TextValues.text(before), limit)));
+    public List<NewsLink> news(String actorId, int limit, PageCursor before) {
+        if (before == null) return links(session.execute(latestNews.bind(actorId, limit)));
+        String at = TextValues.text(before.publishedAt());
+        List<NewsLink> out = new ArrayList<>();
+        if (before.newsId() != null) {   // the rest of the cursor's own second (ADR-0056)
+            out.addAll(links(session.execute(newsSameSecond.bind(actorId, at, before.newsId(), limit))));
+        }
+        if (out.size() < limit) out.addAll(links(session.execute(newsBefore.bind(actorId, at, limit - out.size()))));
+        return out;
     }
 
     @Override
@@ -106,11 +118,22 @@ class CassandraActorReadStore implements ActorReadStore {
     }
 
     @Override
-    public List<FeedItem> newsOn(LocalDate day, int limit, Instant before) {
+    public List<FeedItem> newsOn(LocalDate day, int limit, PageCursor before) {
+        if (before == null) return feedItems(session.execute(newsOn.bind(day.toString(), limit)));
+        String at = TextValues.text(before.publishedAt());
         List<FeedItem> out = new ArrayList<>();
-        for (Row r : session.execute(before == null
-                ? newsOn.bind(day.toString(), limit)
-                : newsOnBefore.bind(day.toString(), TextValues.text(before), limit))) {
+        if (before.newsId() != null) {   // the rest of the cursor's own second (ADR-0056)
+            out.addAll(feedItems(session.execute(newsOnSameSecond.bind(day.toString(), at, before.newsId(), limit))));
+        }
+        if (out.size() < limit) {
+            out.addAll(feedItems(session.execute(newsOnBefore.bind(day.toString(), at, limit - out.size()))));
+        }
+        return out;
+    }
+
+    private static List<FeedItem> feedItems(Iterable<Row> rows) {
+        List<FeedItem> out = new ArrayList<>();
+        for (Row r : rows) {
             out.add(new FeedItem(r.getString("newsId"), TextValues.instant(r.getString("publishedAt")),
                     r.getString("title"), r.getString("link"), r.getString("source"),
                     TextValues.actorRefs(r.getString("actors"))));

@@ -108,9 +108,13 @@ class ApiControllerTest {
     void actorNewsPagesWithTheNextCursor() throws Exception {
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/news").param("limit", "2"))
                 .andExpect(jsonPath("$.count").value(2))
-                .andExpect(jsonPath("$.next").value("2026-10-03T10:00:00Z"));
+                // ADR-0056: the cursor is the last row's time and news id.
+                .andExpect(jsonPath("$.next").value("2026-10-03T10:00:00Z~" + SampleData.newsId("3")));
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/news").param("limit", "2")
-                        .param("before", "2026-10-03T10:00:00Z"))
+                        .param("before", "2026-10-03T10:00:00Z~" + SampleData.newsId("3")))
+                .andExpect(jsonPath("$.news[0].title").value("Title 2"));
+        mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/news").param("limit", "2")
+                        .param("before", "2026-10-03T10:00:00Z"))   // a bare time still works
                 .andExpect(jsonPath("$.news[0].title").value("Title 2"));
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/news").param("role", "subject"))
                 .andExpect(jsonPath("$.count").value(2))
@@ -328,6 +332,9 @@ class ApiControllerTest {
         mvc.perform(get("/api/news").param("limit", "0")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/news").param("limit", "51")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/news").param("before", "yesterday")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/news").param("before", "2026-10-04T10:00:00Z~not-a-news-id")).andExpect(status().isBadRequest());
+        // A far-off year parses as an instant but has no UTC day: 400, not 500.
+        mvc.perform(get("/api/news").param("before", "+1000000000-01-01T00:00:00Z")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/trending").param("days", "15")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/trending").param("limit", "0")).andExpect(status().isBadRequest());
     }

@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import readapi.domain.model.PageCursor;
 import readapi.domain.model.Role;
 import readapi.domain.service.ActorSearchService;
 import readapi.domain.service.ActorService;
@@ -42,6 +43,9 @@ class ApiController {
     private static final Pattern ACTOR_ID = Pattern.compile("Q\\d{1,12}"); // a Wikidata item id (ADR-0046)
     private static final Pattern NEWS_ID = Pattern.compile("[0-9a-f]{64}");
     private static final int MAX_QUERY_LENGTH = 60;
+    private static final Instant EARLIEST = Instant.parse("1970-01-01T00:00:00Z"), LATEST = Instant.parse("9999-12-31T23:59:59Z");
+    private static final String BEFORE_FORMAT =
+            "before must be the next value of the previous page, or a timestamp such as 2026-10-04T08:00:00Z";
 
     private final BornTodayService bornToday;
     private final ActorService actors;
@@ -101,7 +105,7 @@ class ApiController {
     @GetMapping("/news")
     FeedResponse news(@RequestParam(required = false) String before,
                       @RequestParam(required = false) String limit) {
-        return FeedResponse.of(feed.latest(instant(before), intParam("limit", limit, 20, 1, 50)), search::byId);
+        return FeedResponse.of(feed.latest(cursor(before), intParam("limit", limit, 20, 1, 50)), search::byId);
     }
 
     /** The actors most in the news over the last {@code days} days (ADR-0051). */
@@ -130,7 +134,7 @@ class ApiController {
                                 @RequestParam(required = false) String limit,
                                 @RequestParam(required = false) String before) {
         requireActorId(id);
-        return ActorNewsResponse.of(id, actors.news(id, role(role), intParam("limit", limit, 20, 1, 100), instant(before)));
+        return ActorNewsResponse.of(id, actors.news(id, role(role), intParam("limit", limit, 20, 1, 100), cursor(before)));
     }
 
     @GetMapping("/news/{id}")
@@ -160,13 +164,23 @@ class ApiController {
         };
     }
 
-    private static Instant instant(String value) {
+    /**
+     * A page cursor (ADR-0056): the {@code next} value of the previous page,
+     * "2026-10-04T08:00:00Z~<newsId>", or just a time for everything strictly before it.
+     */
+    private static PageCursor cursor(String value) {
         if (value == null) return null;
+        String id = PageCursor.idPart(value);
+        if (id != null && !NEWS_ID.matcher(id).matches()) throw badRequest(BEFORE_FORMAT);
+        Instant at;
         try {
-            return DateTimeFormatter.ISO_INSTANT.parse(value, Instant::from);
+            at = DateTimeFormatter.ISO_INSTANT.parse(PageCursor.timePart(value), Instant::from);
         } catch (DateTimeParseException e) {
-            throw badRequest("before must be a publishedAt timestamp, e.g. 2026-10-04T08:00:00Z");
+            throw badRequest(BEFORE_FORMAT);
         }
+        // Far-off years parse, but have no UTC day to start from: a 400, not a 500.
+        if (at.isBefore(EARLIEST) || at.isAfter(LATEST)) throw badRequest(BEFORE_FORMAT);
+        return new PageCursor(at, id);
     }
 
     private static void requireActorId(String id) {

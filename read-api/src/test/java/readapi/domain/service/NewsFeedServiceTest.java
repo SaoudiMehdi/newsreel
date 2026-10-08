@@ -3,6 +3,7 @@ package readapi.domain.service;
 import org.junit.jupiter.api.Test;
 import readapi.domain.model.FeedItem;
 import readapi.domain.model.FeedPage;
+import readapi.domain.model.PageCursor;
 import readapi.domain.model.Role;
 import readapi.domain.model.Trend;
 import readapi.domain.port.InMemoryActorReadStore;
@@ -56,11 +57,25 @@ class NewsFeedServiceTest {
 
         FeedPage first = feed.latest(null, 3);
         assertEquals(List.of("2026-10-08T10:00:00Z", "2026-10-08T09:00:00Z", "2026-10-06T23:00:00Z"), times(first));
-        assertEquals(Instant.parse("2026-10-06T23:00:00Z"), first.next());
+        assertEquals(Instant.parse("2026-10-06T23:00:00Z"), first.next().publishedAt());
 
         FeedPage second = feed.latest(first.next(), 3);
         assertEquals(List.of("2026-10-06T08:00:00Z"), times(second));
         assertNull(second.next(), "a short page is the last one");
+    }
+
+    @Test
+    void articlesSharingASecondAreNeitherSkippedNorRepeated() {
+        for (int i = 1; i <= 5; i++) articleWithId("2026-10-08T09:00:00Z", "id-" + i, "Q1:subject");
+        article("2026-10-07T09:00:00Z", "Q2:subject");
+        List<String> seen = new ArrayList<>();
+        PageCursor next = null;
+        do {
+            FeedPage page = feed.latest(next, 2);
+            page.items().forEach(i -> seen.add(i.newsId()));
+            next = page.next();
+        } while (next != null);
+        assertEquals(List.of("id-1", "id-2", "id-3", "id-4", "id-5", "id-2026-10-07T09:00:00Z"), seen);
     }
 
     @Test

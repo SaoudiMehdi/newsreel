@@ -28,8 +28,13 @@ public final class SampleData {
 
     private SampleData() {}
 
+    /** A 64-hex news id, like the real ones (SHA-256 of the link): "000…03" for "3". */
+    public static String newsId(String n) {
+        return String.format("%064d", Long.parseLong(n));
+    }
+
     public static NewsLink link(String n, String at, Role role) {
-        return new NewsLink("id" + n, Instant.parse(at), "Title " + n, "https://example.com/" + n, "variety.com", role);
+        return new NewsLink(newsId(n), Instant.parse(at), "Title " + n, "https://example.com/" + n, "variety.com", role);
     }
 
     public static void load(InMemoryActorReadStore store) {

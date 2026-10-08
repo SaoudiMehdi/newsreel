@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import readapi.domain.SampleData;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
+import readapi.domain.model.PageCursor;
 import readapi.domain.model.Role;
 import readapi.domain.port.InMemoryActorReadStore;
 
@@ -44,9 +45,43 @@ class ActorServiceTest {
     @Test
     void pagesFollowEachOtherWithoutGapsOrRepeats() {
         NewsPage first = service.news(SampleData.HATHAWAY, null, 2, null);
-        assertEquals(Instant.parse("2026-10-03T10:00:00Z"), first.next());
+        assertEquals(PageCursor.after(Instant.parse("2026-10-03T10:00:00Z"), SampleData.newsId("3")), first.next());
         NewsPage second = service.news(SampleData.HATHAWAY, null, 2, first.next());
         assertEquals(List.of("Title 2", "Title 1"), second.news().stream().map(NewsLink::title).toList());
+    }
+
+    @Test
+    void articlesSharingASecondAreNeitherSkippedNorRepeated() {
+        // Five undated articles from one poll share a time; pages of 2 must show all 5, once.
+        List<NewsLink> same = new java.util.ArrayList<>();
+        for (int i = 5; i >= 1; i--) same.add(SampleData.link(String.valueOf(i), "2026-10-04T09:00:00Z", Role.SUBJECT));
+        store.news.put("Q1", same);
+        List<String> seen = new java.util.ArrayList<>();
+        PageCursor next = null;
+        do {
+            NewsPage page = service.news("Q1", null, 2, next);
+            page.news().forEach(l -> seen.add(l.title()));
+            next = page.next();
+        } while (next != null);
+        // Within a second, by news id (the table's second clustering column).
+        assertEquals(List.of("Title 1", "Title 2", "Title 3", "Title 4", "Title 5"), seen);
+    }
+
+    @Test
+    void aRoleFilterThatUsesItsWholeWindowStillOffersMore() {
+        // 600 mentions, then one older article about them: the first window holds no subject.
+        List<NewsLink> links = new java.util.ArrayList<>();
+        for (int i = 0; i < 600; i++) {
+            links.add(SampleData.link(String.valueOf(1000 + i), Instant.parse("2026-10-04T00:00:00Z").minusSeconds(i).toString(), Role.MENTIONED));
+        }
+        links.add(SampleData.link("1", "2026-09-01T00:00:00Z", Role.SUBJECT));
+        store.news.put("Q1", links);
+        NewsPage first = service.news("Q1", Role.SUBJECT, 20, null);
+        assertTrue(first.news().isEmpty());
+        assertTrue(first.next() != null, "the window was full: older subjects may exist");
+        NewsPage second = service.news("Q1", Role.SUBJECT, 20, first.next());
+        assertEquals(List.of("Title 1"), second.news().stream().map(NewsLink::title).toList());
+        assertNull(second.next());
     }
 
     @Test

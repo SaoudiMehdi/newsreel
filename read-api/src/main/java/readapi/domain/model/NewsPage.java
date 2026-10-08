@@ -1,6 +1,5 @@
 package readapi.domain.model;
 
-import java.time.Instant;
 import java.util.List;
 
 /**
@@ -8,4 +7,4 @@ import java.util.List;
  *
  * @param next the {@code before} value that fetches the next page, or null on the last page
  */
-public record NewsPage(List<NewsLink> news, Instant next) {}
+public record NewsPage(List<NewsLink> news, PageCursor next) {}

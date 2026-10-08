@@ -4,11 +4,13 @@ import readapi.domain.model.Actor;
 import readapi.domain.model.Article;
 import readapi.domain.model.FeedItem;
 import readapi.domain.model.NewsLink;
+import readapi.domain.model.PageCursor;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.MonthDay;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,11 +63,13 @@ public class InMemoryActorReadStore implements ActorReadStore {
     }
 
     @Override
-    public List<NewsLink> news(String actorId, int limit, Instant before) {
+    public List<NewsLink> news(String actorId, int limit, PageCursor before) {
         calls.add("news " + actorId + " x " + limit);
         List<NewsLink> out = new ArrayList<>();
-        for (NewsLink l : news.getOrDefault(actorId, List.of())) {
-            if (before != null && !l.publishedAt().isBefore(before)) continue;
+        List<NewsLink> rows = new ArrayList<>(news.getOrDefault(actorId, List.of()));
+        rows.sort(Comparator.comparing(NewsLink::publishedAt).reversed().thenComparing(NewsLink::newsId));
+        for (NewsLink l : rows) {   // clustering order: publishedAt DESC, newsId ASC
+            if (before != null && !before.admits(l.publishedAt(), l.newsId())) continue;
             out.add(l);
             if (out.size() == limit) break;
         }
@@ -78,11 +82,13 @@ public class InMemoryActorReadStore implements ActorReadStore {
     }
 
     @Override
-    public List<FeedItem> newsOn(LocalDate day, int limit, Instant before) {
+    public List<FeedItem> newsOn(LocalDate day, int limit, PageCursor before) {
         calls.add("newsOn " + day);
         List<FeedItem> out = new ArrayList<>();
-        for (FeedItem item : feed.getOrDefault(day, List.of())) {
-            if (before != null && !item.publishedAt().isBefore(before)) continue;
+        List<FeedItem> rows = new ArrayList<>(feed.getOrDefault(day, List.of()));
+        rows.sort(Comparator.comparing(FeedItem::publishedAt).reversed().thenComparing(FeedItem::newsId));
+        for (FeedItem item : rows) {   // clustering order: publishedAt DESC, newsId ASC
+            if (before != null && !before.admits(item.publishedAt(), item.newsId())) continue;
             if (out.size() == limit) break;
             out.add(item);
         }

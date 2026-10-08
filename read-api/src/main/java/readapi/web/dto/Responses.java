@@ -100,14 +100,14 @@ public final class Responses {
                             List<NamedActor> actors) {}
 
     /** The latest news across all actors (ADR-0051); {@code next} is the next page's {@code before}. */
-    public record FeedResponse(int count, List<FeedEntry> news, Instant next) {
+    public record FeedResponse(int count, List<FeedEntry> news, String next) {
         public static FeedResponse of(FeedPage page, Function<String, Actor> names) {
             List<FeedEntry> news = page.items().stream()
                     .map(i -> new FeedEntry(i.newsId(), i.title(), i.link(), i.source(), i.publishedAt(),
                             i.actors().stream().map(r -> new NamedActor(r.id(), nameOf(names, r.id()),
                                     r.role().name().toLowerCase(Locale.ROOT))).toList()))
                     .toList();
-            return new FeedResponse(news.size(), news, page.next());
+            return new FeedResponse(news.size(), news, page.next() == null ? null : page.next().token());
         }
     }
 
@@ -141,9 +141,10 @@ public final class Responses {
     }
 
     /** {@code next} is the {@code before} value for the next page, or null on the last page. */
-    public record ActorNewsResponse(String idActor, int count, List<NewsItem> news, Instant next) {
+    public record ActorNewsResponse(String idActor, int count, List<NewsItem> news, String next) {
         public static ActorNewsResponse of(String idActor, NewsPage page) {
-            return new ActorNewsResponse(idActor, page.news().size(), NewsItem.of(page.news()), page.next());
+            return new ActorNewsResponse(idActor, page.news().size(), NewsItem.of(page.news()),
+                    page.next() == null ? null : page.next().token());
         }
     }
 

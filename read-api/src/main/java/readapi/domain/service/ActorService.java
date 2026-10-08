@@ -4,11 +4,11 @@ import readapi.domain.model.ActorProfile;
 import readapi.domain.model.Article;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
+import readapi.domain.model.PageCursor;
 import readapi.domain.model.Role;
 import readapi.domain.port.ActorReadStore;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,16 +37,22 @@ public class ActorService {
      * An actor's news, newest first.
      *
      * @param role   only this role, or null for all
-     * @param before only links published strictly before this, or null from the newest
+     * @param before the cursor where the previous page ended, or null from the newest (ADR-0056)
      */
-    public NewsPage news(String actorId, Role role, int limit, Instant before) {
+    public NewsPage news(String actorId, Role role, int limit, PageCursor before) {
+        int read = role == null ? limit : ROLE_FILTER_WINDOW;
+        List<NewsLink> links = store.news(actorId, read, before);
         List<NewsLink> page = new ArrayList<>();
-        for (NewsLink link : store.news(actorId, role == null ? limit : ROLE_FILTER_WINDOW, before)) {
+        NewsLink last = null;   // the last link looked at: the next page starts after it
+        for (NewsLink link : links) {
+            last = link;
             if (role == null || role == link.role()) page.add(link);
             if (page.size() == limit) break;
         }
-        Instant next = page.size() == limit ? page.get(page.size() - 1).publishedAt() : null;
-        return new NewsPage(page, next);
+        // More may follow when the page is full, or when a role filter used its whole window
+        // without filling the page: older links of that role may still exist.
+        boolean more = page.size() == limit || links.size() == read;
+        return new NewsPage(page, more && last != null ? PageCursor.after(last.publishedAt(), last.newsId()) : null);
     }
 
     public Optional<Article> article(String id) {

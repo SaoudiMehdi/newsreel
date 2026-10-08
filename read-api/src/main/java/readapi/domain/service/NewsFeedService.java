@@ -2,6 +2,7 @@ package readapi.domain.service;
 
 import readapi.domain.model.FeedItem;
 import readapi.domain.model.FeedPage;
+import readapi.domain.model.PageCursor;
 import readapi.domain.model.Role;
 import readapi.domain.model.Trend;
 import readapi.domain.port.ActorReadStore;
@@ -58,17 +59,17 @@ public class NewsFeedService {
     }
 
     /**
-     * Up to {@code limit} articles published before {@code before} (or up to now), newest
-     * first, walking back one day at a time.
+     * Up to {@code limit} articles after the {@code before} cursor (or from now), newest first,
+     * walking back one day at a time. {@code next} is the cursor after the last one (ADR-0056).
      */
-    public FeedPage latest(Instant before, int limit) {
-        LocalDate day = (before != null ? before : Instant.now(clock)).atZone(ZoneOffset.UTC).toLocalDate();
+    public FeedPage latest(PageCursor before, int limit) {
+        LocalDate day = (before != null ? before.publishedAt() : Instant.now(clock)).atZone(ZoneOffset.UTC).toLocalDate();
         List<FeedItem> items = new ArrayList<>(limit);
         for (int i = 0; i < MAX_DAYS_BACK && items.size() < limit; i++, day = day.minusDays(1)) {
             items.addAll(store.newsOn(day, limit - items.size(), i == 0 ? before : null));
         }
-        Instant next = items.size() == limit ? items.get(limit - 1).publishedAt() : null;
-        return new FeedPage(items, next);
+        FeedItem last = items.size() == limit ? items.get(limit - 1) : null;
+        return new FeedPage(items, last == null ? null : PageCursor.after(last.publishedAt(), last.newsId()));
     }
 
     /**

@@ -4,8 +4,8 @@ import readapi.domain.model.Actor;
 import readapi.domain.model.Article;
 import readapi.domain.model.FeedItem;
 import readapi.domain.model.NewsLink;
+import readapi.domain.model.PageCursor;
 
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.MonthDay;
 import java.util.List;
@@ -27,16 +27,16 @@ public interface ActorReadStore {
 
     Optional<Actor> findActor(String actorId);
 
-    /** An actor's news, newest first, published strictly before {@code before} when it isn't null. */
-    List<NewsLink> news(String actorId, int limit, Instant before);
+    /** An actor's news, newest first, after the {@code before} cursor when it isn't null (ADR-0056). */
+    List<NewsLink> news(String actorId, int limit, PageCursor before);
 
     Optional<Article> findArticle(String id);
 
     /**
-     * The matched articles published on {@code day} (UTC), newest first, published strictly
-     * before {@code before} when it isn't null: one {@code news_by_day} partition (ADR-0051).
+     * The matched articles published on {@code day} (UTC), newest first, after the {@code before}
+     * cursor when it isn't null: one {@code news_by_day} partition (ADR-0051, ADR-0056).
      */
-    List<FeedItem> newsOn(LocalDate day, int limit, Instant before);
+    List<FeedItem> newsOn(LocalDate day, int limit, PageCursor before);
 
     /**
      * Every actor in the index (id, name, dates, sitelinks; no external ids): a full scan,
