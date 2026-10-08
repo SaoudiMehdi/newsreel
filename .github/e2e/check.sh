@@ -105,6 +105,9 @@ echo "== 4. News: the producer publishes feed articles, news-matcher stores the 
 wait_for "at least one matched article" 900 at_least news 1
 news=$LAST
 links=$(count news_by_actor)
+# The cross-actor feed (ADR-0051): every matched article also lands in its day's partition.
+wait_for "the matched articles in news_by_day" 120 at_least news_by_day 1
+by_day=$LAST
 
 echo "== 5. Roles: every stored actor link is labelled subject or mentioned (ADR-0039)"
 if ! roles=$(cql_retry "SELECT role FROM $KS.news_by_actor LIMIT 5000" | awk 'NR > 3 && NF == 1 { print $1 }' | sort | uniq -c); then
@@ -224,6 +227,25 @@ if ! wait_for "search finding \"$name\" ($with_news)" 180 found_by_search; then
   exit 1
 fi
 echo "  actor page, 7 days of birthdays, and search by name: $(curl -fsS "$API/api/status" | jq -r '.actorsIndexed') actors indexed"
+
+# Release 2 (ADR-0051): the latest news across actors, with names, and who's trending.
+feed=$(curl -fsS --max-time 30 "$API/api/news?limit=5" || true)
+if [[ "$(jq '.count' <<<"$feed" 2>/dev/null)" -lt 1 ]] \
+   || ! jq -e '[.news[].actors[] | select(.name != null)] | length > 0' <<<"$feed" >/dev/null 2>&1; then
+  echo "::error::/api/news has no articles with named actors: $feed"
+  exit 1
+fi
+trending=$(curl -fsS --max-time 30 "$API/api/trending?days=7&limit=5" || true)
+if ! jq -e '.actors | length > 0' <<<"$trending" >/dev/null 2>&1; then
+  echo "::error::/api/trending ranks nobody: $trending"
+  exit 1
+fi
+news_page=$(curl -fsS --max-time 10 "$API/news" || true)
+if ! grep -q "<title>Latest News &middot; Newsreel</title>" <<<"$news_page"; then
+  echo "::error::the Latest news page /news wasn't served"
+  exit 1
+fi
+echo "  latest news: $(jq -r '.news[0].title' <<<"$feed" | cut -c1-60)…; trending: $(jq -r '[.actors[:3][] | .name] | join(", ")' <<<"$trending")"
 
 echo "== 9. Dead letters: an unprocessable record lands in DeadLetterTopic with why (ADR-0044)"
 echo "e2e-poison:{this is not json" | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
@@ -358,7 +380,8 @@ if (( in_backup < 1 )); then
   echo "::error::the backup holds no news, although stage 4 stored some"
   exit 1
 fi
-cql_retry "TRUNCATE $KS.news; TRUNCATE $KS.news_by_actor" > /dev/null
+in_backup_by_day=$(( $(tar -xzOf "$archive" ./news_by_day.csv | wc -l) - 1 ))
+cql_retry "TRUNCATE $KS.news; TRUNCATE $KS.news_by_actor; TRUNCATE $KS.news_by_day" > /dev/null
 echo "  tables emptied: news now $(count news) rows"
 if ! restore_out=$(docker compose run --rm -T --no-deps cassandra-backup restore "/backups/$(basename "$archive")" 2>&1); then
   echo "::error::the restore failed: $restore_out"
@@ -369,13 +392,15 @@ restored() {
   local n
   n=$(count news)
   [[ -n "$n" && "$n" -ge "$in_backup" ]] || return 1
+  n=$(count news_by_day)
+  [[ -n "$n" && "$n" -ge "$in_backup_by_day" ]] || return 1
   grep -q "$sample" <<<"$(cql "SELECT id FROM $KS.news WHERE id = '$sample'" 2>/dev/null)"
 }
 if ! wait_for "the $in_backup backed-up articles back in news" 120 restored; then
   echo "::error::the restore didn't bring the news back (news has $(count news) rows, the backup $in_backup)"
   exit 1
 fi
-backup="$in_backup articles backed up, tables emptied, all restored"
+backup="$in_backup articles ($in_backup_by_day in the daily feed) backed up, tables emptied, all restored"
 
 {
   echo "### End-to-end result"
@@ -386,6 +411,7 @@ backup="$in_backup articles backed up, tables emptied, all restored"
   echo "| Born today ($today) | yes |"
   echo "| Matched articles (\`news\`) | $news |"
   echo "| Actor links (\`news_by_actor\`) | $links |"
+  echo "| Daily feed (\`news_by_day\`) | $by_day |"
   echo "| Roles | $(echo $roles | tr -s ' ') |"
   echo "| Daily index refresh | $refresh |"
   echo "| Removal by tombstone | $victim deleted |"
