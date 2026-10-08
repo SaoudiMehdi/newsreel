@@ -235,6 +235,8 @@ and restores them from a fresh backup, so restoring is known to work. A failed b
 `BackupFailed`, and no good backup for 26 hours fires `BackupStale`; each run also checks
 that a backup with Cassandra unreachable fails, leaves no archive, and fires the alert
 ([ADR-0053](docs/adr/0053-backup-metrics-and-alerts.md)).
+The Grafana dashboard's "News backup" row shows the last result, the time since the last
+good backup, the newest archive's size and the archives kept.
 
 ```bash
 docker compose run --rm cassandra-backup now                                         # back up now

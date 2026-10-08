@@ -569,7 +569,7 @@ graph LR
 | Durability | No loss once in Kafka | Met across restarts and Cassandra outages; unprocessable records kept 30 days and replayable | §7.2, end-to-end stage 9 |
 | Availability | Best effort | Single node, RF=1; Compose restarts failed services | §9.1 |
 | Upstream cost | Independent of the number of actors | One query a day, one conditional GET per feed per poll | [ADR-0033](adr/0033-news-first-rss-ingestion.md) |
-| Operability | Failures are noticed without anyone looking | Metrics, 9 tested alerts, Discord notifications, a dashboard, one-command start-up | [ADR-0045](adr/0045-metrics-and-alerting.md), end-to-end stage 10 |
+| Operability | Failures are noticed without anyone looking | Metrics, 11 tested alerts, Discord notifications, a dashboard, one-command start-up | [ADR-0045](adr/0045-metrics-and-alerting.md), end-to-end stage 10 |
 | Evolvability | Contract changes caught before deployment | One shared codec with golden field-name tests; no schema registry | [ADR-0031](adr/0031-shared-module-owns-wire-codec.md); [ADR-0019](adr/0019-avro-and-schema-registry.md) if needed |
 
 ---
