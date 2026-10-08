@@ -2,6 +2,7 @@ package readapi.domain;
 
 import readapi.domain.model.Actor;
 import readapi.domain.model.Article;
+import readapi.domain.model.FeedItem;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.Role;
 import readapi.domain.port.InMemoryActorReadStore;
@@ -47,5 +48,9 @@ public final class SampleData {
         store.actors.put("Q100000003", new Actor("Q100000003", "Bad Data", null, null, null, null, null));
         store.articles.put(ARTICLE, new Article(ARTICLE, "T", "S", "https://example.com/a", "deadline.com",
                 Instant.parse("2026-10-04T10:00:00Z")));
+        // news_by_day (ADR-0051): one article today, about Anne, also mentioning someone not indexed.
+        store.feed.put(LocalDate.of(2026, 10, 4), List.of(new FeedItem(ARTICLE, Instant.parse("2026-10-04T10:00:00Z"),
+                "Anne Hathaway joins a new film", "https://example.com/a", "deadline.com",
+                List.of(new FeedItem.ActorRef(HATHAWAY, Role.SUBJECT), new FeedItem.ActorRef("Q777", Role.MENTIONED)))));
     }
 }

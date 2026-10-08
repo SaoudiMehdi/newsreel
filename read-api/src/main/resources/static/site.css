@@ -97,3 +97,21 @@
   .tabs button { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
   .tabs button[aria-pressed="true"] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
   .more { justify-self: start; }
+
+  /* Latest news */
+  .trending h2 { font-size: 15px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+          background: var(--surface); border: 1px solid var(--line); color: var(--ink); text-decoration: none;
+          font-size: 14px; }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chip .count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .feed .item { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px;
+                display: grid; gap: 2px; }
+  .feed .headline { font-weight: 600; color: var(--ink); text-decoration: none; }
+  .feed a.headline:hover { color: var(--accent); text-decoration: underline; }
+  .named { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+  .named a { color: var(--ink); text-decoration: none; }
+  .named a:hover { color: var(--accent); text-decoration: underline; }
+  .named a.subject { font-weight: 700; }

@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import readapi.domain.model.Actor;
 import readapi.domain.model.DeadLetter;
+import readapi.domain.model.FeedItem;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.Role;
 import readapi.domain.port.ActorReadStore;
@@ -90,6 +91,21 @@ public final class DevServer {
                         "Sample Star in archive story " + i, "deadline.com", i % 3 == 0 ? Role.SUBJECT : Role.MENTIONED));
             }
             store.news.put("Q0000215", starNews);
+            // The cross-actor feed (news_by_day): 30 articles over the last days, newest first,
+            // naming a few of the actors, so /news has days, "Load more" and a trending list.
+            String[] cast = {"Q0000215", "Q0000300", "Q0000600", "Q0000700"};
+            java.util.Map<LocalDate, List<FeedItem>> feed = new java.util.TreeMap<>(java.util.Comparator.reverseOrder());
+            for (int i = 0; i < 30; i++) {
+                Instant at = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS).minusSeconds(i * 3 * 3600L);
+                String subject = cast[i % 3 == 0 ? 0 : i % cast.length];
+                List<FeedItem.ActorRef> refs = new java.util.ArrayList<>(List.of(new FeedItem.ActorRef(subject, Role.SUBJECT)));
+                if (i % 2 == 0 && !subject.equals(cast[1])) refs.add(new FeedItem.ActorRef(cast[1], Role.MENTIONED));
+                feed.computeIfAbsent(at.atZone(ZoneOffset.UTC).toLocalDate(), d -> new java.util.ArrayList<>())
+                        .add(new FeedItem(String.format("%064x", 1000 + i), at,
+                                "Feed story " + (i + 1) + " about the sample cast", "https://example.com/feed/" + i,
+                                i % 2 == 0 ? "variety.com" : "deadline.com", refs));
+            }
+            store.feed.putAll(feed);
             // Every actor has a profile, so every actor page opens; the star has external ids.
             store.born.values().forEach(day -> day.forEach(a -> store.actors.put(a.id(), a)));
             store.actors.put(star.id(), new Actor(star.id(), star.name(), star.birthDate(), null, 98, "nm0000215", "42"));

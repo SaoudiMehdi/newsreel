@@ -6,14 +6,17 @@ import readapi.domain.model.Article;
 import readapi.domain.model.BornToday;
 import readapi.domain.model.DeadLetter;
 import readapi.domain.model.DeadLetterPage;
+import readapi.domain.model.FeedPage;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
+import readapi.domain.model.Trend;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * The JSON the API returns: response records built from the domain model, so the wire
@@ -68,6 +71,40 @@ public final class Responses {
         public static SearchResponse of(String query, List<Actor> actors) {
             return new SearchResponse(query, actors.size(), actors.stream().map(ActorHit::of).toList());
         }
+    }
+
+    /** An actor named in an article, with its current name (null if not indexed) and role. */
+    public record NamedActor(String idActor, String name, String role) {}
+
+    public record FeedEntry(String newsId, String title, String link, String source, Instant publishedAt,
+                            List<NamedActor> actors) {}
+
+    /** The latest news across all actors (ADR-0051); {@code next} is the next page's {@code before}. */
+    public record FeedResponse(int count, List<FeedEntry> news, Instant next) {
+        public static FeedResponse of(FeedPage page, Function<String, Actor> names) {
+            List<FeedEntry> news = page.items().stream()
+                    .map(i -> new FeedEntry(i.newsId(), i.title(), i.link(), i.source(), i.publishedAt(),
+                            i.actors().stream().map(r -> new NamedActor(r.id(), nameOf(names, r.id()),
+                                    r.role().name().toLowerCase(Locale.ROOT))).toList()))
+                    .toList();
+            return new FeedResponse(news.size(), news, page.next());
+        }
+    }
+
+    public record TrendingActor(String idActor, String name, int about, int mentions, int score) {}
+
+    /** The actors most in the news over the last {@code days} days, by score (ADR-0051). */
+    public record TrendingResponse(int days, List<TrendingActor> actors) {
+        public static TrendingResponse of(int days, List<Trend> trends, Function<String, Actor> names) {
+            return new TrendingResponse(days, trends.stream()
+                    .map(t -> new TrendingActor(t.actorId(), nameOf(names, t.actorId()), t.about(), t.mentions(), t.score()))
+                    .toList());
+        }
+    }
+
+    private static String nameOf(Function<String, Actor> names, String id) {
+        Actor a = names.apply(id);
+        return a == null ? null : a.name();
     }
 
     /** What the About page shows: the size and age of the search index, and today's date (UTC). */

@@ -49,6 +49,14 @@ public class ActorSearchService {
         return index.search(words(query), limit);
     }
 
+    /**
+     * The indexed actor with this id, or null: how pages that only hold ids (the feed,
+     * trending) show names (ADR-0051). Always the current name, refreshed with the index.
+     */
+    public Actor byId(String id) {
+        return index.byId.get(id);
+    }
+
     /** How many actors the index holds; 0 until the first refresh. */
     public int size() {
         return index.actors.length;
@@ -77,12 +85,16 @@ public class ActorSearchService {
         final String[] words;   // sorted
         final int[] positions;  // positions[i] = the actor that words[i] belongs to
         final Instant builtAt;
+        final java.util.Map<String, Actor> byId;
 
         private Index(Actor[] actors, String[] words, int[] positions, Instant builtAt) {
             this.actors = actors;
             this.words = words;
             this.positions = positions;
             this.builtAt = builtAt;
+            java.util.Map<String, Actor> ids = new java.util.HashMap<>(actors.length * 2);
+            for (Actor a : actors) ids.put(a.id(), a);
+            this.byId = ids;
         }
 
         static Index of(List<Actor> all, Instant builtAt) {

@@ -9,10 +9,12 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 import readapi.domain.model.Actor;
 import readapi.domain.model.Article;
+import readapi.domain.model.FeedItem;
 import readapi.domain.model.NewsLink;
 import readapi.domain.port.ActorReadStore;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.MonthDay;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -41,6 +43,8 @@ class CassandraActorReadStore implements ActorReadStore {
     private final PreparedStatement newsBefore;
     private final PreparedStatement actor;
     private final PreparedStatement article;
+    private final PreparedStatement newsOn;
+    private final PreparedStatement newsOnBefore;
 
     CassandraActorReadStore(CqlSession session) {
         this.session = session;
@@ -50,6 +54,9 @@ class CassandraActorReadStore implements ActorReadStore {
                 + "WHERE idActor = ? AND publishedAt < ? LIMIT ?");
         actor = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, imdbId, tmdbId FROM actors WHERE idActor = ?");
         article = session.prepare("SELECT id, title, summary, link, source, publishedAt FROM news WHERE id = ?");
+        newsOn = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day WHERE day = ? LIMIT ?");
+        newsOnBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day "
+                + "WHERE day = ? AND publishedAt < ? LIMIT ?");
     }
 
     @Override
@@ -96,6 +103,19 @@ class CassandraActorReadStore implements ActorReadStore {
         return r == null ? Optional.empty() : Optional.of(new Article(r.getString("id"), r.getString("title"),
                 r.getString("summary"), r.getString("link"), r.getString("source"),
                 TextValues.instant(r.getString("publishedAt"))));
+    }
+
+    @Override
+    public List<FeedItem> newsOn(LocalDate day, int limit, Instant before) {
+        List<FeedItem> out = new ArrayList<>();
+        for (Row r : session.execute(before == null
+                ? newsOn.bind(day.toString(), limit)
+                : newsOnBefore.bind(day.toString(), TextValues.text(before), limit))) {
+            out.add(new FeedItem(r.getString("newsId"), TextValues.instant(r.getString("publishedAt")),
+                    r.getString("title"), r.getString("link"), r.getString("source"),
+                    TextValues.actorRefs(r.getString("actors"))));
+        }
+        return out;
     }
 
     @Override

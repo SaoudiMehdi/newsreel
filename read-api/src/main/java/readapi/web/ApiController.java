@@ -10,13 +10,16 @@ import readapi.domain.model.Role;
 import readapi.domain.service.ActorSearchService;
 import readapi.domain.service.ActorService;
 import readapi.domain.service.BornTodayService;
+import readapi.domain.service.NewsFeedService;
 import readapi.web.dto.Responses.ActorNewsResponse;
 import readapi.web.dto.Responses.ActorResponse;
 import readapi.web.dto.Responses.ArticleResponse;
 import readapi.web.dto.Responses.BirthdaysResponse;
 import readapi.web.dto.Responses.BornTodayResponse;
+import readapi.web.dto.Responses.FeedResponse;
 import readapi.web.dto.Responses.SearchResponse;
 import readapi.web.dto.Responses.StatusResponse;
+import readapi.web.dto.Responses.TrendingResponse;
 
 import java.time.Instant;
 import java.time.MonthDay;
@@ -41,11 +44,13 @@ class ApiController {
     private final BornTodayService bornToday;
     private final ActorService actors;
     private final ActorSearchService search;
+    private final NewsFeedService feed;
 
-    ApiController(BornTodayService bornToday, ActorService actors, ActorSearchService search) {
+    ApiController(BornTodayService bornToday, ActorService actors, ActorSearchService search, NewsFeedService feed) {
         this.bornToday = bornToday;
         this.actors = actors;
         this.search = search;
+        this.feed = feed;
     }
 
     @GetMapping("/born-today")
@@ -77,6 +82,21 @@ class ApiController {
             throw badRequest("q must be " + ActorSearchService.MIN_QUERY_LENGTH + " to " + MAX_QUERY_LENGTH + " characters");
         }
         return SearchResponse.of(query, search.search(query, intParam("limit", limit, 8, 1, 20)));
+    }
+
+    /** The latest news across all actors, newest first (ADR-0051); page with {@code before = next}. */
+    @GetMapping("/news")
+    FeedResponse news(@RequestParam(required = false) String before,
+                      @RequestParam(required = false) String limit) {
+        return FeedResponse.of(feed.latest(instant(before), intParam("limit", limit, 20, 1, 50)), search::byId);
+    }
+
+    /** The actors most in the news over the last {@code days} days (ADR-0051). */
+    @GetMapping("/trending")
+    TrendingResponse trending(@RequestParam(required = false) String days,
+                              @RequestParam(required = false) String limit) {
+        int d = intParam("days", days, 7, 1, 14);
+        return TrendingResponse.of(d, feed.trending(d, intParam("limit", limit, 10, 1, 30)), search::byId);
     }
 
     @GetMapping("/status")

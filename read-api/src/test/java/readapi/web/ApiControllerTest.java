@@ -196,7 +196,7 @@ class ApiControllerTest {
     @Test
     void everyPageKeepsItsCodeInFilesAndNeverInjectsHtml() throws Exception {
         // The strict CSP blocks inline code, so a page that sneaks some in breaks silently in browsers.
-        for (String page : new String[]{"index", "actor", "week", "about", "privacy", "dead-letters"}) {
+        for (String page : new String[]{"index", "news", "actor", "week", "about", "privacy", "dead-letters"}) {
             mvc.perform(get("/" + page + ".html"))
                     .andExpect(status().isOk())
                     .andExpect(content().string(not(containsString("<style"))))
@@ -204,7 +204,7 @@ class ApiControllerTest {
                     .andExpect(content().string(not(containsString(" style="))))
                     .andExpect(content().string(not(org.hamcrest.Matchers.matchesPattern("(?s).*\\son[a-z]+=.*"))));
         }
-        for (String script : new String[]{"site", "index", "actor", "week", "about", "dead-letters"}) {
+        for (String script : new String[]{"site", "index", "news", "actor", "week", "about", "dead-letters"}) {
             mvc.perform(get("/" + script + ".js"))
                     .andExpect(status().isOk())
                     .andExpect(content().string(not(containsString(".innerHTML"))));
@@ -214,6 +214,7 @@ class ApiControllerTest {
     @Test
     void pagesHaveCleanUrls() throws Exception {
         mvc.perform(get("/actors/" + SampleData.HATHAWAY)).andExpect(forwardedUrl("/actor.html"));
+        mvc.perform(get("/news")).andExpect(forwardedUrl("/news.html"));
         mvc.perform(get("/week")).andExpect(forwardedUrl("/week.html"));
         mvc.perform(get("/about")).andExpect(forwardedUrl("/about.html"));
         mvc.perform(get("/privacy")).andExpect(forwardedUrl("/privacy.html"));
@@ -262,5 +263,42 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.actorsIndexed").value(4))
                 .andExpect(jsonPath("$.actorsIndexedAt").exists())
                 .andExpect(jsonPath("$.today").value("2026-10-04"));
+    }
+
+    @Test
+    void theFeedNamesActorsFromTheIndex() throws Exception {
+        mvc.perform(get("/api/news"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(1))
+                .andExpect(jsonPath("$.news[0].title").value("Anne Hathaway joins a new film"))
+                .andExpect(jsonPath("$.news[0].actors[0].idActor").value(SampleData.HATHAWAY))
+                .andExpect(jsonPath("$.news[0].actors[0].name").value("Anne Hathaway"))
+                .andExpect(jsonPath("$.news[0].actors[0].role").value("subject"))
+                // An actor the index doesn't know keeps its id, with no name.
+                .andExpect(jsonPath("$.news[0].actors[1].idActor").value("Q777"))
+                .andExpect(jsonPath("$.news[0].actors[1].name").isEmpty())
+                .andExpect(jsonPath("$.next").isEmpty());
+        mvc.perform(get("/api/news").param("before", "2026-10-04T10:00:00Z")).andExpect(jsonPath("$.count").value(0));
+    }
+
+    @Test
+    void trendingRanksTheWeek() throws Exception {
+        mvc.perform(get("/api/trending"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days").value(7))
+                .andExpect(jsonPath("$.actors[0].idActor").value(SampleData.HATHAWAY))
+                .andExpect(jsonPath("$.actors[0].name").value("Anne Hathaway"))
+                .andExpect(jsonPath("$.actors[0].about").value(1))
+                .andExpect(jsonPath("$.actors[0].score").value(2))
+                .andExpect(jsonPath("$.actors[1].score").value(1));
+    }
+
+    @Test
+    void feedAndTrendingValidateTheirParameters() throws Exception {
+        mvc.perform(get("/api/news").param("limit", "0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/news").param("limit", "51")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/news").param("before", "yesterday")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/trending").param("days", "15")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/trending").param("limit", "0")).andExpect(status().isBadRequest());
     }
 }

@@ -2,9 +2,11 @@ package readapi.domain.port;
 
 import readapi.domain.model.Actor;
 import readapi.domain.model.Article;
+import readapi.domain.model.FeedItem;
 import readapi.domain.model.NewsLink;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.MonthDay;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,12 @@ public interface ActorReadStore {
     List<NewsLink> news(String actorId, int limit, Instant before);
 
     Optional<Article> findArticle(String id);
+
+    /**
+     * The matched articles published on {@code day} (UTC), newest first, published strictly
+     * before {@code before} when it isn't null: one {@code news_by_day} partition (ADR-0051).
+     */
+    List<FeedItem> newsOn(LocalDate day, int limit, Instant before);
 
     /**
      * Every actor in the index (id, name, dates, sitelinks; no external ids): a full scan,

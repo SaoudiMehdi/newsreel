@@ -2,9 +2,11 @@ package readapi.domain.port;
 
 import readapi.domain.model.Actor;
 import readapi.domain.model.Article;
+import readapi.domain.model.FeedItem;
 import readapi.domain.model.NewsLink;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.MonthDay;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,6 +25,8 @@ public class InMemoryActorReadStore implements ActorReadStore {
     public final Map<String, List<NewsLink>> news = new HashMap<>();
     public final Map<String, Actor> actors = new HashMap<>();
     public final Map<String, Article> articles = new HashMap<>();
+    /** news_by_day: each day newest first, as Cassandra returns it. */
+    public final Map<LocalDate, List<FeedItem>> feed = new HashMap<>();
     public final List<String> calls = new ArrayList<>();
 
     public void clear() {
@@ -30,6 +34,7 @@ public class InMemoryActorReadStore implements ActorReadStore {
         news.clear();
         actors.clear();
         articles.clear();
+        feed.clear();
         calls.clear();
     }
 
@@ -70,6 +75,18 @@ public class InMemoryActorReadStore implements ActorReadStore {
     @Override
     public Optional<Article> findArticle(String id) {
         return Optional.ofNullable(articles.get(id));
+    }
+
+    @Override
+    public List<FeedItem> newsOn(LocalDate day, int limit, Instant before) {
+        calls.add("newsOn " + day);
+        List<FeedItem> out = new ArrayList<>();
+        for (FeedItem item : feed.getOrDefault(day, List.of())) {
+            if (before != null && !item.publishedAt().isBefore(before)) continue;
+            if (out.size() == limit) break;
+            out.add(item);
+        }
+        return out;
     }
 
     @Override
