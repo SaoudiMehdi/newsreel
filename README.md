@@ -113,6 +113,7 @@ article is about the actor" from 60% to 81%
 | `/` | **Born Today**: actors born on a day, most notable first, with their latest news |
 | `/news` | **Latest news**: every matched article, newest first, with the actors it names, and who is trending this week ([ADR-0051](docs/adr/0051-latest-news-feed-and-trending.md)) |
 | `/week` | **Birthdays this week**: seven days, the most notable actors of each day |
+| `/on-this-day` | **On this day**: actors who died on a day, most notable first, with their age at death and how many years ago; round anniversaries are marked ([ADR-0052](docs/adr/0052-on-this-day-from-the-search-index.md)) |
 | `/actors/{id}` | **An actor**: profile, links to Wikidata, IMDb and TMDB, and their full news timeline (about them, or mentions) |
 | `/about` | What Newsreel is and how it works, with live figures |
 | `/privacy` | No accounts, no cookies, no tracking |
@@ -123,6 +124,7 @@ article is about the actor" from 60% to 81%
 |---|---|
 | `GET /api/born-today?date=MM-DD&inNews=true&limit=50&newsPerActor=3` | Born Today. `date` defaults to today (UTC) |
 | `GET /api/birthdays?from=MM-DD&days=7&perDay=8` | Consecutive days of birthdays, most notable first, without news |
+| `GET /api/on-this-day?date=MM-DD&limit=50` | Actors who died on a day, most notable first, with `ageAtDeath` and `yearsAgo`. `date` defaults to today (UTC) |
 | `GET /api/news?before=…&limit=20` | The latest news across all actors, newest first, each with its actors (id, current name, role); `next` is the following page's `before` |
 | `GET /api/trending?days=7&limit=10` | The actors most in the news over the last days: articles about them count double |
 | `GET /api/search?q=anne+hath&limit=8` | Actors by name: each word starts a word of the name, in any order, ignoring case and accents; most notable first ([ADR-0050](docs/adr/0050-actor-search-and-ui-release-1.md)) |

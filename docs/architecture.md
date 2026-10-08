@@ -279,9 +279,9 @@ Layered, with dependencies pointing inwards ([ADR-0043](adr/0043-read-api-and-pa
 
 | Layer | Contents |
 |---|---|
-| `domain/` | Plain Java, no Spring or Cassandra: models (with the age rule), the `ActorReadStore` and `DeadLetterReader` ports, and the services, including `ActorSearchService`, the in-memory name index ([ADR-0050](adr/0050-actor-search-and-ui-release-1.md)), and `NewsFeedService`, the cross-actor feed and trending ([ADR-0051](adr/0051-latest-news-feed-and-trending.md)) |
+| `domain/` | Plain Java, no Spring or Cassandra: models (with the age rule), the `ActorReadStore` and `DeadLetterReader` ports, and the services, including `ActorSearchService`, the in-memory name index ([ADR-0050](adr/0050-actor-search-and-ui-release-1.md)), and `NewsFeedService`, the cross-actor feed and trending ([ADR-0051](adr/0051-latest-news-feed-and-trending.md)), and `OnThisDayService`, who died on a day, read from the same name index ([ADR-0052](adr/0052-on-this-day-from-the-search-index.md)) |
 | `infrastructure/` | `CassandraActorReadStore` (explicit CQL, driver 4.x; `text` columns typed once, unparseable → `null`), `KafkaDeadLetterReader` (newest records, no consumer group), `SearchIndexRefresher` (rebuilds the search index every 15 minutes), Spring wiring |
-| `web/` | Controllers, response DTOs, JSON errors (`400`/`404`/`405`), security headers, page routes (`/actors/{Q-id}`, `/news`, `/week`, `/about`) |
+| `web/` | Controllers, response DTOs, JSON errors (`400`/`404`/`405`), security headers, page routes (`/actors/{Q-id}`, `/news`, `/week`, `/on-this-day`, `/about`) |
 | `static/` | The pages: plain HTML, CSS and JavaScript, no build step. Shared `site.css` and `site.js` (header, search box, safe DOM helpers); one small script per page; no inline code (strict CSP) |
 
 It runs on virtual threads. Actuator serves `/health` on the public port and `/prometheus`
@@ -293,6 +293,8 @@ from a full scan of `actors` every 15 minutes, and answers prefix queries by bin
 That's eventually consistent, and each instance holds its own copy; a shared search service
 would only pay off at many instances or millions of names
 ([ADR-0050](adr/0050-actor-search-and-ui-release-1.md)).
+The same index answers "who died on this day": it already holds every death date, so that
+page needs no table of its own ([ADR-0052](adr/0052-on-this-day-from-the-search-index.md)).
 
 ---
 
