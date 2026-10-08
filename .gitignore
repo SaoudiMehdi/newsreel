@@ -24,3 +24,8 @@ monitoring/alertmanager/secrets/
 
 # Cassandra backups (ADR-0049)
 backups/
+
+# Evaluation cases with publishers' headlines and summaries, and model responses quoting
+# them: kept local, not redistributed. Labels and links are published (eval/README.md).
+eval/data/cases/live.jsonl
+eval/data/runs/

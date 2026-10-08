@@ -58,7 +58,7 @@ public final class CaseCollector {
     private CaseCollector() {}
 
     public static void main(String[] args) throws Exception {
-        Path flow = Path.of(args.length > 0 ? args[0] : ".claude/hillclimb/article-enrichment");
+        Path flow = Path.of(args.length > 0 ? args[0] : "eval/data");
         Path out = flow.resolve("cases").resolve("live.jsonl");
         Files.createDirectories(out.getParent());
         Set<String> known = knownCaseIds(out);

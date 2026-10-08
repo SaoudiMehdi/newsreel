@@ -62,7 +62,7 @@ public final class EnrichmentEval {
 
     public static void main(String[] args) throws Exception {
         List<String> a = List.of(args);
-        Path flow = Path.of(value(a, "--flow", ".claude/hillclimb/article-enrichment"));
+        Path flow = Path.of(value(a, "--flow", "eval/data"));
         int limit = Integer.parseInt(value(a, "--limit", "0"));
         List<Case> cases = load(flow);
         if (limit > 0) cases = cases.subList(0, Math.min(limit, cases.size()));
@@ -344,6 +344,14 @@ public final class EnrichmentEval {
         for (JSONObject c : rows(flow.resolve("cases").resolve("live.jsonl"))) {
             Grader.Gold g = gold.get(c.getString("caseId"));
             if (g != null) cases.add(new Case(c.getString("caseId"), c.getJSONObject("article"), c.getJSONArray("candidates"), g));
+        }
+        if (cases.isEmpty() && !gold.isEmpty()) {
+            // The labels are published, the article text isn't (eval/README.md): stop rather than
+            // grade nothing and overwrite summary.md with empty tables.
+            throw new IllegalStateException(gold.size() + " labels but no matching cases in "
+                    + flow.resolve("cases").resolve("live.jsonl") + ". Article headlines and summaries aren't"
+                    + " published with this repository; collect your own cases with CaseCollector and label"
+                    + " them (see eval/README.md).");
         }
         return cases;
     }
