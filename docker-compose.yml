@@ -279,7 +279,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.15.0
     logging: *logging
-    mem_limit: 512m
+    mem_limit: 256m  # ~40 MB in the end-to-end run: memory grows with series, not retention
     profiles: ["monitoring"]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -309,7 +309,7 @@ services:
   grafana:
     image: grafana/grafana:13.2.3
     logging: *logging
-    mem_limit: 384m
+    mem_limit: 512m  # ~274 MB idle in the end-to-end run; dashboards and queries add more
     profiles: ["monitoring"]
     # No default admin password: Grafana refuses to start until GRAFANA_ADMIN_PASSWORD is set
     # (in .env). The check is here, not as a required Compose variable, so that commands
