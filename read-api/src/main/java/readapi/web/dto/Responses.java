@@ -111,13 +111,15 @@ public final class Responses {
         }
     }
 
-    public record TrendingActor(String idActor, String name, int about, int mentions, int score) {}
+    /** {@code score}: recent articles weigh more, an actor's usual amount of news less (ADR-0055). */
+    public record TrendingActor(String idActor, String name, int about, int mentions, double score) {}
 
     /** The actors most in the news over the last {@code days} days, by score (ADR-0051). */
     public record TrendingResponse(int days, List<TrendingActor> actors) {
         public static TrendingResponse of(int days, List<Trend> trends, Function<String, Actor> names) {
             return new TrendingResponse(days, trends.stream()
-                    .map(t -> new TrendingActor(t.actorId(), nameOf(names, t.actorId()), t.about(), t.mentions(), t.score()))
+                    .map(t -> new TrendingActor(t.actorId(), nameOf(names, t.actorId()), t.about(), t.mentions(),
+                            Math.round(t.score() * 100) / 100.0))
                     .toList());
         }
     }

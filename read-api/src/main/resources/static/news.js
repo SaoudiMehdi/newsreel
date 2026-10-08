@@ -68,7 +68,8 @@
       var li = el("li");
       li.appendChild(CW.actorLink(a.idActor, a.name || a.idActor, "chip"));
       li.lastChild.appendChild(el("span", "count", String(a.about + a.mentions)));
-      li.lastChild.title = a.about + " about them, " + a.mentions + " mentioning them";
+      li.lastChild.title = a.about + " about them, " + a.mentions + " mentioning them this week."
+        + " Ranked by recent news, and by how unusual it is for them (ADR-0055).";
       list.appendChild(li);
     });
   }).catch(function () { document.getElementById("trending").appendChild(el("li", "hint", "Unavailable right now.")); });

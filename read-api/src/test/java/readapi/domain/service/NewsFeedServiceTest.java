@@ -27,6 +27,11 @@ class NewsFeedServiceTest {
 
     /** An article at {@code at}, naming actors given as "Q1:subject". */
     private void article(String at, String... refs) {
+        articleWithId(at, "id-" + at, refs);
+    }
+
+    /** The same, with its own id: several articles can share a time. */
+    private void articleWithId(String at, String id, String... refs) {
         Instant t = Instant.parse(at);
         List<FeedItem.ActorRef> actors = new ArrayList<>();
         for (String r : refs) {
@@ -34,7 +39,7 @@ class NewsFeedServiceTest {
             actors.add(new FeedItem.ActorRef(p[0], p[1].equals("subject") ? Role.SUBJECT : Role.MENTIONED));
         }
         store.feed.computeIfAbsent(t.atZone(ZoneOffset.UTC).toLocalDate(), d -> new ArrayList<>())
-                .add(new FeedItem("id-" + at, t, "T " + at, "https://example.com/" + at, "variety.com", actors));
+                .add(new FeedItem(id, t, "T " + at, "https://example.com/" + at, "variety.com", actors));
     }
 
     private static List<String> times(FeedPage page) {
@@ -74,11 +79,47 @@ class NewsFeedServiceTest {
 
         List<Trend> top = feed.trending(7, 10);
 
-        // Q2: 3 mentions = 3; Q1 and Q3: 1 subject = 2 each, then by id.
+        // Q2: 3 mentions over 3 days; Q1: 1 subject today (counts 2); Q3: 1 subject 2 days ago.
         assertEquals(List.of("Q2", "Q1", "Q3"), top.stream().map(Trend::actorId).toList());
-        assertEquals(new Trend("Q2", 0, 3), top.get(0));
-        assertEquals(2, top.get(1).score());
+        assertEquals(0, top.get(0).about());
+        assertEquals(3, top.get(0).mentions());
+        // No usual news to divide by: the score is the decayed weight. 2 hours old: 2 x 0.5^(2/48).
+        assertEquals(2 * Math.pow(0.5, 2 / 48.0), top.get(1).score(), 1e-9);
         assertEquals(1, feed.trending(7, 1).size());
+    }
+
+    @Test
+    void recentArticlesWeighMore() {
+        article("2026-10-08T10:00:00Z", "Q1:subject");   // 2 hours old
+        article("2026-10-02T12:00:00Z", "Q2:subject");   // 6 days old
+        List<Trend> top = feed.trending(7, 10);
+        assertEquals(List.of("Q1", "Q2"), top.stream().map(Trend::actorId).toList(), "same counts, newer first");
+        assertEquals(1, top.get(1).about(), "the counts are not decayed");
+        assertEquals(2 * Math.pow(0.5, 3), top.get(1).score(), 1e-9, "three half-lives: 6 days");
+    }
+
+    @Test
+    void anActorsUsualNewsWeighsLess() {
+        // This week, all 2 hours old: a steady star (10), a newcomer (4), and the star's surge (30).
+        for (int i = 0; i < 30; i++) {
+            String at = "2026-10-08T10:00:00Z", id = "week-" + i;
+            if (i < 10) articleWithId(at, id, "Q1:mentioned", "Q3:mentioned");
+            else if (i < 14) articleWithId(at, id, "Q2:mentioned", "Q3:mentioned");
+            else articleWithId(at, id, "Q3:mentioned");
+        }
+        // The 28 days before: Q1 and Q3 had 40 mentions each, so 10 are usual for 7 days.
+        for (int i = 0; i < 40; i++) {
+            article(String.format("2026-09-%02dT%02d:00:00Z", 5 + i % 25, i / 25), "Q1:mentioned", "Q3:mentioned");
+        }
+        // Before the baseline (and outside it): ignored.
+        for (int i = 0; i < 100; i++) article(String.format("2026-08-20T%02d:%02d:00Z", i / 60, i % 60), "Q2:mentioned");
+
+        List<Trend> top = feed.trending(7, 10);
+        assertEquals(List.of("Q3", "Q2", "Q1"), top.stream().map(Trend::actorId).toList(),
+                "a surge beats a newcomer, who beats a star's usual week");
+        double recent = Math.pow(0.5, 2 / 48.0);
+        assertEquals(10 * recent / Math.sqrt(11), top.get(2).score(), 1e-9);
+        assertEquals(4 * recent, top.get(1).score(), 1e-9, "no usual news: nothing to divide by");
     }
 
     @Test

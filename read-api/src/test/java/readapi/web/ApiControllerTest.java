@@ -318,8 +318,9 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.actors[0].idActor").value(SampleData.HATHAWAY))
                 .andExpect(jsonPath("$.actors[0].name").value("Anne Hathaway"))
                 .andExpect(jsonPath("$.actors[0].about").value(1))
-                .andExpect(jsonPath("$.actors[0].score").value(2))
-                .andExpect(jsonPath("$.actors[1].score").value(1));
+                // 2 hours old, no usual news: 2 x 0.5^(2/48) and 1 x 0.5^(2/48), to 2 decimals.
+                .andExpect(jsonPath("$.actors[0].score").value(1.94))
+                .andExpect(jsonPath("$.actors[1].score").value(0.97));
     }
 
     @Test
