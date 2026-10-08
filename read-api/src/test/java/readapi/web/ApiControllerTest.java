@@ -196,7 +196,7 @@ class ApiControllerTest {
     @Test
     void everyPageKeepsItsCodeInFilesAndNeverInjectsHtml() throws Exception {
         // The strict CSP blocks inline code, so a page that sneaks some in breaks silently in browsers.
-        for (String page : new String[]{"index", "news", "actor", "week", "about", "privacy", "dead-letters"}) {
+        for (String page : new String[]{"index", "news", "actor", "week", "on-this-day", "about", "privacy", "dead-letters"}) {
             mvc.perform(get("/" + page + ".html"))
                     .andExpect(status().isOk())
                     .andExpect(content().string(not(containsString("<style"))))
@@ -204,7 +204,7 @@ class ApiControllerTest {
                     .andExpect(content().string(not(containsString(" style="))))
                     .andExpect(content().string(not(org.hamcrest.Matchers.matchesPattern("(?s).*\\son[a-z]+=.*"))));
         }
-        for (String script : new String[]{"site", "index", "news", "actor", "week", "about", "dead-letters"}) {
+        for (String script : new String[]{"site", "index", "news", "actor", "week", "on-this-day", "about", "dead-letters"}) {
             mvc.perform(get("/" + script + ".js"))
                     .andExpect(status().isOk())
                     .andExpect(content().string(not(containsString(".innerHTML"))));
@@ -216,6 +216,7 @@ class ApiControllerTest {
         mvc.perform(get("/actors/" + SampleData.HATHAWAY)).andExpect(forwardedUrl("/actor.html"));
         mvc.perform(get("/news")).andExpect(forwardedUrl("/news.html"));
         mvc.perform(get("/week")).andExpect(forwardedUrl("/week.html"));
+        mvc.perform(get("/on-this-day")).andExpect(forwardedUrl("/on-this-day.html"));
         mvc.perform(get("/about")).andExpect(forwardedUrl("/about.html"));
         mvc.perform(get("/privacy")).andExpect(forwardedUrl("/privacy.html"));
         // Only Wikidata ids have an actor page.
@@ -254,6 +255,30 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.byDay[1].bornThatDay").value(2));
         mvc.perform(get("/api/birthdays").param("days", "0")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/birthdays").param("from", "13-01")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void onThisDayListsWhoDiedThatDay() throws Exception {
+        // Old Star died on 1950-10-03; nobody in the sample died on today's date (10-04).
+        mvc.perform(get("/api/on-this-day"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.date").value("10-04"))
+                .andExpect(jsonPath("$.diedThatDay").value(0))
+                .andExpect(jsonPath("$.actors").isEmpty());
+        mvc.perform(get("/api/on-this-day").param("date", "10-03"))
+                .andExpect(jsonPath("$.diedThatDay").value(1))
+                .andExpect(jsonPath("$.count").value(1))
+                .andExpect(jsonPath("$.actors[0].idActor").value(SampleData.OLD_STAR))
+                .andExpect(jsonPath("$.actors[0].name").value("Old Star"))
+                .andExpect(jsonPath("$.actors[0].birthDate").value("1900-10-04"))
+                .andExpect(jsonPath("$.actors[0].deathDate").value("1950-10-03"))
+                .andExpect(jsonPath("$.actors[0].ageAtDeath").value(49))
+                .andExpect(jsonPath("$.actors[0].yearsAgo").value(76))
+                .andExpect(jsonPath("$.actors[0].sitelinks").value(50));
+        mvc.perform(get("/api/on-this-day").param("date", "02-30")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/on-this-day").param("date", "1003")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/on-this-day").param("limit", "0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/on-this-day").param("limit", "501")).andExpect(status().isBadRequest());
     }
 
     @Test

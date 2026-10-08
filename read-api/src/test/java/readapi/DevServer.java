@@ -55,7 +55,7 @@ public final class DevServer {
         System.out.println("Pages are served from " + sources + ": edit them and refresh the browser.");
     }
 
-    /** Four actors born today (UTC), two of them in the news; one headline contains markup. */
+    /** Four actors born today (UTC), two of them in the news, one headline with markup; three died on this day. */
     @Configuration
     @Profile("dev")
     static class Samples {
@@ -109,6 +109,13 @@ public final class DevServer {
             // Every actor has a profile, so every actor page opens; the star has external ids.
             store.born.values().forEach(day -> day.forEach(a -> store.actors.put(a.id(), a)));
             store.actors.put(star.id(), new Actor(star.id(), star.name(), star.birthDate(), null, 98, "nm0000215", "42"));
+            // Actors who died on today's date, for /on-this-day: a round anniversary, another, and no birth date.
+            for (Actor a : List.of(
+                    actor("Q0000900", "Silver Screen", LocalDate.of(1921, 3, 8), today.minusYears(30), 90),
+                    actor("Q0000901", "Stage Veteran", LocalDate.of(1940, 7, 19), today.minusYears(7), 45),
+                    new Actor("Q0000902", "Unknown Birth", null, today.minusYears(50), 3, null, null))) {
+                store.actors.put(a.id(), a);
+            }
             return store;
         }
 

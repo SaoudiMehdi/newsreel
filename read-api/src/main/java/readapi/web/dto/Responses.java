@@ -6,6 +6,7 @@ import readapi.domain.model.Article;
 import readapi.domain.model.BornToday;
 import readapi.domain.model.DeadLetter;
 import readapi.domain.model.DeadLetterPage;
+import readapi.domain.model.DiedOn;
 import readapi.domain.model.FeedPage;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
@@ -57,6 +58,20 @@ public final class Responses {
         public static BirthdaysResponse of(List<BornToday> days) {
             List<BornTodayResponse> byDay = days.stream().map(BornTodayResponse::of).toList();
             return new BirthdaysResponse(byDay.isEmpty() ? null : byDay.get(0).date(), byDay);
+        }
+    }
+
+    public record DiedActor(String idActor, String name, LocalDate birthDate, LocalDate deathDate, Integer ageAtDeath,
+                            int yearsAgo, Integer sitelinks) {}
+
+    /** Actors who died on {@code date} (ADR-0052); {@code yearsAgo} counts to this year's date. */
+    public record OnThisDayResponse(String date, int diedThatDay, int count, List<DiedActor> actors) {
+        public static OnThisDayResponse of(DiedOn d) {
+            List<DiedActor> actors = d.actors().stream()
+                    .map(e -> new DiedActor(e.actor().id(), e.actor().name(), e.actor().birthDate(), e.actor().deathDate(),
+                            e.ageAtDeath(), e.yearsAgo(), e.actor().sitelinks()))
+                    .toList();
+            return new OnThisDayResponse(d.day().format(MONTH_DAY), d.diedThatDay(), actors.size(), actors);
         }
     }
 

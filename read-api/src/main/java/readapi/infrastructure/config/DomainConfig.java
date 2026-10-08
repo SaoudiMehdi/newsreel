@@ -9,6 +9,7 @@ import readapi.domain.service.ActorService;
 import readapi.domain.service.BornTodayService;
 import readapi.domain.service.DeadLetterService;
 import readapi.domain.service.NewsFeedService;
+import readapi.domain.service.OnThisDayService;
 
 import java.time.Clock;
 
@@ -43,6 +44,11 @@ public class DomainConfig {
     @Bean
     NewsFeedService newsFeedService(ActorReadStore store, Clock clock) {
         return new NewsFeedService(store, clock);
+    }
+
+    @Bean
+    OnThisDayService onThisDayService(ActorSearchService index, Clock clock) {
+        return new OnThisDayService(index, clock);
     }
 
     @Bean

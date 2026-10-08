@@ -11,12 +11,14 @@ import readapi.domain.service.ActorSearchService;
 import readapi.domain.service.ActorService;
 import readapi.domain.service.BornTodayService;
 import readapi.domain.service.NewsFeedService;
+import readapi.domain.service.OnThisDayService;
 import readapi.web.dto.Responses.ActorNewsResponse;
 import readapi.web.dto.Responses.ActorResponse;
 import readapi.web.dto.Responses.ArticleResponse;
 import readapi.web.dto.Responses.BirthdaysResponse;
 import readapi.web.dto.Responses.BornTodayResponse;
 import readapi.web.dto.Responses.FeedResponse;
+import readapi.web.dto.Responses.OnThisDayResponse;
 import readapi.web.dto.Responses.SearchResponse;
 import readapi.web.dto.Responses.StatusResponse;
 import readapi.web.dto.Responses.TrendingResponse;
@@ -45,12 +47,15 @@ class ApiController {
     private final ActorService actors;
     private final ActorSearchService search;
     private final NewsFeedService feed;
+    private final OnThisDayService onThisDay;
 
-    ApiController(BornTodayService bornToday, ActorService actors, ActorSearchService search, NewsFeedService feed) {
+    ApiController(BornTodayService bornToday, ActorService actors, ActorSearchService search, NewsFeedService feed,
+                  OnThisDayService onThisDay) {
         this.bornToday = bornToday;
         this.actors = actors;
         this.search = search;
         this.feed = feed;
+        this.onThisDay = onThisDay;
     }
 
     @GetMapping("/born-today")
@@ -71,6 +76,14 @@ class ApiController {
         MonthDay start = from == null ? null : monthDay(from);
         return BirthdaysResponse.of(bornToday.days(start, intParam("days", days, 7, 1, 14),
                 intParam("perDay", perDay, 8, 1, 50)));
+    }
+
+    /** "On this day" (ADR-0052): actors who died on {@code date} (default today), most notable first. */
+    @GetMapping("/on-this-day")
+    OnThisDayResponse onThisDay(@RequestParam(required = false) String date,
+                                @RequestParam(required = false) String limit) {
+        MonthDay day = date == null ? null : monthDay(date);
+        return OnThisDayResponse.of(onThisDay.diedOn(day, intParam("limit", limit, 50, 1, 500)));
     }
 
     /** Actors by name (ADR-0050): each word of {@code q} starts a word of the name, most notable first. */

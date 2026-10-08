@@ -6,6 +6,7 @@ import readapi.domain.port.ActorReadStore;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.MonthDay;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -57,6 +58,14 @@ public class ActorSearchService {
         return index.byId.get(id);
     }
 
+    /**
+     * The indexed actors who died on {@code day}, most notable first (ADR-0052): the death
+     * dates are already in the index, so "on this day" needs no table of its own.
+     */
+    public List<Actor> diedOn(MonthDay day) {
+        return index.byDeathDay.getOrDefault(day, List.of());
+    }
+
     /** How many actors the index holds; 0 until the first refresh. */
     public int size() {
         return index.actors.length;
@@ -86,6 +95,7 @@ public class ActorSearchService {
         final int[] positions;  // positions[i] = the actor that words[i] belongs to
         final Instant builtAt;
         final java.util.Map<String, Actor> byId;
+        final java.util.Map<MonthDay, List<Actor>> byDeathDay;  // each list in rank order
 
         private Index(Actor[] actors, String[] words, int[] positions, Instant builtAt) {
             this.actors = actors;
@@ -95,6 +105,11 @@ public class ActorSearchService {
             java.util.Map<String, Actor> ids = new java.util.HashMap<>(actors.length * 2);
             for (Actor a : actors) ids.put(a.id(), a);
             this.byId = ids;
+            java.util.Map<MonthDay, List<Actor>> deaths = new java.util.HashMap<>();
+            for (Actor a : actors) {
+                if (a.deathDate() != null) deaths.computeIfAbsent(MonthDay.from(a.deathDate()), d -> new ArrayList<>()).add(a);
+            }
+            this.byDeathDay = deaths;
         }
 
         static Index of(List<Actor> all, Instant builtAt) {

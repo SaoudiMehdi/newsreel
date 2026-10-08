@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On This Day &middot; Newsreel</title>
+<meta name="description" content="Actors who died on this day, most notable first, and how many years ago.">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="site">
+    <a class="brand" href="/">Newsreel</a>
+    <nav class="nav" aria-label="Main"><a href="/">Born today</a><a href="/news">Latest news</a><a href="/week">This week</a><a href="/on-this-day">On this day</a><a href="/about">About</a></nav>
+    <div class="search" role="search">
+      <input id="search" type="search" placeholder="Search an actor&hellip;" autocomplete="off"
+             role="combobox" aria-label="Search actors by name" aria-controls="searchResults" aria-expanded="false">
+      <ul id="searchResults" class="results" role="listbox" hidden></ul>
+    </div>
+  </header>
+
+  <header>
+    <h1>On This Day</h1>
+    <p class="sub">Actors who died on this day, most notable first, and how many years ago. Round anniversaries are marked.</p>
+  </header>
+
+  <form class="bar" id="form">
+    <label for="day">Day <input type="date" id="day"></label>
+    <button type="submit">Show</button>
+    <span class="status" id="status" aria-live="polite"></span>
+  </form>
+
+  <main id="list" aria-live="polite"></main>
+
+  <footer>Newsreel &middot; JSON at <code>/api/on-this-day</code> &middot; <a href="/privacy">Privacy</a></footer>
+</div>
+
+<script src="/site.js"></script>
+<script src="/on-this-day.js"></script>
+</body>
+</html>
