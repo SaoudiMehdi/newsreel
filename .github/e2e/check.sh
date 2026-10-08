@@ -240,6 +240,24 @@ if ! jq -e '.actors | length > 0' <<<"$trending" >/dev/null 2>&1; then
   echo "::error::/api/trending ranks nobody: $trending"
   exit 1
 fi
+# ADR-0056: pages follow the (publishedAt, newsId) cursor, against real Cassandra: the
+# second page continues the first, without repeating any article.
+pages_follow() { # pages_follow <path>: two pages of 2, chained by next
+  local p1 p2 next
+  p1=$(curl -fsS --max-time 30 "$API$1?limit=2") || return 1
+  next=$(jq -r '.next // empty' <<<"$p1")
+  [[ -n "$next" ]] || return 0   # a single page: nothing to chain
+  p2=$(curl -fsS --max-time 30 -G --data-urlencode "before=$next" --data-urlencode "limit=2" "$API$1") || return 1
+  jq -e -n --argjson a "$p1" --argjson b "$p2" \
+    '($a.news | map(.newsId)) as $first | ($b.news | length) > 0 and ($b.news | all(.newsId as $id | $first | any(. == $id) | not))' >/dev/null
+}
+for path in /api/news "/api/actors/$with_news/news"; do
+  if ! pages_follow "$path"; then
+    echo "::error::the second page of $path doesn't continue the first (ADR-0056)"
+    exit 1
+  fi
+done
+echo "  news pages chain by their next cursor, without repeats"
 news_page=$(curl -fsS --max-time 10 "$API/news" || true)
 if ! grep -q "<title>Latest News &middot; Newsreel</title>" <<<"$news_page"; then
   echo "::error::the Latest news page /news wasn't served"
