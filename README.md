@@ -126,8 +126,8 @@ article is about the actor" from 60% to 81%
 | `GET /api/birthdays?from=MM-DD&days=7&perDay=8` | Consecutive days of birthdays, most notable first, without news |
 | `GET /api/on-this-day?date=MM-DD&limit=50` | Actors who died on a day, most notable first, with `ageAtDeath` and `yearsAgo`. `date` defaults to today (UTC) |
 | `GET /api/news?before=…&limit=20` | The latest news across all actors, newest first, each with its actors (id, current name, role); `next` is the following page's `before` |
-| `GET /api/trending?days=7&limit=10` | The actors most in the news over the last days: articles about them count double |
-| `GET /api/search?q=anne+hath&limit=8` | Actors by name: each word starts a word of the name, in any order, ignoring case and accents; most notable first ([ADR-0050](docs/adr/0050-actor-search-and-ui-release-1.md)) |
+| `GET /api/trending?days=7&limit=10` | The actors trending over the last days: articles about them count double, newer ones more, and an actor's usual amount of news less ([ADR-0055](docs/adr/0055-trending-favours-recent-and-unusual-news.md)) |
+| `GET /api/search?q=anne+hath&limit=8` | Actors by name: each word starts a word of the name, in any order, ignoring case and accents; most notable first ([ADR-0050](docs/adr/0050-actor-search-and-ui-release-1.md)). With no exact match, close spellings, marked `approximate` ([ADR-0054](docs/adr/0054-typo-tolerant-search.md)) |
 | `GET /api/actors/{id}` | One actor by Wikidata id (e.g. `Q36301`), typed: dates, age, sitelinks, and IMDb and TMDB ids when known |
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first. `next` is the following page's `before` |
 | `GET /api/news/{id}` | One article |

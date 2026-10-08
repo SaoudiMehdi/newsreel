@@ -97,6 +97,8 @@ feed into.
 | [0051](0051-latest-news-feed-and-trending.md) | A cross-actor news feed and trending actors, from a news_by_day table | **Accepted** — UI release 2; NewsMatcher writes one more table |
 | [0052](0052-on-this-day-from-the-search-index.md) | "On this day" (who died on a date) from the read API's in-memory index, not a new table | **Accepted** — UI release 3; no pipeline change |
 | [0053](0053-backup-metrics-and-alerts.md) | Expose the news backup's state as metrics, and alert on a failed or missing backup | **Accepted** — closes 0049's "logged, not alerted" (0049 not edited) |
+| [0054](0054-typo-tolerant-search.md) | Tolerate typos in actor search, only when nothing matches exactly | **Accepted** — extends 0050 (not edited) |
+| [0055](0055-trending-favours-recent-and-unusual-news.md) | Score trending by recent news, relative to each actor's usual amount | **Accepted** — replaces 0051's plain count (0051 not edited) |
 
 ### Proposed — not implemented
 
