@@ -178,7 +178,8 @@ docker compose --profile monitoring up -d     # adds about 400 MB
 | Prometheus: targets and alert rules | http://localhost:9090 |
 | Alertmanager | http://localhost:9093 |
 
-Each pipeline service serves its metrics at `:9404/metrics`. There are 9 alert rules, in
+Each pipeline service, and the backup service, serves its metrics at `:9404/metrics`. There
+are 11 alert rules, in
 [`monitoring/prometheus/alerts.yml`](monitoring/prometheus/alerts.yml). Each comes with
 `promtool` unit tests and says what to do when it fires. They cover:
 - a service down;
@@ -187,7 +188,8 @@ Each pipeline service serves its metrics at `:9404/metrics`. There are 9 alert r
 - consumer lag;
 - a failed or stale index refresh;
 - failing or silent feeds;
-- read API errors.
+- read API errors;
+- a failed news backup, or none for 26 hours ([ADR-0053](docs/adr/0053-backup-metrics-and-alerts.md)).
 
 ([ADR-0045](docs/adr/0045-metrics-and-alerting.md))
 
@@ -229,7 +231,10 @@ The news history is the only data that can't be fetched again: feeds only show t
 latest items. The `cassandra-backup` service exports `news`, `news_by_actor` and `news_by_day` every day
 at 03:00 UTC into `./backups/newsreel-<time>.tar.gz` (CSV inside), and keeps 14 days
 ([ADR-0049](docs/adr/0049-daily-news-backup.md)). Every end-to-end run empties the tables
-and restores them from a fresh backup, so restoring is known to work.
+and restores them from a fresh backup, so restoring is known to work. A failed backup fires
+`BackupFailed`, and no good backup for 26 hours fires `BackupStale`; each run also checks
+that a backup with Cassandra unreachable fails, leaves no archive, and fires the alert
+([ADR-0053](docs/adr/0053-backup-metrics-and-alerts.md)).
 
 ```bash
 docker compose run --rm cassandra-backup now                                         # back up now

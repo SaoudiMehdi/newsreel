@@ -484,6 +484,7 @@ Alerts are those of [`monitoring/prometheus/alerts.yml`](../monitoring/prometheu
 | A consumer falling behind | Lag grows | `ConsumerLagHigh` (> 1,000 records for 30 min) | — |
 | A service down | Compose restarts it (`unless-stopped`) | `ServiceDown` (5 min); `unhealthy` in `docker compose ps` | — |
 | A service leaking memory | Killed at its `mem_limit` and restarted; the others are unaffected | `ServiceDown` if it keeps failing | — |
+| A news backup failing | Nothing is archived (never a partial archive); retried at the next daily run, or by hand | `BackupFailed` at once; `BackupStale` after 26 h without a good one ([ADR-0053](adr/0053-backup-metrics-and-alerts.md)) | The news since the last good backup, until it succeeds |
 | Cassandra's disk lost | Actors rebuilt with `IndexSync --full`; news restored from the last daily backup ([ADR-0049](adr/0049-daily-news-backup.md)) | — | Up to a day of news, mostly replayable from `NewsTopic`; all of it if the backups weren't copied off the host |
 | Kafka down | Producer sends fail after retries; consumers wait | `ServiceDown` on dependants, lag | Articles from a missed poll reappear in the next one while still in the feed |
 | Consumer restart or rebalance | Resumes from the committed offset | — | Duplicates, absorbed by the upsert |
@@ -548,14 +549,14 @@ graph LR
 | Secrets | The pipeline needs none: every source is public. Alertmanager's notification secrets are read from gitignored files, never from committed config; Grafana has no default password | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0045](adr/0045-metrics-and-alerting.md) |
 | Security | Every published port bound to `127.0.0.1`; containers run as non-root; the read API sends a strict CSP (`'self'` only, no inline code), `nosniff`, no framing, no referrer; Dependabot updates Maven, Actions (pinned by SHA) and images. The model is in [`SECURITY.md`](../SECURITY.md) | — |
 | Serialisation | JSON via `org.json`, one codec in `newsreel-common`; field names pinned by golden tests | [ADR-0005](adr/0005-json-wire-format.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
-| Metrics and alerting | Micrometer in every service; Prometheus with 9 unit-tested alert rules; Alertmanager (Discord optional); a provisioned Grafana dashboard | [ADR-0045](adr/0045-metrics-and-alerting.md) |
+| Metrics and alerting | Micrometer in every service; Prometheus with 11 unit-tested alert rules (2 on the backup, [ADR-0053](adr/0053-backup-metrics-and-alerts.md)); Alertmanager (Discord optional); a provisioned Grafana dashboard | [ADR-0045](adr/0045-metrics-and-alerting.md) |
 | Logging | SLF4J with Logback, to stdout; read with `docker compose logs`, rotated at 3 × 10 MB per service. No aggregation | — |
 | Tracing | None: two hops and no fan-out | — |
 | Lifecycle | A JVM shutdown hook in each process: producers flush and close; consumers `wakeup()` and close. Every long-running service has a health check and a memory cap (512 MB for the application JVMs, which use a 256 MB heap) | — |
 | Build | Maven multi-module, Java 21, one `mvn clean install` | [ADR-0024](adr/0024-parent-pom-and-shared-module.md), [ADR-0029](adr/0029-java-21-and-dependency-refresh.md) |
 | Packaging | One multi-stage `Dockerfile`, three runtime images (`kafka-producer`, `stream-processor`, `read-api`), run by `docker-compose.yml` | [ADR-0034](adr/0034-docker-compose-kraft-java21.md) |
 | Testing | JUnit unit tests per module (codec round trips, parsers, matching, the commit loop on `MockConsumer`, the read API on Spring's test slice); `promtool` tests for every alert rule | — |
-| Continuous integration | `CI`: build, tests, monitoring config checks. `End-to-end`: the whole stack in GitHub Actions, checked in 12 stages (including a backup restored over emptied tables), on code changes and weekly | [ADR-0040](adr/0040-end-to-end-checks-in-github-actions.md) |
+| Continuous integration | `CI`: build, tests, monitoring config checks. `End-to-end`: the whole stack in GitHub Actions, checked in 12 stages (including a failed backup that must alert, and a backup restored over emptied tables), on code changes and weekly | [ADR-0040](adr/0040-end-to-end-checks-in-github-actions.md) |
 
 ---
 

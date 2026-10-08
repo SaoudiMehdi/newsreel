@@ -96,6 +96,7 @@ feed into.
 | [0050](0050-actor-search-and-ui-release-1.md) | Search actors from an in-memory index, and add actor, week and about pages | **Accepted** — UI release 1; no pipeline change |
 | [0051](0051-latest-news-feed-and-trending.md) | A cross-actor news feed and trending actors, from a news_by_day table | **Accepted** — UI release 2; NewsMatcher writes one more table |
 | [0052](0052-on-this-day-from-the-search-index.md) | "On this day" (who died on a date) from the read API's in-memory index, not a new table | **Accepted** — UI release 3; no pipeline change |
+| [0053](0053-backup-metrics-and-alerts.md) | Expose the news backup's state as metrics, and alert on a failed or missing backup | **Accepted** — closes 0049's "logged, not alerted" (0049 not edited) |
 
 ### Proposed — not implemented
 
