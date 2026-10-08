@@ -11,6 +11,7 @@ import consumer.KafkaDeadLetters;
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics;
 import matcher.ActorIndexLoader;
+import matcher.ActorRefs;
 import matcher.NameIndex;
 import matcher.RoleClassifier;
 import matcher.RoleClassifier.Role;
@@ -110,6 +111,8 @@ public class NewsMatcher implements Runnable {
                 "INSERT INTO " + ks + ".news (id, link, title, summary, source, publishedAt) VALUES (?,?,?,?,?,?)");
             PreparedStatement insertNewsByActor = session.prepare(
                 "INSERT INTO " + ks + ".news_by_actor (idActor, publishedAt, newsId, title, link, source, role) VALUES (?,?,?,?,?,?,?)");
+            PreparedStatement insertNewsByDay = session.prepare(
+                "INSERT INTO " + ks + ".news_by_day (day, publishedAt, newsId, title, link, source, actors) VALUES (?,?,?,?,?,?,?)");
 
             loop = new CommitAfterWriteLoop("NewsMatcher", consumer, record -> {
                 Article article = Article.fromJson(record.value());
@@ -132,6 +135,12 @@ public class NewsMatcher implements Runnable {
                 }
                 session.execute(insertNews.bind(article.id(), article.link(), article.title(),
                                                 article.summary(), article.source(), publishedAt));
+                // The cross-actor feed (ADR-0051): partitioned by the UTC day of publication.
+                String day = publishedAt.matches("\\d{4}-\\d{2}-\\d{2}.*") ? publishedAt.substring(0, 10)
+                        : Instant.ofEpochMilli(record.timestamp()).toString().substring(0, 10);
+                session.execute(insertNewsByDay.bind(day, publishedAt, article.id(),
+                                                     article.title(), article.link(), article.source(),
+                                                     ActorRefs.encode(actors)));
                 log.info("Matched {} actor(s) {} in: {}", actors.size(), actors, article.title());
                 Metrics.counter("pipeline.news.articles", "outcome", "matched").increment();
                 actors.values().forEach(r -> Metrics.counter("pipeline.news.links", "role", r.value()).increment());

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Daily backup of the Cassandra tables that can't be rebuilt (ADR-0049): news and
-# news_by_actor. Actors come back from Wikidata (IndexSync --full), but news older than
-# NewsTopic's retention exists only in Cassandra.
+# Daily backup of the Cassandra tables that can't be rebuilt (ADR-0049): news,
+# news_by_actor and news_by_day (ADR-0051). Actors come back from Wikidata
+# (IndexSync --full), but news older than NewsTopic's retention exists only in Cassandra.
 #
 # Runs in the cassandra image, for its cqlsh:
 #   cassandra-backup.sh          wait for BACKUP_TIMEUTC every day, then back up
@@ -18,7 +18,7 @@ KS=${CASSANDRA_KEYSPACE:-newsreel}
 DIR=${BACKUP_DIR:-/backups}
 KEEP=${BACKUP_KEEP_DAYS:-14}
 AT=${BACKUP_TIMEUTC:-03:00}
-TABLES=(news news_by_actor)
+TABLES=(news news_by_actor news_by_day)
 
 cql() { cqlsh "$HOST" --request-timeout=300 -e "$1"; }
 
