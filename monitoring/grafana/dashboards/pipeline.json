@@ -118,6 +118,55 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [{ "refId": "A", "expr": "sum by (app, job) (jvm_memory_used_bytes{area=\"heap\"})", "legendFormat": "{{app}}{{job}}" }],
       "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] }
+    },
+    {
+      "id": 60, "type": "row", "title": "News backup (ADR-0053)", "collapsed": false, "panels": [],
+      "gridPos": { "x": 0, "y": 44, "w": 24, "h": 1 }
+    },
+    {
+      "id": 61, "type": "stat", "title": "Last backup",
+      "description": "Failed when the last failure is newer than the newest archive, as the BackupFailed alert.",
+      "gridPos": { "x": 0, "y": 45, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "backup_last_failure_seconds > bool backup_last_success_seconds" }],
+      "fieldConfig": { "defaults": {
+        "mappings": [{ "type": "value", "options": { "0": { "text": "OK", "color": "green" }, "1": { "text": "Failed", "color": "red" } } }],
+        "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } }, "overrides": [] },
+      "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 62, "type": "stat", "title": "Since last good backup",
+      "description": "Empty until the first backup (03:00 UTC). BackupStale fires at 26 hours.",
+      "gridPos": { "x": 4, "y": 45, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "time() - (backup_last_success_seconds > 0)" }],
+      "fieldConfig": { "defaults": { "unit": "s", "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 90000 }, { "color": "red", "value": 93600 }] } }, "overrides": [] },
+      "options": { "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 63, "type": "stat", "title": "Newest archive",
+      "gridPos": { "x": 8, "y": 45, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "backup_last_size_bytes > 0" }],
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "options": { "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 64, "type": "stat", "title": "Archives kept",
+      "description": "One a day, kept BACKUP_KEEP_DAYS days (14 by default).",
+      "gridPos": { "x": 12, "y": 45, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "backup_archives" }],
+      "options": { "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 65, "type": "timeseries", "title": "Newest archive size",
+      "description": "Grows with the news history. A sudden drop means a backup missed most of the data.",
+      "gridPos": { "x": 16, "y": 45, "w": 8, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "backup_last_size_bytes > 0", "legendFormat": "archive" }],
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "options": { "legend": { "showLegend": false } }
     }
   ]
 }
