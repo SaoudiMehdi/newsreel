@@ -6,6 +6,7 @@ import com.newsreel.common.model.Article;
 import com.datastax.oss.driver.api.core.CqlSession;
 import com.datastax.oss.driver.api.core.DriverException;
 import com.datastax.oss.driver.api.core.cql.PreparedStatement;
+import com.datastax.oss.driver.api.core.cql.Row;
 import consumer.CommitAfterWriteLoop;
 import consumer.KafkaDeadLetters;
 import io.micrometer.core.instrument.Metrics;
@@ -39,11 +40,13 @@ import java.util.concurrent.TimeUnit;
  *
  * - The actor index is read from the compacted ActorTopic into memory ({@link ActorIndexLoader})
  *   and kept up to date while this runs.
- * - Matched articles go to {@code news} (by id) and {@code news_by_actor} (one row per actor,
- *   newest first), with each actor's {@code role}: subject or mentioned ({@link RoleClassifier},
- *   ADR-0039). A namesake that loses to a better-known actor of the same name isn't stored.
- *   Unmatched articles are not stored: they stay in NewsTopic until retention,
- *   so growing the index and resetting this consumer group re-matches them (ADR-0002).
+ * - Matched articles go to {@code news} (by id), {@code news_by_actor} (one row per actor,
+ *   newest first) and {@code news_by_day} (the cross-actor feed, ADR-0051), with each
+ *   actor's {@code role}: subject or mentioned ({@link RoleClassifier}, ADR-0039). A namesake
+ *   that loses to a better-known actor of the same name isn't stored. An article keeps the
+ *   time it was first stored under ({@link #publishedAt}, ADR-0056). Unmatched articles are
+ *   not stored: they stay in NewsTopic until retention, so growing the index and resetting
+ *   this consumer group re-matches them (ADR-0002).
  * - Records go through {@link CommitAfterWriteLoop}, as in ActorConsumer.
  */
 public class NewsMatcher implements Runnable {
@@ -107,6 +110,8 @@ public class NewsMatcher implements Runnable {
             connector.connectdb(CASSANDRA_HOST, CASSANDRA_PORT);
             CqlSession session = connector.getSession();
             String ks = CassandraConnector.KEYSPACE;
+            PreparedStatement storedPublishedAt = session.prepare(
+                "SELECT publishedAt FROM " + ks + ".news WHERE id = ?");
             PreparedStatement insertNews = session.prepare(
                 "INSERT INTO " + ks + ".news (id, link, title, summary, source, publishedAt) VALUES (?,?,?,?,?,?)");
             PreparedStatement insertNewsByActor = session.prepare(
@@ -126,15 +131,22 @@ public class NewsMatcher implements Runnable {
                     log.debug("No actor in: {}", article.title());
                     return;
                 }
-                String publishedAt = article.publishedAt() != null ? article.publishedAt()
-                        : Instant.ofEpochMilli(record.timestamp()).truncatedTo(ChronoUnit.SECONDS).toString();
+                // ADR-0056: an article keeps the time it was first stored under. publishedAt is part
+                // of the news_by_actor and news_by_day keys, so a copy re-published with another
+                // time (an undated item after a producer restart, an Atom entry whose <updated>
+                // changed) would otherwise add rows instead of upserting them. Copies of one article
+                // share a partition (keyed by id), so they are handled one at a time.
+                Row stored = session.execute(storedPublishedAt.bind(article.id())).one();
+                String publishedAt = publishedAt(stored == null ? null : stored.getString("publishedAt"),
+                                                 article, record.timestamp());
+                // news first: once it's written, a replay or a re-published copy finds its time.
+                session.execute(insertNews.bind(article.id(), article.link(), article.title(),
+                                                article.summary(), article.source(), publishedAt));
                 for (Map.Entry<String, Role> actor : actors.entrySet()) {
                     session.execute(insertNewsByActor.bind(actor.getKey(), publishedAt, article.id(),
                                                            article.title(), article.link(), article.source(),
                                                            actor.getValue().value()));
                 }
-                session.execute(insertNews.bind(article.id(), article.link(), article.title(),
-                                                article.summary(), article.source(), publishedAt));
                 // The cross-actor feed (ADR-0051): partitioned by the UTC day of publication.
                 String day = publishedAt.matches("\\d{4}-\\d{2}-\\d{2}.*") ? publishedAt.substring(0, 10)
                         : Instant.ofEpochMilli(record.timestamp()).toString().substring(0, 10);
@@ -161,6 +173,16 @@ public class NewsMatcher implements Runnable {
             loader.stop();
             log.info("NewsMatcher stopped cleanly.");
         }
+    }
+
+    /**
+     * The time an article is stored under (ADR-0056): the one it was first stored under, if any;
+     * else its own publication time; else, for an undated item, when it reached Kafka.
+     */
+    static String publishedAt(String stored, Article article, long recordTimestamp) {
+        if (stored != null) return stored;
+        if (article.publishedAt() != null) return article.publishedAt();
+        return Instant.ofEpochMilli(recordTimestamp).truncatedTo(ChronoUnit.SECONDS).toString();
     }
 
     public static void main(String[] args) {

@@ -7,7 +7,8 @@ import java.util.Map;
  * The most recently published article ids, bounded. A feed shows its latest ~10 items on
  * every poll; this stops the same items being republished every 15 minutes. It's only an
  * optimisation: after a restart the current items are published once more, and the
- * downstream upserts absorb the duplicates (ADR-0009).
+ * downstream upserts absorb the duplicates (ADR-0009). That holds for undated items too,
+ * because NewsMatcher keeps the time an article was first stored under (ADR-0056).
  */
 public final class SeenArticles {
 
