@@ -52,17 +52,17 @@ class CassandraActorReadStore implements ActorReadStore {
     CassandraActorReadStore(CqlSession session) {
         this.session = session;
         bornOn = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, description, image FROM actors_by_birthday WHERE monthDay = ?");
-        latestNews = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor WHERE idActor = ? LIMIT ?");
-        newsBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor "
+        latestNews = session.prepare("SELECT newsId, publishedAt, title, link, source, role, summary FROM news_by_actor WHERE idActor = ? LIMIT ?");
+        newsBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, role, summary FROM news_by_actor "
                 + "WHERE idActor = ? AND publishedAt < ? LIMIT ?");
-        newsSameSecond = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor "
+        newsSameSecond = session.prepare("SELECT newsId, publishedAt, title, link, source, role, summary FROM news_by_actor "
                 + "WHERE idActor = ? AND publishedAt = ? AND newsId > ? LIMIT ?");
         actor = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, imdbId, tmdbId, description, image FROM actors WHERE idActor = ?");
         article = session.prepare("SELECT id, title, summary, link, source, publishedAt FROM news WHERE id = ?");
-        newsOn = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day WHERE day = ? LIMIT ?");
-        newsOnBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day "
+        newsOn = session.prepare("SELECT newsId, publishedAt, title, link, source, actors, summary FROM news_by_day WHERE day = ? LIMIT ?");
+        newsOnBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, actors, summary FROM news_by_day "
                 + "WHERE day = ? AND publishedAt < ? LIMIT ?");
-        newsOnSameSecond = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day "
+        newsOnSameSecond = session.prepare("SELECT newsId, publishedAt, title, link, source, actors, summary FROM news_by_day "
                 + "WHERE day = ? AND publishedAt = ? AND newsId > ? LIMIT ?");
     }
 
@@ -137,7 +137,7 @@ class CassandraActorReadStore implements ActorReadStore {
         for (Row r : rows) {
             out.add(new FeedItem(r.getString("newsId"), TextValues.instant(r.getString("publishedAt")),
                     r.getString("title"), r.getString("link"), r.getString("source"),
-                    TextValues.actorRefs(r.getString("actors"))));
+                    TextValues.actorRefs(r.getString("actors")), r.getString("summary")));
         }
         return out;
     }
@@ -161,7 +161,8 @@ class CassandraActorReadStore implements ActorReadStore {
         List<NewsLink> out = new ArrayList<>();
         for (Row r : rows) {
             out.add(new NewsLink(r.getString("newsId"), TextValues.instant(r.getString("publishedAt")),
-                    r.getString("title"), r.getString("link"), r.getString("source"), TextValues.role(r.getString("role"))));
+                    r.getString("title"), r.getString("link"), r.getString("source"), TextValues.role(r.getString("role")),
+                    r.getString("summary")));
         }
         return out;
     }

@@ -37,6 +37,11 @@ public final class SampleData {
         return new NewsLink(newsId(n), Instant.parse(at), "Title " + n, "https://example.com/" + n, "variety.com", role);
     }
 
+    /** {@code l} with a summary (ADR-0061). */
+    public static NewsLink withSummary(NewsLink l, String summary) {
+        return new NewsLink(l.newsId(), l.publishedAt(), l.title(), l.link(), l.source(), l.role(), summary);
+    }
+
     public static void load(InMemoryActorReadStore store) {
         store.clear();
         Actor anne = new Actor(HATHAWAY, "Anne Hathaway", LocalDate.of(1982, 11, 12), null, 120, "nm0004266", null,
@@ -47,7 +52,7 @@ public final class SampleData {
                 LocalDate.of(1950, 10, 3), 50, null, null)));
         store.news.put(HATHAWAY, List.of(
                 link("4", "2026-10-04T10:00:00Z", Role.MENTIONED),
-                link("3", "2026-10-03T10:00:00Z", Role.SUBJECT),
+                withSummary(link("3", "2026-10-03T10:00:00Z", Role.SUBJECT), "Anne Hathaway signs on to a new film."),
                 link("2", "2026-10-02T10:00:00Z", Role.MENTIONED),
                 link("1", "2026-10-01T10:00:00Z", Role.SUBJECT)));
         store.actors.put(HATHAWAY, anne);
@@ -57,6 +62,7 @@ public final class SampleData {
         // news_by_day (ADR-0051): one article today, about Anne, also mentioning someone not indexed.
         store.feed.put(LocalDate.of(2026, 10, 4), List.of(new FeedItem(ARTICLE, Instant.parse("2026-10-04T10:00:00Z"),
                 "Anne Hathaway joins a new film", "https://example.com/a", "deadline.com",
-                List.of(new FeedItem.ActorRef(HATHAWAY, Role.SUBJECT), new FeedItem.ActorRef("Q777", Role.MENTIONED)))));
+                List.of(new FeedItem.ActorRef(HATHAWAY, Role.SUBJECT), new FeedItem.ActorRef("Q777", Role.MENTIONED)),
+                "The actress joins the cast of a new drama.")));
     }
 }

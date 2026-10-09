@@ -30,9 +30,11 @@ public final class Responses {
 
     private Responses() {}
 
-    public record NewsItem(String newsId, String title, String link, String source, Instant publishedAt, String role) {
+    /** {@code summary}: a standfirst of at most 240 characters, or null (ADR-0061). */
+    public record NewsItem(String newsId, String title, String summary, String link, String source, Instant publishedAt,
+                           String role) {
         static NewsItem of(NewsLink l) {
-            return new NewsItem(l.newsId(), l.title(), l.link(), l.source(), l.publishedAt(),
+            return new NewsItem(l.newsId(), l.title(), l.summary(), l.link(), l.source(), l.publishedAt(),
                     l.role() == null ? null : l.role().name().toLowerCase(Locale.ROOT));
         }
 
@@ -97,14 +99,14 @@ public final class Responses {
     /** An actor named in an article, with its current name (null if not indexed) and role. */
     public record NamedActor(String idActor, String name, String role) {}
 
-    public record FeedEntry(String newsId, String title, String link, String source, Instant publishedAt,
+    public record FeedEntry(String newsId, String title, String summary, String link, String source, Instant publishedAt,
                             List<NamedActor> actors) {}
 
     /** The latest news across all actors (ADR-0051); {@code next} is the next page's {@code before}. */
     public record FeedResponse(int count, List<FeedEntry> news, String next) {
         public static FeedResponse of(FeedPage page, Function<String, Actor> names) {
             List<FeedEntry> news = page.items().stream()
-                    .map(i -> new FeedEntry(i.newsId(), i.title(), i.link(), i.source(), i.publishedAt(),
+                    .map(i -> new FeedEntry(i.newsId(), i.title(), i.summary(), i.link(), i.source(), i.publishedAt(),
                             i.actors().stream().map(r -> new NamedActor(r.id(), nameOf(names, r.id()),
                                     r.role().name().toLowerCase(Locale.ROOT))).toList()))
                     .toList();

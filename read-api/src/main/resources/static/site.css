@@ -112,6 +112,7 @@
                 display: grid; gap: 2px; }
   .feed .headline { font-weight: 600; color: var(--ink); text-decoration: none; }
   .feed a.headline:hover { color: var(--accent); text-decoration: underline; }
+  .standfirst { margin: 2px 0; font-size: 14px; line-height: 1.45; color: var(--ink); opacity: .85; }
   .named { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
   .named a { color: var(--ink); text-decoration: none; }
   .named a:hover { color: var(--accent); text-decoration: underline; }

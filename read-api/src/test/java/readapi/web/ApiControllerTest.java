@@ -111,6 +111,9 @@ class ApiControllerTest {
     void actorNewsPagesWithTheNextCursor() throws Exception {
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/news").param("limit", "2"))
                 .andExpect(jsonPath("$.count").value(2))
+                // ADR-0061: a standfirst when the article has one, null otherwise.
+                .andExpect(jsonPath("$.news[0].summary").value((Object) null))
+                .andExpect(jsonPath("$.news[1].summary").value("Anne Hathaway signs on to a new film."))
                 // ADR-0056: the cursor is the last row's time and news id.
                 .andExpect(jsonPath("$.next").value("2026-10-03T10:00:00Z~" + SampleData.newsId("3")));
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/news").param("limit", "2")
@@ -314,6 +317,7 @@ class ApiControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.count").value(1))
                 .andExpect(jsonPath("$.news[0].title").value("Anne Hathaway joins a new film"))
+                .andExpect(jsonPath("$.news[0].summary").value("The actress joins the cast of a new drama."))
                 .andExpect(jsonPath("$.news[0].actors[0].idActor").value(SampleData.HATHAWAY))
                 .andExpect(jsonPath("$.news[0].actors[0].name").value("Anne Hathaway"))
                 .andExpect(jsonPath("$.news[0].actors[0].role").value("subject"))

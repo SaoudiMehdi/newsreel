@@ -103,7 +103,10 @@ public final class DevServer {
                 feed.computeIfAbsent(at.atZone(ZoneOffset.UTC).toLocalDate(), d -> new java.util.ArrayList<>())
                         .add(new FeedItem(String.format("%064x", 1000 + i), at,
                                 "Feed story " + (i + 1) + " about the sample cast", "https://example.com/feed/" + i,
-                                i % 2 == 0 ? "variety.com" : "deadline.com", refs));
+                                i % 2 == 0 ? "variety.com" : "deadline.com", refs,
+                                // A standfirst on most stories, as feeds give (ADR-0061).
+                                i % 4 == 3 ? null : "A two-line standfirst for story " + (i + 1)
+                                        + ", as the feed summarised it: who, what and why it matters."));
             }
             store.feed.putAll(feed);
             // Every actor has a profile, so every actor page opens; the star has external ids.

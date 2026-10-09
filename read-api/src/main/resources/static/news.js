@@ -29,6 +29,7 @@
     var title = href ? el("a", "headline", n.title) : el("span", "headline", n.title);
     if (href) { title.href = href; title.target = "_blank"; title.rel = "noopener noreferrer"; }
     li.appendChild(title);
+    if (n.summary) li.appendChild(el("p", "standfirst", n.summary));   // ADR-0061: at most 240 characters, as text
     li.appendChild(el("span", "src", (n.source || "") + (n.publishedAt ? " · " + n.publishedAt.slice(11, 16) + " UTC" : "")));
     if (n.actors && n.actors.length) li.appendChild(actorList(n.actors));
     return li;
