@@ -309,13 +309,25 @@ if ! grep -q "sent to the dead letters and skipped" <<<"$matcher_log"; then
   echo "::error::news-matcher didn't report skipping the dead-lettered record"
   exit 1
 fi
-dl_api=$(curl -fsS --max-time 30 "$API/api/dead-letters?topic=NewsTopic" || true)
-dl_page=$(curl -fsS --max-time 10 "$API/dead-letters.html" || true)
+# ADR-0059: dead letters are served on the operator port only.
+OPS=${OPS_URL:-http://127.0.0.1:8082}
+dl_api=$(curl -fsS --max-time 30 "$OPS/api/dead-letters?topic=NewsTopic" || true)
+dl_page=$(curl -fsS --max-time 10 "$OPS/dead-letters.html" || true)
 if ! grep -q '"originalKey":"e2e-poison"' <<<"$dl_api" || ! grep -q "<title>Dead Letters &middot; Newsreel</title>" <<<"$dl_page"; then
-  echo "::error::the read API's dead letters endpoint or page doesn't show the poison record: $dl_api"
+  echo "::error::the operator port's dead letters endpoint or page doesn't show the poison record: $dl_api"
   exit 1
 fi
-echo "  read API: /api/dead-letters shows it ($(grep -o '"retained":[0-9]*' <<<"$dl_api")); page served"
+# On the public port they don't exist, however the path is spelled (the real Tomcat decodes
+# and normalises these; a check on the raw URI let them through).
+for path in /api/dead-letters /dead-letters.html /api/dead%2dletters "/api;x=y/dead-letters" /%64ead-letters.html \
+    /./dead-letters.html //dead-letters.html /DEAD-LETTERS.html; do
+  code=$(curl -s --path-as-is -o /dev/null -w '%{http_code}' --max-time 10 "$API$path")
+  if [[ "$code" != 404 ]]; then
+    echo "::error::the public port answered $code for $path: dead letters must be operator-only (ADR-0059)"
+    exit 1
+  fi
+done
+echo "  operator port: /api/dead-letters shows it ($(grep -o '"retained":[0-9]*' <<<"$dl_api")), page served; the public port answers 404, encoded paths included"
 
 monitoring="not checked (monitoring profile not started)"
 monitored=false
