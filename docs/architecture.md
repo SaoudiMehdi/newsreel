@@ -137,6 +137,7 @@ graph LR
 |---|---|---|
 | Wikidata, via QLever | Queried once a day | One query returns the whole index, with each actor's description and Commons image ([ADR-0060](adr/0060-actor-description-and-image.md)); QLever is a research service with no uptime guarantee ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)) |
 | Entertainment feeds | Polled every 15 minutes | Conditional GET; the list is configuration ([ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)) |
+| Wikimedia Commons | Asked by the read API for an actor's photo, when first viewed | Lookup and thumbnail cached for a day, served from Newsreel with its credit ([ADR-0065](adr/0065-actor-photos-from-commons.md)) |
 | Reader | Uses the page or the JSON API | Read-only, localhost only ([ADR-0043](adr/0043-read-api-and-page.md)) |
 | Operator | Watches Grafana; receives alerts in Discord | Optional `monitoring` Compose profile ([ADR-0045](adr/0045-metrics-and-alerting.md)) |
 
