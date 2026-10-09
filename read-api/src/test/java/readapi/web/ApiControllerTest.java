@@ -364,7 +364,30 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.actors[0].about").value(1))
                 // 2 hours old, no usual news: 2 x 0.5^(2/48) and 1 x 0.5^(2/48), to 2 decimals.
                 .andExpect(jsonPath("$.actors[0].score").value(1.94))
+                // ADR-0063: rank, movement (null: new to the list) and the 7-day sparkline, oldest first.
+                .andExpect(jsonPath("$.actors[0].rank").value(1))
+                .andExpect(jsonPath("$.actors[0].previousRank").value((Object) null))
+                .andExpect(jsonPath("$.actors[0].daily.length()").value(7))
+                .andExpect(jsonPath("$.actors[0].daily[6]").value(1))
                 .andExpect(jsonPath("$.actors[1].score").value(0.97));
+    }
+
+    @Test
+    void relatedActorsComeFromTheSameArticles() throws Exception {
+        // The sample article names Anne Hathaway and Q777, an actor not in the index.
+        mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/related"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idActor").value(SampleData.HATHAWAY))
+                .andExpect(jsonPath("$.days").value(30))
+                .andExpect(jsonPath("$.actors[0].idActor").value("Q777"))
+                .andExpect(jsonPath("$.actors[0].name").value((Object) null))
+                .andExpect(jsonPath("$.actors[0].together").value(1));
+        mvc.perform(get("/api/actors/Q777/related"))
+                .andExpect(jsonPath("$.actors[0].name").value("Anne Hathaway"))
+                .andExpect(jsonPath("$.actors[0].description").value("American actress (born 1982)"));
+        mvc.perform(get("/api/actors/abc/related")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/actors/Q1/related").param("limit", "0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/actors/Q1/related").param("limit", "21")).andExpect(status().isBadRequest());
     }
 
     @Test

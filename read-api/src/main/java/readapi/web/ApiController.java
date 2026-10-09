@@ -19,6 +19,7 @@ import readapi.web.dto.Responses.ArticleResponse;
 import readapi.web.dto.Responses.BirthdaysResponse;
 import readapi.web.dto.Responses.BornTodayResponse;
 import readapi.web.dto.Responses.FeedResponse;
+import readapi.web.dto.Responses.RelatedResponse;
 import readapi.web.dto.Responses.OnThisDayResponse;
 import readapi.web.dto.Responses.SearchResponse;
 import readapi.web.dto.Responses.StatusResponse;
@@ -126,6 +127,13 @@ class ApiController {
         requireActorId(id);
         return actors.profile(id).map(ActorResponse::of)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No actor " + id));
+    }
+
+    /** The actors most often named in the same articles as this one (ADR-0063). */
+    @GetMapping("/actors/{id}/related")
+    RelatedResponse related(@PathVariable String id, @RequestParam(required = false) String limit) {
+        requireActorId(id);
+        return RelatedResponse.of(id, NewsFeedService.RELATED_DAYS, feed.related(id, intParam("limit", limit, 8, 1, 20)), search::byId);
     }
 
     @GetMapping("/actors/{id}/news")

@@ -10,6 +10,7 @@ import readapi.domain.model.DiedOn;
 import readapi.domain.model.FeedPage;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
+import readapi.domain.model.Related;
 import readapi.domain.model.SearchResult;
 import readapi.domain.model.Trend;
 
@@ -115,16 +116,23 @@ public final class Responses {
     }
 
     /** {@code score}: recent articles weigh more, an actor's usual amount of news less (ADR-0055). */
-    public record TrendingActor(String idActor, String name, String description, int about, int mentions, double score) {}
+    /**
+     * {@code rank} starts at 1; {@code previousRank} is the rank in the period ending a day earlier, or
+     * null if new to the list; {@code daily} counts the articles on each day, oldest first (ADR-0063).
+     */
+    public record TrendingActor(int rank, String idActor, String name, String description, int about, int mentions,
+                                double score, Integer previousRank, List<Integer> daily) {}
 
     /** The actors most in the news over the last {@code days} days, by score (ADR-0051). */
     public record TrendingResponse(int days, List<TrendingActor> actors) {
         public static TrendingResponse of(int days, List<Trend> trends, Function<String, Actor> names) {
-            return new TrendingResponse(days, trends.stream()
-                    .map(t -> new TrendingActor(t.actorId(), nameOf(names, t.actorId()), descriptionOf(names, t.actorId()),
-                            t.about(), t.mentions(),
-                            Math.round(t.score() * 100) / 100.0))
-                    .toList());
+            List<TrendingActor> actors = new java.util.ArrayList<>();
+            for (int i = 0; i < trends.size(); i++) {
+                Trend t = trends.get(i);
+                actors.add(new TrendingActor(i + 1, t.actorId(), nameOf(names, t.actorId()), descriptionOf(names, t.actorId()),
+                        t.about(), t.mentions(), Math.round(t.score() * 100) / 100.0, t.previousRank(), t.daily()));
+            }
+            return new TrendingResponse(days, actors);
         }
     }
 
@@ -136,6 +144,18 @@ public final class Responses {
     private static String descriptionOf(Function<String, Actor> names, String id) {
         Actor a = names.apply(id);
         return a == null ? null : a.description();
+    }
+
+    public record RelatedActor(String idActor, String name, String description, int together) {}
+
+    /** The actors most often named in the same articles, over the last {@code days} days (ADR-0063). */
+    public record RelatedResponse(String idActor, int days, List<RelatedActor> actors) {
+        public static RelatedResponse of(String idActor, int days, List<Related> related, Function<String, Actor> names) {
+            return new RelatedResponse(idActor, days, related.stream()
+                    .map(r -> new RelatedActor(r.actorId(), nameOf(names, r.actorId()), descriptionOf(names, r.actorId()),
+                            r.together()))
+                    .toList());
+        }
     }
 
     /** What the About page shows: the size and age of the search index, and today's date (UTC). */

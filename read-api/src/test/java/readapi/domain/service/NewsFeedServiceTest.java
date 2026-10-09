@@ -138,6 +138,45 @@ class NewsFeedServiceTest {
     }
 
     @Test
+    void eachTrendCarriesItsArticlesPerDayOldestFirst() {
+        // ADR-0063: the sparkline. 7 days back from 2026-10-08: 10-02 ... 10-08.
+        articleWithId("2026-10-08T09:00:00Z", "a", "Q1:subject");
+        articleWithId("2026-10-08T10:00:00Z", "b", "Q1:mentioned");
+        articleWithId("2026-10-06T10:00:00Z", "c", "Q1:subject");
+        Trend q1 = feed.trending(7, 10).get(0);
+        assertEquals(List.of(0, 0, 0, 0, 1, 0, 2), q1.daily());
+        assertEquals(7, q1.daily().size());
+    }
+
+    @Test
+    void eachTrendKnowsItsRankADayEarlier() {
+        // Yesterday's window (10-01 ... 10-07) has only Q1; today, Q2's three articles lead.
+        articleWithId("2026-10-07T10:00:00Z", "q1", "Q1:subject");
+        for (int i = 0; i < 3; i++) articleWithId("2026-10-08T0" + i + ":00:00Z", "q2-" + i, "Q2:subject");
+        List<Trend> top = feed.trending(7, 10);
+        assertEquals(List.of("Q2", "Q1"), top.stream().map(Trend::actorId).toList());
+        assertNull(top.get(0).previousRank(), "new to the list");
+        assertEquals(1, top.get(1).previousRank(), "first yesterday, second today");
+    }
+
+    @Test
+    void relatedActorsAreTheOnesNamedInTheSameArticles() {
+        articleWithId("2026-10-08T09:00:00Z", "a", "Q1:subject", "Q2:mentioned");
+        articleWithId("2026-10-07T09:00:00Z", "b", "Q2:subject", "Q1:mentioned");
+        articleWithId("2026-10-06T09:00:00Z", "c", "Q1:subject", "Q3:mentioned");
+        articleWithId("2026-10-05T09:00:00Z", "d", "Q2:subject");
+        articleWithId("2026-08-20T09:00:00Z", "old", "Q1:subject", "Q4:mentioned");   // beyond 30 days
+        assertEquals(List.of(new readapi.domain.model.Related("Q2", 2), new readapi.domain.model.Related("Q3", 1)),
+                feed.related("Q1", 10), "most articles together first; whatever the role");
+        assertEquals(List.of(new readapi.domain.model.Related("Q2", 2)), feed.related("Q1", 1));
+        assertEquals(List.of(), feed.related("Q9", 10), "an actor never named with anyone");
+
+        int reads = store.calls.size();
+        feed.related("Q2", 10);
+        assertEquals(reads, store.calls.size(), "built once for every actor, then cached");
+    }
+
+    @Test
     void trendingIsCachedForTenMinutes() {
         article("2026-10-08T10:00:00Z", "Q1:subject");
         feed.trending(7, 10);

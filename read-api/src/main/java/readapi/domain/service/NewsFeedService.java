@@ -3,6 +3,7 @@ package readapi.domain.service;
 import readapi.domain.model.FeedItem;
 import readapi.domain.model.FeedPage;
 import readapi.domain.model.PageCursor;
+import readapi.domain.model.Related;
 import readapi.domain.model.Role;
 import readapi.domain.model.Trend;
 import readapi.domain.port.ActorReadStore;
@@ -35,17 +36,27 @@ public class NewsFeedService {
     static final Duration HALF_LIFE = Duration.ofHours(48);
     /** Days before the trending window that measure an actor's usual amount of news. */
     static final int BASELINE_DAYS = 28;
+    /** Days of news the related actors are counted over (ADR-0063). */
+    public static final int RELATED_DAYS = 30;
 
     private final ActorReadStore store;
     private final Clock clock;
     private final Map<String, Cached> trendingCache = new ConcurrentHashMap<>();
 
     private record Cached(Instant at, List<Trend> trends) {}
+    private record RelatedCache(Instant at, Map<String, Map<String, Integer>> together) {}
 
-    /** One actor's articles in the trending window, and their decayed weight. */
+    private volatile RelatedCache relatedCache;
+
+    /** One actor's articles in a trending window: counts, decayed weight, per day, usual weight. */
     private static final class Recent {
         int about, mentions;
-        double weight;
+        double weight, usual;
+        final int[] daily;
+
+        Recent(int days) {
+            this.daily = new int[days];
+        }
     }
 
     /** An article counts double for the actors it's about. */
@@ -85,39 +96,103 @@ public class NewsFeedService {
         Cached cached = trendingCache.get(key);
         if (cached != null && cached.at().plus(TRENDING_CACHE).isAfter(now)) return cached.trends();
 
-        Map<String, Recent> recent = new HashMap<>();
+        // Every day once, newest first: today's window, the day before it (for yesterday's
+        // window, ADR-0063), and the baseline behind both.
+        List<List<FeedItem>> byDay = new ArrayList<>();
         LocalDate day = now.atZone(ZoneOffset.UTC).toLocalDate();
-        for (int i = 0; i < days; i++, day = day.minusDays(1)) {
-            for (FeedItem item : store.newsOn(day, TRENDING_PER_DAY, null)) {
-                double hours = Math.max(0, Duration.between(item.publishedAt(), now).toMinutes() / 60.0);
+        for (int i = 0; i < days + 1 + BASELINE_DAYS; i++, day = day.minusDays(1)) {
+            byDay.add(store.newsOn(day, TRENDING_PER_DAY, null));
+        }
+        List<Trend> today = ranked(score(byDay, 0, days, now), days);
+        // The same score for the window ending a day earlier, seen from then: its ranks give
+        // each actor's movement. Everyone ranked, not just the top, so a climber knows its rank.
+        Map<String, Integer> previousRank = new HashMap<>();
+        List<Trend> yesterday = ranked(score(byDay, 1, days, now.minus(Duration.ofDays(1))), days);
+        for (int i = 0; i < yesterday.size(); i++) previousRank.put(yesterday.get(i).actorId(), i + 1);
+
+        List<Trend> trends = today.stream()
+                .limit(limit)
+                .map(t -> new Trend(t.actorId(), t.about(), t.mentions(), t.score(), t.daily(),
+                        previousRank.get(t.actorId())))
+                .toList();
+        trendingCache.put(key, new Cached(now, trends));
+        return trends;
+    }
+
+    /**
+     * Scores every actor in the window of {@code days} days starting {@code offset} days back
+     * in {@code byDay} (newest first), with the baseline the {@link #BASELINE_DAYS} after it,
+     * and decay measured from {@code at}.
+     */
+    private static Map<String, Recent> score(List<List<FeedItem>> byDay, int offset, int days, Instant at) {
+        Map<String, Recent> recent = new HashMap<>();
+        for (int i = offset; i < offset + days; i++) {
+            for (FeedItem item : byDay.get(i)) {
+                double hours = Math.max(0, Duration.between(item.publishedAt(), at).toMinutes() / 60.0);
                 double decay = Math.pow(0.5, hours / HALF_LIFE.toHours());
                 for (FeedItem.ActorRef ref : item.actors()) {
-                    Recent r = recent.computeIfAbsent(ref.id(), id -> new Recent());
+                    Recent r = recent.computeIfAbsent(ref.id(), id -> new Recent(days));
                     if (ref.role() == Role.SUBJECT) r.about++; else r.mentions++;
                     r.weight += weight(ref.role()) * decay;
+                    r.daily[days - 1 - (i - offset)]++;   // oldest first
                 }
             }
         }
         Map<String, Double> usual = new HashMap<>();   // only for the actors in the window
-        for (int i = 0; i < BASELINE_DAYS && !recent.isEmpty(); i++, day = day.minusDays(1)) {
-            for (FeedItem item : store.newsOn(day, TRENDING_PER_DAY, null)) {
+        for (int i = offset + days; i < offset + days + BASELINE_DAYS && !recent.isEmpty(); i++) {
+            for (FeedItem item : byDay.get(i)) {
                 for (FeedItem.ActorRef ref : item.actors()) {
                     if (recent.containsKey(ref.id())) usual.merge(ref.id(), (double) weight(ref.role()), Double::sum);
                 }
             }
         }
-        List<Trend> trends = recent.entrySet().stream()
+        recent.forEach((id, r) -> r.usual = usual.getOrDefault(id, 0.0));
+        return recent;
+    }
+
+    /** Scores into trends, highest first, then most articles about them, then by id. */
+    private static List<Trend> ranked(Map<String, Recent> recent, int days) {
+        return recent.entrySet().stream()
                 .map(e -> {
-                    double expected = usual.getOrDefault(e.getKey(), 0.0) * days / BASELINE_DAYS;
                     Recent r = e.getValue();
-                    return new Trend(e.getKey(), r.about, r.mentions, r.weight / Math.sqrt(1 + expected));
+                    double expected = r.usual * days / BASELINE_DAYS;
+                    return new Trend(e.getKey(), r.about, r.mentions, r.weight / Math.sqrt(1 + expected),
+                            java.util.Arrays.stream(r.daily).boxed().toList(), null);
                 })
                 .sorted(Comparator.comparingDouble(Trend::score).reversed()
                         .thenComparing(Comparator.comparingInt(Trend::about).reversed())
                         .thenComparing(Trend::actorId))
+                .toList();
+    }
+
+    /**
+     * The actors most often named in the same articles as {@code actorId} over the last
+     * {@link #RELATED_DAYS} days, most articles together first, then by id (ADR-0063). Built
+     * for every actor at once from {@code news_by_day}, and cached like trending.
+     */
+    public List<Related> related(String actorId, int limit) {
+        Instant now = Instant.now(clock);
+        RelatedCache cached = relatedCache;
+        if (cached == null || !cached.at().plus(TRENDING_CACHE).isAfter(now)) {
+            Map<String, Map<String, Integer>> together = new HashMap<>();
+            LocalDate day = now.atZone(ZoneOffset.UTC).toLocalDate();
+            for (int i = 0; i < RELATED_DAYS; i++, day = day.minusDays(1)) {
+                for (FeedItem item : store.newsOn(day, TRENDING_PER_DAY, null)) {
+                    List<String> ids = item.actors().stream().map(FeedItem.ActorRef::id).distinct().toList();
+                    for (String a : ids) {
+                        for (String b : ids) {
+                            if (!a.equals(b)) together.computeIfAbsent(a, k -> new HashMap<>()).merge(b, 1, Integer::sum);
+                        }
+                    }
+                }
+            }
+            cached = new RelatedCache(now, together);
+            relatedCache = cached;
+        }
+        return cached.together().getOrDefault(actorId, Map.of()).entrySet().stream()
+                .map(e -> new Related(e.getKey(), e.getValue()))
+                .sorted(Comparator.comparingInt(Related::together).reversed().thenComparing(Related::actorId))
                 .limit(limit)
                 .toList();
-        trendingCache.put(key, new Cached(now, trends));
-        return trends;
     }
 }
