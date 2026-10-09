@@ -15,6 +15,8 @@ class PageRoutes implements WebMvcConfigurer {
     public void addViewControllers(ViewControllerRegistry registry) {
         // Only Wikidata ids (ADR-0046): anything else is a 404, not a page saying "unknown".
         registry.addViewController("/actors/{id:Q\\d{1,12}}").setViewName("forward:/actor.html");
+        // Browsers ask for /favicon.ico by default; the icon is an SVG.
+        registry.addViewController("/favicon.ico").setViewName("forward:/favicon.svg");
         registry.addViewController("/news").setViewName("forward:/news.html");
         registry.addViewController("/on-this-day").setViewName("forward:/on-this-day.html");
         registry.addViewController("/week").setViewName("forward:/week.html");

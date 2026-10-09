@@ -208,7 +208,7 @@ class ApiControllerTest {
         // The strict CSP blocks inline code, so a page that sneaks some in breaks silently in browsers.
         // Checked on the operator port (ADR-0059), the one that serves every page, dead letters included.
         org.springframework.test.web.servlet.request.RequestPostProcessor operatorPort = r -> { r.setLocalPort(8082); return r; };
-        for (String page : new String[]{"index", "news", "actor", "week", "on-this-day", "about", "privacy", "dead-letters"}) {
+        for (String page : new String[]{"index", "news", "actor", "week", "on-this-day", "about", "privacy", "dead-letters", "404"}) {
             mvc.perform(get("/" + page + ".html").with(operatorPort))
                     .andExpect(status().isOk())
                     .andExpect(content().string(not(containsString("<style"))))
@@ -221,6 +221,32 @@ class ApiControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(content().string(not(containsString(".innerHTML"))));
         }
+    }
+
+    @Test
+    void aMissingPageIsTheSites404PageForBrowsersAndJsonOtherwise() throws Exception {
+        mvc.perform(get("/no-such-page").accept(org.springframework.http.MediaType.TEXT_HTML))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith("text/html"))
+                .andExpect(content().string(containsString("Page not found")));
+        mvc.perform(get("/no-such-page"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(containsString("No such endpoint")));
+        // The API stays JSON, even for a browser.
+        mvc.perform(get("/api/no-such-endpoint").accept(org.springframework.http.MediaType.TEXT_HTML))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith("application/json"));
+    }
+
+    @Test
+    void faviconRobotsAndAPrivacyPageWithoutTheRepoLink() throws Exception {
+        mvc.perform(get("/favicon.svg")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("<svg")));
+        mvc.perform(get("/favicon.ico")).andExpect(forwardedUrl("/favicon.svg"));
+        mvc.perform(get("/robots.txt")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Disallow: /api/")));
+        // The repository is private: the page must not send readers there.
+        mvc.perform(get("/privacy.html")).andExpect(content().string(not(containsString("github.com"))));
     }
 
     @Test
