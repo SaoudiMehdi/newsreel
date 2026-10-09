@@ -147,8 +147,8 @@ Keyspace `newsreel`. Each table serves one query
 | `actors` | `(idActor)` | An actor's profile, with Wikidata's description and Commons image file ([ADR-0060](docs/adr/0060-actor-description-and-image.md)) |
 | `actors_by_birthday` | `((monthDay), sitelinks DESC, idActor)` | Actors born on a day, most notable first |
 | `news` | `(id)`, the SHA-256 of the link | An article; only articles naming at least one actor are stored |
-| `news_by_actor` | `((idActor), publishedAt DESC, newsId)` | An actor's news, each with its role |
-| `news_by_day` | `((day), publishedAt DESC, newsId)` | The latest news across all actors, one partition per UTC day |
+| `news_by_actor` | `((idActor), publishedAt DESC, newsId)` | An actor's news, each with its role and a short summary ([ADR-0061](docs/adr/0061-standfirst-in-news-lists.md)) |
+| `news_by_day` | `((day), publishedAt DESC, newsId)` | The latest news across all actors, one partition per UTC day, with a short summary |
 
 | Kafka topic | Key | Producer → consumers |
 |---|---|---|

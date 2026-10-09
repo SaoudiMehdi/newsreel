@@ -399,7 +399,7 @@ Compose orders the one-shot jobs:
 | `actors_by_birthday` | `monthDay` (`MM-DD`) | `sitelinks DESC`, `idActor` | Actors born on a day, most notable first, with their description and image |
 | `news` | `id` (SHA-256 of the link) | — | An article; matched articles only |
 | `news_by_actor` | `idActor` | `publishedAt DESC`, `newsId` | An actor's latest news, each row with its `role` (`subject` / `mentioned`) |
-| `news_by_day` | `day` (UTC, `YYYY-MM-DD`) | `publishedAt DESC`, `newsId` | The latest news across all actors, and trending; `actors` lists the ids and roles of the actors named ([ADR-0051](adr/0051-latest-news-feed-and-trending.md)) |
+| `news_by_day` | `day` (UTC, `YYYY-MM-DD`) | `publishedAt DESC`, `newsId` | The latest news across all actors, and trending; `actors` lists the ids and roles of the actors named ([ADR-0051](adr/0051-latest-news-feed-and-trending.md)); `summary` is a standfirst of at most 240 characters, as in `news_by_actor` ([ADR-0061](adr/0061-standfirst-in-news-lists.md)) |
 
 **"Born today"** is one read of `actors_by_birthday`, plus one `news_by_actor` read per
 actor shown.
