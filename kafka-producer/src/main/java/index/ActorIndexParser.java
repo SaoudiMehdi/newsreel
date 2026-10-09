@@ -8,6 +8,7 @@ import com.newsreel.common.model.Actor;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -45,6 +46,8 @@ public final class ActorIndexParser {
     private static final Pattern WIKIDATA_ITEM_ID = Pattern.compile("Q\\d+");
     private static final Pattern IMDB_PERSON_ID = Pattern.compile("nm\\d+");
     private static final JsonFactory JSON = new JsonFactory();
+    static final int MAX_DESCRIPTION = 250;
+    private static final String COMMONS_FILE_PATH = "http://commons.wikimedia.org/wiki/Special:FilePath/";
 
     private ActorIndexParser() {}
 
@@ -162,7 +165,26 @@ public final class ActorIndexParser {
         String imdbId = row.get("imdb");
         if (imdbId != null && !IMDB_PERSON_ID.matcher(imdbId).matches()) imdbId = null;
         return Actor.fromIndex(id, imdbId, name, birthDate,
-                isoDate(row.get("dod")), sitelinks, row.get("tmdb"));
+                isoDate(row.get("dod")), sitelinks, row.get("tmdb"))
+                .withDetails(description(row.get("description")), commonsFile(row.get("image")));
+    }
+
+    /** Wikidata's description, trimmed and capped at {@value #MAX_DESCRIPTION} characters; null if blank. */
+    static String description(String value) {
+        if (value == null) return null;
+        String d = value.strip();
+        if (d.isEmpty()) return null;
+        return d.length() <= MAX_DESCRIPTION ? d : d.substring(0, MAX_DESCRIPTION);
+    }
+
+    /**
+     * {@code http://commons.wikimedia.org/wiki/Special:FilePath/Tom%20Hanks%202022.jpg} → {@code Tom Hanks 2022.jpg};
+     * null for anything else. Percent-decoded only: a literal {@code +} is part of the name.
+     */
+    static String commonsFile(String iri) {
+        if (iri == null || !iri.startsWith(COMMONS_FILE_PATH)) return null;
+        String file = URLDecoder.decode(iri.substring(COMMONS_FILE_PATH.length()).replace("+", "%2B"), StandardCharsets.UTF_8);
+        return file.isBlank() || file.contains("/") ? null : file;
     }
 
     /** {@code 1968-09-28T00:00:00Z} → {@code 1968-09-28}; null for BCE, malformed or impossible dates. */

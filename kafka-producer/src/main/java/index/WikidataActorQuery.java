@@ -13,6 +13,9 @@ package index;
  * One row per person: GROUP BY with deterministic aggregates collapses the duplicates that
  * several occupations, IMDb ids or birth-date statements would otherwise produce.
  *
+ * Each actor also gets its English description ("American actress (born 1982)") and a
+ * Wikimedia Commons image (P18), when Wikidata has them: about 99.9% and 68% of the index.
+ *
  * Written for QLever, which needs explicit PREFIXes and an explicit integer cast on
  * {@code wikibase:sitelinks} (a plain {@code >= 5} matches nothing there).
  */
@@ -30,8 +33,10 @@ public final class WikidataActorQuery {
                 PREFIX wikibase: <http://wikiba.se/ontology#>
                 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
                 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+                PREFIX schema: <http://schema.org/>
                 SELECT ?p (MIN(?imdbId) AS ?imdb) (SAMPLE(?label) AS ?name) (MIN(?dobValue) AS ?dob)
-                       (MIN(?dodValue) AS ?dod) (MIN(?tmdbId) AS ?tmdb) (MAX(?linkCount) AS ?links) WHERE {
+                       (MIN(?dodValue) AS ?dod) (MIN(?tmdbId) AS ?tmdb) (MAX(?linkCount) AS ?links)
+                       (SAMPLE(?desc) AS ?description) (MIN(?img) AS ?image) WHERE {
                   VALUES ?occ { wd:Q33999 wd:Q10800557 wd:Q10798782 }
                   ?p wdt:P106 ?occ .
                   ?p wdt:P31 wd:Q5 .
@@ -45,6 +50,8 @@ public final class WikidataActorQuery {
                   OPTIONAL { ?p wdt:P345 ?imdbId . FILTER(STRSTARTS(?imdbId, "nm")) }
                   OPTIONAL { ?p wdt:P570 ?dodValue . }
                   OPTIONAL { ?p wdt:P4985 ?tmdbId . }
+                  OPTIONAL { ?p schema:description ?desc . FILTER(LANG(?desc) = "en") }
+                  OPTIONAL { ?p wdt:P18 ?img . }
                 }
                 GROUP BY ?p
                 """.replace("MIN_SITELINKS", Integer.toString(minSitelinks));

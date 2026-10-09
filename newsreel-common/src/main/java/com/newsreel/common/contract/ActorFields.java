@@ -10,6 +10,8 @@ public final class ActorFields {
     public static final String DEATH_DATE  = "deathDate";
     public static final String SITELINKS   = "sitelinks";
     public static final String TMDB_ID     = "tmdbId";
+    public static final String DESCRIPTION = "description";   // Wikidata's English description
+    public static final String IMAGE       = "image";         // a Wikimedia Commons file name (P18)
 
     private ActorFields() {}
 }

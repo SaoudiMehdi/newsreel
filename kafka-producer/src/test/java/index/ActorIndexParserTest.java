@@ -47,6 +47,46 @@ public class ActorIndexParserTest {
         assertEquals(0, r.skipped());
     }
 
+    /** {@code row} with Wikidata's description and a P18 image, as QLever returns them. */
+    private static String withDetails(String row, String description, String imageIri) {
+        return row.substring(0, row.length() - 1)
+                + ",\"description\":{\"type\":\"literal\",\"value\":\"" + description + "\",\"xml:lang\":\"en\"}"
+                + ",\"image\":{\"type\":\"uri\",\"value\":\"" + imageIri + "\"}}";
+    }
+
+    @Test
+    public void keepsTheDescriptionAndTheCommonsFileName() {
+        Actor a = ActorIndexParser.parse(result(1, withDetails(
+                row("Q2263", "nm0000158", "Tom Hanks", "1956-07-09T00:00:00Z", null, "31", "135"),
+                "American actor and film producer (born 1956)",
+                "http://commons.wikimedia.org/wiki/Special:FilePath/Tom%20Hanks%20at%20the%20Elvis%20Premiere%202022.jpg")))
+                .actors().get(0);
+        assertEquals("American actor and film producer (born 1956)", a.getDescription());
+        assertEquals("Tom Hanks at the Elvis Premiere 2022.jpg", a.getImage());
+        assertNull("both are optional", ActorIndexParser.parse(result(1,
+                row("Q1", "nm1", "No details", "1990-01-02T00:00:00Z", null, null, "5"))).actors().get(0).getImage());
+    }
+
+    @Test
+    public void commonsFileNamesArePercentDecodedOnly() {
+        String base = "http://commons.wikimedia.org/wiki/Special:FilePath/";
+        assertEquals("Anne Hathaway \"Prada\" (cropped).jpg",
+                ActorIndexParser.commonsFile(base + "Anne%20Hathaway%20%22Prada%22%20%28cropped%29.jpg"));
+        assertEquals("a literal + stays", "A+B.jpg", ActorIndexParser.commonsFile(base + "A+B.jpg"));
+        assertEquals("Zoë.jpg", ActorIndexParser.commonsFile(base + "Zo%C3%AB.jpg"));
+        assertNull("not a Commons file", ActorIndexParser.commonsFile("http://example.com/x.jpg"));
+        assertNull("no path tricks", ActorIndexParser.commonsFile(base + "a%2Fb.jpg"));
+        assertNull(ActorIndexParser.commonsFile(base));
+        assertNull(ActorIndexParser.commonsFile(null));
+    }
+
+    @Test
+    public void descriptionsAreTrimmedAndCapped() {
+        assertEquals("American actress (born 1982)", ActorIndexParser.description("  American actress (born 1982) "));
+        assertNull(ActorIndexParser.description("   "));
+        assertEquals(ActorIndexParser.MAX_DESCRIPTION, ActorIndexParser.description("x".repeat(400)).length());
+    }
+
     @Test
     public void keepsDeathDateAndAcceptsMissingTmdbId() {
         Actor a = ActorIndexParser.parse(result(null,

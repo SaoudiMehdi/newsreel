@@ -46,6 +46,24 @@ public class WireFormatTest {
         assertEquals(7, json.length());
     }
 
+    @Test
+    public void descriptionAndImageRoundTripUnderTheirWireNames() {
+        Actor sent = Actor.fromIndex("Q2263", "nm0000158", "Tom Hanks", "1956-07-09", null, 135, "31")
+                .withDetails("American actor and film producer (born 1956)", "Tom Hanks 2022.jpg");
+
+        JSONObject json = new JSONObject(sent.toJson());
+        assertEquals("American actor and film producer (born 1956)", json.getString("description"));
+        assertEquals("Tom Hanks 2022.jpg", json.getString("image"));
+
+        Actor received = Actor.fromJson(sent.toJson());
+        assertEquals("American actor and film producer (born 1956)", received.getDescription());
+        assertEquals("Tom Hanks 2022.jpg", received.getImage());
+        // Records written before these fields existed still decode, with both null.
+        Actor older = Actor.fromJson(Actor.fromIndex("Q1", null, "n", "1990-01-02", null, 5, null).toJson());
+        assertNull(older.getDescription());
+        assertNull(older.getImage());
+    }
+
     @Test(expected = JSONException.class)
     public void missingRequiredFieldIsRejected() {
         // org.json drops null values on put, so a null required field is absent on the wire.

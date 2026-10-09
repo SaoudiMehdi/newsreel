@@ -8,7 +8,9 @@ import org.json.JSONObject;
  * IndexSync; keyed by the Wikidata item id, e.g. {@code Q36301} (ADR-0046).
  *
  * Required on the wire: {@code id}, {@code name}, {@code birthDate}. Optional:
- * {@code imdbId}, {@code deathDate}, {@code sitelinks}, {@code tmdbId}. Fields the codec
+ * {@code imdbId}, {@code deathDate}, {@code sitelinks}, {@code tmdbId}, {@code description}
+ * (Wikidata's English one, e.g. "American actress (born 1982)") and {@code image} (a Wikimedia
+ * Commons file name, from P18). Fields the codec
  * doesn't know are ignored.
  */
 public class Actor {
@@ -20,6 +22,8 @@ public class Actor {
     private String deathDate;
     private Integer sitelinks;
     private String tmdbId;
+    private String description;
+    private String image;
 
     public Actor(String id, String name, String birthDate) {
         this.id = id;
@@ -68,11 +72,29 @@ public class Actor {
         return tmdbId;
     }
 
+    /** Wikidata's English description, e.g. "American actress (born 1982)", or null. */
+    public String getDescription() {
+        return description;
+    }
+
+    /** A Wikimedia Commons file name, e.g. "Tom Hanks 2022.jpg" (P18), or null. */
+    public String getImage() {
+        return image;
+    }
+
+    /** Sets the optional description and image; returns this, for use after {@link #fromIndex}. */
+    public Actor withDetails(String description, String image) {
+        this.description = description;
+        this.image = image;
+        return this;
+    }
+
     @Override
     public String toString() {
         return "Actor{id='" + id + "', name='" + name + "', birthDate='" + birthDate
                 + "', imdbId='" + imdbId + "', deathDate='" + deathDate
-                + "', sitelinks=" + sitelinks + ", tmdbId='" + tmdbId + "'}";
+                + "', sitelinks=" + sitelinks + ", tmdbId='" + tmdbId
+                + "', description='" + description + "', image='" + image + "'}";
     }
 
     /** Serialises to the ActorTopic wire format. Null fields are omitted (org.json semantics). */
@@ -85,6 +107,8 @@ public class Actor {
         actorJson.put(ActorFields.DEATH_DATE, deathDate);
         actorJson.put(ActorFields.SITELINKS, sitelinks);
         actorJson.put(ActorFields.TMDB_ID, tmdbId);
+        actorJson.put(ActorFields.DESCRIPTION, description);
+        actorJson.put(ActorFields.IMAGE, image);
         return actorJson.toString();
     }
 
@@ -103,6 +127,8 @@ public class Actor {
         actor.deathDate = optional(actorJson, ActorFields.DEATH_DATE);
         actor.sitelinks = actorJson.has(ActorFields.SITELINKS) ? actorJson.getInt(ActorFields.SITELINKS) : null;
         actor.tmdbId = optional(actorJson, ActorFields.TMDB_ID);
+        actor.description = optional(actorJson, ActorFields.DESCRIPTION);
+        actor.image = optional(actorJson, ActorFields.IMAGE);
         return actor;
     }
 
