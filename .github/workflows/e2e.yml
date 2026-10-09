@@ -52,8 +52,21 @@ jobs:
        (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      # Secrets can't be read in a step's if: this flag says whether the Docker Hub login can run.
+      HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Images that exist only on Docker Hub (cassandra, apache/kafka, grafana) count against an
+      # account's own quota once logged in, not the anonymous one every GitHub runner shares.
+      # Set the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a read-only access
+      # token); without them this is skipped and pulls stay anonymous.
+      - name: Log in to Docker Hub, if configured
+        if: env.HAS_DOCKERHUB_TOKEN == 'true'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       # Docker Hub caps anonymous pulls per IP, and GitHub's runners share IPs: busy hours
       # failed whole runs with "429 Too Many Requests". Pull through mirror.gcr.io, Google's
       # credential-free mirror of Docker Hub; Docker falls back to Docker Hub for anything it
