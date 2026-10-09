@@ -112,6 +112,7 @@ feed into.
 | [0059](0059-operator-port-for-dead-letters.md) | Serve the dead letters on an operator port, never on the public one | **Accepted** — amends 0044 (not edited) |
 | [0060](0060-actor-description-and-image.md) | Carry each actor's Wikidata description and Commons image through the index | **Accepted** — amends 0032 and 0035 (not edited) |
 | [0061](0061-standfirst-in-news-lists.md) | Copy a short standfirst into the news list tables | **Accepted** — extends 0051 (not edited) |
+| [0063](0063-trending-movement-and-related-actors.md) | Trending movement and sparklines, and related actors, from news_by_day | **Accepted** — extends 0051 and 0055 (not edited) |
 
 ### Proposals and how they ended
 

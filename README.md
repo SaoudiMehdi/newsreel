@@ -124,10 +124,11 @@ Each of these pages has a search box that finds actors by name, and tolerates a 
 | `GET /api/birthdays?from=MM-DD&days=7&perDay=8` | Consecutive days of birthdays |
 | `GET /api/on-this-day?date=MM-DD&limit=50` | Actors who died on a day, with age at death and years since |
 | `GET /api/news?before=…&limit=20` | The latest news across all actors, with the actors each article names |
-| `GET /api/trending?days=7&limit=10` | Who is trending: recent news counts more, and an actor's usual amount less ([ADR-0055](docs/adr/0055-trending-favours-recent-and-unusual-news.md)) |
+| `GET /api/trending?days=7&limit=10` | Who is trending: recent news counts more, and an actor's usual amount less ([ADR-0055](docs/adr/0055-trending-favours-recent-and-unusual-news.md)), with each one's rank a day earlier and articles per day ([ADR-0063](docs/adr/0063-trending-movement-and-related-actors.md)) |
 | `GET /api/search?q=anne+hath&limit=8` | Actors by name, most notable first; close spellings when nothing matches exactly |
 | `GET /api/actors/{id}` | One actor by Wikidata id (e.g. `Q36301`) |
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first |
+| `GET /api/actors/{id}/related?limit=8` | The actors most often named in the same articles over the last 30 days |
 | `GET /api/news/{id}` | One article |
 | `GET /api/status` | The search index's size and age |
 | `GET /health` | `200` when up, `503` when Cassandra is unreachable |
