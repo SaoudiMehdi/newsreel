@@ -45,10 +45,15 @@ backup_once() {
   # Written to a temporary name, then renamed: a half-written archive is never left behind.
   tar -czf "$archive.part" -C "$tmp" .
   mv "$archive.part" "$archive"
-  rm -rf "$tmp"
-  find "$DIR" -maxdepth 1 -name 'newsreel-*.tar.gz' -mtime +"$KEEP" -delete
   echo "Backup written: $archive ($(for t in "${TABLES[@]}"; do printf '%s %s rows; ' "$t" \
     "$(($(tar -xzOf "$archive" "./$t.csv" | wc -l) - 1))"; done))"
+}
+
+# After a backup succeeded: remove its working files and the archives past retention. A
+# failure here is only a warning: the backup exists, so it mustn't count as a failed one.
+tidy() {
+  rm -rf "$DIR"/.newsreel-*
+  find "$DIR" -maxdepth 1 -name 'newsreel-*.tar.gz' -mtime +"$KEEP" -delete
 }
 
 # Serves the metrics above, computed from DIR at each scrape. Uses the image's python3,
@@ -101,6 +106,7 @@ PY
 restore() {
   local archive=$1 tmp
   tmp=$(mktemp -d)
+  trap "rm -rf '$tmp'" EXIT   # also when a COPY fails
   tar -xzf "$archive" -C "$tmp"
   for t in "${TABLES[@]}"; do
     cql "COPY $KS.$t FROM '$tmp/$t.csv' WITH HEADER = TRUE" > /dev/null
@@ -114,7 +120,8 @@ case "${1:-}" in
     # On any failure (set -e exits), leave a marker for the metrics and the alert.
     trap 'touch "$DIR/.last-failure"; echo "Backup FAILED at $(date -u +%FT%TZ)" >&2' EXIT
     backup_once
-    trap - EXIT ;;
+    trap - EXIT   # the archive is in place: the backup succeeded
+    tidy || echo "Cleaning up after the backup failed; the backup itself succeeded" >&2 ;;
   restore) restore "${2:?usage: cassandra-backup.sh restore <archive>}" ;;
   "")
     echo "Backing up ${TABLES[*]} daily at $AT UTC into $DIR, keeping $KEEP days"
