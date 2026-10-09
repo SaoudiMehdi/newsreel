@@ -108,7 +108,8 @@ public final class DevServer {
             store.feed.putAll(feed);
             // Every actor has a profile, so every actor page opens; the star has external ids.
             store.born.values().forEach(day -> day.forEach(a -> store.actors.put(a.id(), a)));
-            store.actors.put(star.id(), new Actor(star.id(), star.name(), star.birthDate(), null, 98, "nm0000215", "42"));
+            store.actors.put(star.id(), new Actor(star.id(), star.name(), star.birthDate(), null, 98, "nm0000215", "42",
+                    star.description(), null));
             // Actors who died on today's date, for /on-this-day: a round anniversary, another, and no birth date.
             for (Actor a : List.of(
                     actor("Q0000900", "Silver Screen", LocalDate.of(1921, 3, 8), today.minusYears(30), 90),
@@ -134,7 +135,10 @@ public final class DevServer {
         }
 
         private static Actor actor(String id, String name, LocalDate born, LocalDate died, int sitelinks) {
-            return new Actor(id, name, born, died, sitelinks, null, null);
+            // A Wikidata-style description, so pages show one as they will with real data.
+            String description = (died == null ? "Sample actor (born " + born.getYear() + ")"
+                    : "Sample actor (" + born.getYear() + "–" + died.getYear() + ")");
+            return new Actor(id, name, born, died, sitelinks, null, null, description, null);
         }
 
         private static NewsLink news(String id, String at, String title, String source, Role role) {

@@ -51,13 +51,13 @@ class CassandraActorReadStore implements ActorReadStore {
 
     CassandraActorReadStore(CqlSession session) {
         this.session = session;
-        bornOn = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks FROM actors_by_birthday WHERE monthDay = ?");
+        bornOn = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, description, image FROM actors_by_birthday WHERE monthDay = ?");
         latestNews = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor WHERE idActor = ? LIMIT ?");
         newsBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor "
                 + "WHERE idActor = ? AND publishedAt < ? LIMIT ?");
         newsSameSecond = session.prepare("SELECT newsId, publishedAt, title, link, source, role FROM news_by_actor "
                 + "WHERE idActor = ? AND publishedAt = ? AND newsId > ? LIMIT ?");
-        actor = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, imdbId, tmdbId FROM actors WHERE idActor = ?");
+        actor = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, imdbId, tmdbId, description, image FROM actors WHERE idActor = ?");
         article = session.prepare("SELECT id, title, summary, link, source, publishedAt FROM news WHERE id = ?");
         newsOn = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day WHERE day = ? LIMIT ?");
         newsOnBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, actors FROM news_by_day "
@@ -72,7 +72,7 @@ class CassandraActorReadStore implements ActorReadStore {
         for (Row r : session.execute(bornOn.bind(day.format(MONTH_DAY)))) {
             out.add(new Actor(r.getString("idActor"), r.getString("name"), TextValues.date(r.getString("birthDate")),
                     TextValues.date(r.getString("deathDate")), r.isNull("sitelinks") ? null : r.getInt("sitelinks"),
-                    null, null));
+                    null, null, r.getString("description"), r.getString("image")));
         }
         return out;
     }
@@ -94,7 +94,8 @@ class CassandraActorReadStore implements ActorReadStore {
         Row r = session.execute(actor.bind(actorId)).one();
         return r == null ? Optional.empty() : Optional.of(new Actor(r.getString("idActor"), r.getString("name"),
                 TextValues.date(r.getString("birthDate")), TextValues.date(r.getString("deathDate")),
-                TextValues.integer(r.getString("sitelinks")), r.getString("imdbId"), r.getString("tmdbId")));
+                TextValues.integer(r.getString("sitelinks")), r.getString("imdbId"), r.getString("tmdbId"),
+                r.getString("description"), r.getString("image")));
     }
 
     @Override
@@ -146,12 +147,12 @@ class CassandraActorReadStore implements ActorReadStore {
         // A full scan, paged by the driver; actors.sitelinks is text there, typed here.
         List<Actor> out = new ArrayList<>(100_000);
         for (Row r : session.execute(SimpleStatement.newInstance(
-                "SELECT idActor, name, birthDate, deathDate, sitelinks FROM actors").setPageSize(5_000))) {
+                "SELECT idActor, name, birthDate, deathDate, sitelinks, description, image FROM actors").setPageSize(5_000))) {
             String name = r.getString("name");
             if (name == null) continue;
             out.add(new Actor(r.getString("idActor"), name, TextValues.date(r.getString("birthDate")),
                     TextValues.date(r.getString("deathDate")), TextValues.integer(r.getString("sitelinks")),
-                    null, null));
+                    null, null, r.getString("description"), r.getString("image")));
         }
         return out;
     }

@@ -85,7 +85,8 @@
         li.setAttribute("role", "option");
         var link = actorLink(a.idActor, null, null);
         link.appendChild(el("span", null, a.name));
-        link.appendChild(el("span", "year", a.birthDate ? a.birthDate.slice(0, 4) : ""));
+        // Who this is: the description ("American actress (born 1982)"), else the birth year.
+        link.appendChild(el("span", "year", a.description || (a.birthDate ? a.birthDate.slice(0, 4) : "")));
         li.appendChild(link);
         li.setAttribute("data-href", link.getAttribute("href") || "");
         list.appendChild(li);

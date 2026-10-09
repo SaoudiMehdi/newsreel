@@ -100,7 +100,10 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.age").value(43))
                 .andExpect(jsonPath("$.idActor").value("Q36301"))
                 .andExpect(jsonPath("$.imdbId").value("nm0004266"))
-                .andExpect(jsonPath("$.tmdbId").value((Object) null));
+                .andExpect(jsonPath("$.tmdbId").value((Object) null))
+                .andExpect(jsonPath("$.description").value("American actress (born 1982)"));
+        // An actor without one has a null description, never a missing field.
+        mvc.perform(get("/api/actors/Q100000003")).andExpect(jsonPath("$.description").value((Object) null));
         mvc.perform(get("/api/news/" + SampleData.ARTICLE)).andExpect(jsonPath("$.source").value("deadline.com"));
     }
 
@@ -237,7 +240,12 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.approximate").value(false))
                 .andExpect(jsonPath("$.count").value(1))
                 .andExpect(jsonPath("$.actors[0].idActor").value(SampleData.HATHAWAY))
-                .andExpect(jsonPath("$.actors[0].name").value("Anne Hathaway"));
+                .andExpect(jsonPath("$.actors[0].name").value("Anne Hathaway"))
+                .andExpect(jsonPath("$.actors[0].description").value("American actress (born 1982)"));
+        mvc.perform(get("/api/born-today").param("date", "11-12"))
+                .andExpect(jsonPath("$.actors[0].description").value("American actress (born 1982)"));
+        mvc.perform(get("/api/trending"))
+                .andExpect(jsonPath("$.actors[0].description").value("American actress (born 1982)"));
         mvc.perform(get("/api/search").param("q", "zzz")).andExpect(jsonPath("$.count").value(0));
         mvc.perform(get("/api/search").param("q", "hathway"))
                 .andExpect(jsonPath("$.approximate").value(true))

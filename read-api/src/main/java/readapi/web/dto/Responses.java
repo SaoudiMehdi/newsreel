@@ -41,14 +41,14 @@ public final class Responses {
         }
     }
 
-    public record BornActor(String idActor, String name, LocalDate birthDate, LocalDate deathDate, Integer age,
-                            Integer sitelinks, List<NewsItem> news) {}
+    public record BornActor(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
+                            Integer age, Integer sitelinks, List<NewsItem> news) {}
 
     public record BornTodayResponse(String date, int bornThatDay, int count, List<BornActor> actors) {
         public static BornTodayResponse of(BornToday b) {
             List<BornActor> actors = b.actors().stream()
-                    .map(e -> new BornActor(e.actor().id(), e.actor().name(), e.actor().birthDate(), e.actor().deathDate(),
-                            e.age(), e.actor().sitelinks(), NewsItem.of(e.news())))
+                    .map(e -> new BornActor(e.actor().id(), e.actor().name(), e.actor().description(), e.actor().birthDate(),
+                            e.actor().deathDate(), e.age(), e.actor().sitelinks(), NewsItem.of(e.news())))
                     .toList();
             return new BornTodayResponse(b.day().format(MONTH_DAY), b.bornThatDay(), actors.size(), actors);
         }
@@ -62,23 +62,24 @@ public final class Responses {
         }
     }
 
-    public record DiedActor(String idActor, String name, LocalDate birthDate, LocalDate deathDate, Integer ageAtDeath,
-                            int yearsAgo, Integer sitelinks) {}
+    public record DiedActor(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
+                            Integer ageAtDeath, int yearsAgo, Integer sitelinks) {}
 
     /** Actors who died on {@code date} (ADR-0052); {@code yearsAgo} counts to this year's date. */
     public record OnThisDayResponse(String date, int diedThatDay, int count, List<DiedActor> actors) {
         public static OnThisDayResponse of(DiedOn d) {
             List<DiedActor> actors = d.actors().stream()
-                    .map(e -> new DiedActor(e.actor().id(), e.actor().name(), e.actor().birthDate(), e.actor().deathDate(),
-                            e.ageAtDeath(), e.yearsAgo(), e.actor().sitelinks()))
+                    .map(e -> new DiedActor(e.actor().id(), e.actor().name(), e.actor().description(), e.actor().birthDate(),
+                            e.actor().deathDate(), e.ageAtDeath(), e.yearsAgo(), e.actor().sitelinks()))
                     .toList();
             return new OnThisDayResponse(d.day().format(MONTH_DAY), d.diedThatDay(), actors.size(), actors);
         }
     }
 
-    public record ActorHit(String idActor, String name, LocalDate birthDate, LocalDate deathDate, Integer sitelinks) {
+    public record ActorHit(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
+                           Integer sitelinks) {
         static ActorHit of(Actor a) {
-            return new ActorHit(a.id(), a.name(), a.birthDate(), a.deathDate(), a.sitelinks());
+            return new ActorHit(a.id(), a.name(), a.description(), a.birthDate(), a.deathDate(), a.sitelinks());
         }
     }
 
@@ -112,13 +113,14 @@ public final class Responses {
     }
 
     /** {@code score}: recent articles weigh more, an actor's usual amount of news less (ADR-0055). */
-    public record TrendingActor(String idActor, String name, int about, int mentions, double score) {}
+    public record TrendingActor(String idActor, String name, String description, int about, int mentions, double score) {}
 
     /** The actors most in the news over the last {@code days} days, by score (ADR-0051). */
     public record TrendingResponse(int days, List<TrendingActor> actors) {
         public static TrendingResponse of(int days, List<Trend> trends, Function<String, Actor> names) {
             return new TrendingResponse(days, trends.stream()
-                    .map(t -> new TrendingActor(t.actorId(), nameOf(names, t.actorId()), t.about(), t.mentions(),
+                    .map(t -> new TrendingActor(t.actorId(), nameOf(names, t.actorId()), descriptionOf(names, t.actorId()),
+                            t.about(), t.mentions(),
                             Math.round(t.score() * 100) / 100.0))
                     .toList());
         }
@@ -129,13 +131,19 @@ public final class Responses {
         return a == null ? null : a.name();
     }
 
+    private static String descriptionOf(Function<String, Actor> names, String id) {
+        Actor a = names.apply(id);
+        return a == null ? null : a.description();
+    }
+
     /** What the About page shows: the size and age of the search index, and today's date (UTC). */
     public record StatusResponse(int actorsIndexed, Instant actorsIndexedAt, LocalDate today) {}
 
-    public record ActorResponse(String idActor, String name, LocalDate birthDate, LocalDate deathDate, Integer age,
-                                Integer sitelinks, String imdbId, String tmdbId) {
+    public record ActorResponse(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
+                                Integer age, Integer sitelinks, String imdbId, String tmdbId) {
         public static ActorResponse of(ActorProfile p) {
-            return new ActorResponse(p.actor().id(), p.actor().name(), p.actor().birthDate(), p.actor().deathDate(),
+            return new ActorResponse(p.actor().id(), p.actor().name(), p.actor().description(), p.actor().birthDate(),
+                    p.actor().deathDate(),
                     p.age(), p.actor().sitelinks(), p.actor().imdbId(), p.actor().tmdbId());
         }
     }

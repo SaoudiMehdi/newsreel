@@ -25,6 +25,11 @@
   CW.getJson("/api/actors/" + id).then(function (a) {
     document.getElementById("name").textContent = a.name;
     document.title = a.name + " · Newsreel";
+    if (a.description) {   // Wikidata's, e.g. "American actress (born 1982)"
+      var description = document.getElementById("description");
+      description.textContent = a.description;
+      description.hidden = false;
+    }
     var facts = [];
     if (a.birthDate) facts.push("Born " + a.birthDate);
     if (a.deathDate) facts.push("died " + a.deathDate + (a.age != null ? ", aged " + a.age : ""));

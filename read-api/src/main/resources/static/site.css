@@ -91,6 +91,7 @@
 
   /* Actor page */
   .profile { display: grid; gap: 6px; }
+  .lede { margin: 0; font-size: 17px; color: var(--ink); }
   .links { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
   .links a { color: var(--accent); }
   .tabs { display: flex; gap: 6px; }
