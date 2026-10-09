@@ -86,7 +86,7 @@ feed into.
 | [0029](0029-java-21-and-dependency-refresh.md) | Upgrade to Java 21 and refresh dependency versions | **Accepted** |
 | [0031](0031-shared-module-owns-wire-codec.md) | Implement ADR-0024 with parent-managed versions and a codec-owning shared module | **Accepted** — implements and amends 0024 |
 | [0034](0034-docker-compose-kraft-java21.md) | Implement ADR-0021 with KRaft Kafka and Java 21 images | **Accepted** — implements and amends 0021 |
-| [0035](0035-qlever-for-the-actor-index.md) | Query the actor index through QLever | **Accepted** — implements and amends 0032 |
+| [0035](0035-qlever-for-the-actor-index.md) | Query the actor index through QLever | **Accepted** — implements and amends 0032; amended by [0060](0060-actor-description-and-image.md): description and image |
 | [0036](0036-feedpoller-and-newsmatcher.md) | Implement ADR-0033 with FeedPoller and a token-sequence NewsMatcher | **Accepted** — implements 0033, amends 0035's query (`mul` labels) |
 | [0037](0037-remove-imdb8-and-csv-seed-tier.md) | Remove the imdb8 provider and the CSV seed tier | **Accepted** — carries out the retirement planned in 0032/0033 |
 | [0039](0039-free-rule-based-role-classifier.md) | Label each matched actor's role (subject/mentioned) with free rules | **Accepted** — extends 0036; the paid 0038 stays an option |
@@ -110,6 +110,7 @@ feed into.
 | [0057](0057-the-index-holds-the-current-status.md) | The index, not the ADR file, holds each record's current status | **Accepted** — amends 0001 (not edited) |
 | [0058](0058-fuzz-every-word-with-a-letter-bound.md) | Fuzz every query word in the typo pass, behind a letter-count bound | **Accepted** — amends 0054 (not edited) |
 | [0059](0059-operator-port-for-dead-letters.md) | Serve the dead letters on an operator port, never on the public one | **Accepted** — amends 0044 (not edited) |
+| [0060](0060-actor-description-and-image.md) | Carry each actor's Wikidata description and Commons image through the index | **Accepted** — amends 0032 and 0035 (not edited) |
 
 ### Proposals and how they ended
 

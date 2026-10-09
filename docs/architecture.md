@@ -135,7 +135,7 @@ graph LR
 
 | External party | Relationship | Notes |
 |---|---|---|
-| Wikidata, via QLever | Queried once a day | One query returns the whole index; QLever is a research service with no uptime guarantee ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)) |
+| Wikidata, via QLever | Queried once a day | One query returns the whole index, with each actor's description and Commons image ([ADR-0060](adr/0060-actor-description-and-image.md)); QLever is a research service with no uptime guarantee ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)) |
 | Entertainment feeds | Polled every 15 minutes | Conditional GET; the list is configuration ([ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)) |
 | Reader | Uses the page or the JSON API | Read-only, localhost only ([ADR-0043](adr/0043-read-api-and-page.md)) |
 | Operator | Watches Grafana; receives alerts in Discord | Optional `monitoring` Compose profile ([ADR-0045](adr/0045-metrics-and-alerting.md)) |
@@ -395,8 +395,8 @@ Compose orders the one-shot jobs:
 
 | Table | Partition key | Clustering | Query |
 |---|---|---|---|
-| `actors` | `idActor` | — | An actor by id. A record writes only the fields it carries, so a missing optional field never erases a stored value |
-| `actors_by_birthday` | `monthDay` (`MM-DD`) | `sitelinks DESC`, `idActor` | Actors born on a day, most notable first |
+| `actors` | `idActor` | — | An actor by id. A record writes only the fields it carries, so a missing optional field never erases a stored value. Includes Wikidata's English description and the Commons image file ([ADR-0060](adr/0060-actor-description-and-image.md)) |
+| `actors_by_birthday` | `monthDay` (`MM-DD`) | `sitelinks DESC`, `idActor` | Actors born on a day, most notable first, with their description and image |
 | `news` | `id` (SHA-256 of the link) | — | An article; matched articles only |
 | `news_by_actor` | `idActor` | `publishedAt DESC`, `newsId` | An actor's latest news, each row with its `role` (`subject` / `mentioned`) |
 | `news_by_day` | `day` (UTC, `YYYY-MM-DD`) | `publishedAt DESC`, `newsId` | The latest news across all actors, and trending; `actors` lists the ids and roles of the actors named ([ADR-0051](adr/0051-latest-news-feed-and-trending.md)) |

@@ -144,7 +144,7 @@ Keyspace `newsreel`. Each table serves one query
 
 | Table | Primary key | Serves |
 |---|---|---|
-| `actors` | `(idActor)` | An actor's profile |
+| `actors` | `(idActor)` | An actor's profile, with Wikidata's description and Commons image file ([ADR-0060](docs/adr/0060-actor-description-and-image.md)) |
 | `actors_by_birthday` | `((monthDay), sitelinks DESC, idActor)` | Actors born on a day, most notable first |
 | `news` | `(id)`, the SHA-256 of the link | An article; only articles naming at least one actor are stored |
 | `news_by_actor` | `((idActor), publishedAt DESC, newsId)` | An actor's news, each with its role |
