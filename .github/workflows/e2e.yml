@@ -64,13 +64,33 @@ jobs:
       # tried first: its fallback to Docker Hub dropped these credentials.)
       - name: Log in to Docker Hub, if configured
         if: env.HAS_DOCKERHUB_TOKEN == 'true'
+        # Docker Hub's sign-in sometimes answers 500: carry on anonymously rather than stop.
+        continue-on-error: true
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # Docker Hub answers 429 or 500 at busy times; a passing error shouldn't fail the run.
       - name: Build images
-        run: docker compose build
+        run: |
+          for attempt in 1 2 3; do
+            docker compose build && exit 0
+            echo "::warning::docker compose build failed (attempt $attempt of 3); retrying in 60 s"
+            sleep 60
+          done
+          exit 1
+
+      # Pulled before the start, with the same retries, so "Start the stack" only starts
+      # containers and its timing (the daily refresh 5 minutes later, stage 6) stays exact.
+      - name: Pull the stack's images
+        run: |
+          for attempt in 1 2 3; do
+            docker compose --profile monitoring pull --ignore-buildable && exit 0
+            echo "::warning::docker compose pull failed (attempt $attempt of 3); retrying in 60 s"
+            sleep 60
+          done
+          exit 1
 
       # Optional: with the DISCORD_WEBHOOK_URL repository secret, Alertmanager sends this run's
       # alerts to Discord for real, and stage 10 checks one was delivered (ADR-0045). Without it
