@@ -240,24 +240,36 @@ if ! jq -e '.actors | length > 0' <<<"$trending" >/dev/null 2>&1; then
   echo "::error::/api/trending ranks nobody: $trending"
   exit 1
 fi
-# ADR-0056: pages follow the (publishedAt, newsId) cursor, against real Cassandra: the
-# second page continues the first, without repeating any article.
-pages_follow() { # pages_follow <path>: two pages of 2, chained by next
-  local p1 p2 next
-  p1=$(curl -fsS --max-time 30 "$API$1?limit=2") || return 1
-  next=$(jq -r '.next // empty' <<<"$p1")
-  [[ -n "$next" ]] || return 0   # a single page: nothing to chain
-  p2=$(curl -fsS --max-time 30 -G --data-urlencode "before=$next" --data-urlencode "limit=2" "$API$1") || return 1
-  jq -e -n --argjson a "$p1" --argjson b "$p2" \
-    '($a.news | map(.newsId)) as $first | ($b.news | length) > 0 and ($b.news | all(.newsId as $id | $first | any(. == $id) | not))' >/dev/null
+# ADR-0056: pages follow the (publishedAt, newsId) cursor, against real Cassandra. Walking a
+# list in pages of 2 by following next must give exactly the list read in one go: same
+# articles, same order, nothing skipped or repeated. (A last page can be empty: a full page
+# always offers next.) Retried, in case a feed poll adds an article between the two reads.
+pages_match_list() { # pages_match_list <path>
+  local full want got="" page next="" pages=0
+  full=$(curl -fsS --max-time 30 "$API$1?limit=50") || return 1
+  want=$(jq -r '[.news[].newsId] | join(" ")' <<<"$full")
+  while :; do
+    if [[ -z "$next" ]]; then
+      page=$(curl -fsS --max-time 30 "$API$1?limit=2") || return 1
+    else
+      page=$(curl -fsS --max-time 30 -G --data-urlencode "before=$next" --data-urlencode "limit=2" "$API$1") || return 1
+    fi
+    got="$got $(jq -r '[.news[].newsId] | join(" ")' <<<"$page")"
+    next=$(jq -r '.next // empty' <<<"$page")
+    pages=$((pages + 1))
+    [[ -n "$next" && "$pages" -lt 30 ]] || break
+  done
+  got=$(echo $got)   # one space between ids
+  # 30 pages of 2 cover the 50 read at once; compare those 50.
+  [[ -n "$want" && "${got:0:${#want}}" == "$want" ]]
 }
 for path in /api/news "/api/actors/$with_news/news"; do
-  if ! pages_follow "$path"; then
-    echo "::error::the second page of $path doesn't continue the first (ADR-0056)"
+  if ! wait_for "pages of $path adding up to the whole list" 60 pages_match_list "$path"; then
+    echo "::error::paging $path by its next cursor skips or repeats articles (ADR-0056)"
     exit 1
   fi
 done
-echo "  news pages chain by their next cursor, without repeats"
+echo "  news pages follow their next cursor: nothing skipped or repeated"
 news_page=$(curl -fsS --max-time 10 "$API/news" || true)
 if ! grep -q "<title>Latest News &middot; Newsreel</title>" <<<"$news_page"; then
   echo "::error::the Latest news page /news wasn't served"
