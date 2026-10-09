@@ -281,8 +281,10 @@ services:
   # Prometheus scrapes every service, evaluates monitoring/prometheus/alerts.yml and sends
   # alerts to Alertmanager; Grafana shows the provisioned "Pipeline overview" dashboard.
   # UIs on the host's loopback only: Prometheus :9090, Alertmanager :9093, Grafana :3000.
+  # The Prometheus images come from quay.io, where the Prometheus project also publishes them:
+  # Docker Hub's anonymous pull limit failed CI runs.
   prometheus:
-    image: prom/prometheus:v3.15.0
+    image: quay.io/prometheus/prometheus:v3.15.0
     logging: *logging
     mem_limit: 256m  # ~40 MB in the end-to-end run: memory grows with series, not retention
     profiles: ["monitoring"]
@@ -297,7 +299,7 @@ services:
     restart: unless-stopped
 
   alertmanager:
-    image: prom/alertmanager:v0.34.1
+    image: quay.io/prometheus/alertmanager:v0.34.1
     logging: *logging
     mem_limit: 128m
     profiles: ["monitoring"]
