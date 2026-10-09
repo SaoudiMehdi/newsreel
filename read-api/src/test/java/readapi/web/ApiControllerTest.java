@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import readapi.domain.SampleData;
 import readapi.domain.port.InMemoryActorReadStore;
 import readapi.domain.port.InMemoryDeadLetterReader;
+import readapi.domain.port.InMemoryPhotoSource;
 import readapi.domain.service.ActorSearchService;
 import readapi.infrastructure.config.DomainConfig;
 
@@ -49,6 +50,11 @@ class ApiControllerTest {
             return new InMemoryDeadLetterReader();
         }
 
+        @Bean
+        InMemoryPhotoSource photoSource() {
+            return new InMemoryPhotoSource().with("Anne Hathaway 2023.jpg");
+        }
+
         /** Replaces the system clock: today is 2026-10-04 (UTC). */
         @Bean
         @Primary
@@ -63,11 +69,68 @@ class ApiControllerTest {
     InMemoryActorReadStore store;
     @Autowired
     ActorSearchService search;
+    @Autowired
+    InMemoryPhotoSource photoSource;
 
     @BeforeEach
     void data() {
         SampleData.load(store);
         search.refresh();
+    }
+
+    @Test
+    void aProfileCarriesItsPhotoCredit() throws Exception {
+        // ADR-0065: the photo is served here, and its credit comes with the profile.
+        mvc.perform(get("/api/actors/" + SampleData.HATHAWAY))
+                .andExpect(jsonPath("$.photo.url").value("/api/actors/" + SampleData.HATHAWAY + "/photo"))
+                .andExpect(jsonPath("$.photo.author").value("Jane Photographer"))
+                .andExpect(jsonPath("$.photo.licence").value("CC BY-SA 4.0"))
+                .andExpect(jsonPath("$.photo.licenceUrl").value("https://creativecommons.org/licenses/by-sa/4.0"))
+                .andExpect(jsonPath("$.photo.source").value("https://commons.wikimedia.org/wiki/File:Anne_Hathaway_2023.jpg"));
+        mvc.perform(get("/api/actors/Q100000003"))   // a profile without a photo
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.photo").value((Object) null));
+    }
+
+    @Test
+    void thePhotoIsServedWithAWeekOfCaching() throws Exception {
+        mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/photo"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(InMemoryPhotoSource.PNG))
+                .andExpect(header().string("Cache-Control", "max-age=604800, public"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+        mvc.perform(get("/api/actors/Q100000003/photo"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("No photo for Q100000003"));
+        mvc.perform(get("/api/actors/Q404404/photo")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/actors/abc/photo")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void aCommonsOutageIsA503ForThePhotoButNotForTheProfile() throws Exception {
+        // Its own file: the service remembers the failure for a few minutes.
+        store.actors.put("Q100000009", new readapi.domain.model.Actor("Q100000009", "Down Photo", null, null, 5, null, null,
+                null, "Down.jpg"));
+        photoSource.with("Down.jpg").unavailable = true;
+        try {
+            mvc.perform(get("/api/actors/Q100000009"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.photo").value((Object) null));
+            mvc.perform(get("/api/actors/Q100000009/photo"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Retry-After", "60"));
+            photoSource.unavailable = false;
+            photoSource.busy = true;
+            store.actors.put("Q100000010", new readapi.domain.model.Actor("Q100000010", "Busy Photo", null, null, 5, null,
+                    null, null, "Busy.jpg"));
+            mvc.perform(get("/api/actors/Q100000010/photo"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Retry-After", "5"));
+        } finally {
+            photoSource.unavailable = false;
+            photoSource.busy = false;
+        }
     }
 
     @Test

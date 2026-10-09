@@ -1,18 +1,23 @@
 package readapi.web;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import readapi.domain.model.PageCursor;
+import readapi.domain.model.PhotoImage;
 import readapi.domain.model.Role;
 import readapi.domain.service.ActorSearchService;
 import readapi.domain.service.ActorService;
 import readapi.domain.service.BornTodayService;
 import readapi.domain.service.NewsFeedService;
 import readapi.domain.service.OnThisDayService;
+import readapi.domain.service.PhotoService;
 import readapi.web.dto.Responses.ActorNewsResponse;
 import readapi.web.dto.Responses.ActorResponse;
 import readapi.web.dto.Responses.ArticleResponse;
@@ -25,6 +30,7 @@ import readapi.web.dto.Responses.SearchResponse;
 import readapi.web.dto.Responses.StatusResponse;
 import readapi.web.dto.Responses.TrendingResponse;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.MonthDay;
 import java.time.format.DateTimeFormatter;
@@ -53,14 +59,16 @@ class ApiController {
     private final ActorSearchService search;
     private final NewsFeedService feed;
     private final OnThisDayService onThisDay;
+    private final PhotoService photos;
 
     ApiController(BornTodayService bornToday, ActorService actors, ActorSearchService search, NewsFeedService feed,
-                  OnThisDayService onThisDay) {
+                  OnThisDayService onThisDay, PhotoService photos) {
         this.bornToday = bornToday;
         this.actors = actors;
         this.search = search;
         this.feed = feed;
         this.onThisDay = onThisDay;
+        this.photos = photos;
     }
 
     @GetMapping("/born-today")
@@ -125,8 +133,23 @@ class ApiController {
     @GetMapping("/actors/{id}")
     ActorResponse actor(@PathVariable String id) {
         requireActorId(id);
-        return actors.profile(id).map(ActorResponse::of)
+        return actors.profile(id).map(p -> ActorResponse.of(p, photos.credit(p.actor()).orElse(null)))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No actor " + id));
+    }
+
+    /**
+     * The actor's photo, from Wikimedia Commons via this server (ADR-0065); 404 if there's none.
+     * Its credit is in the actor's profile, and must be shown with it. Browsers keep it a week.
+     */
+    @GetMapping("/actors/{id}/photo")
+    ResponseEntity<byte[]> photo(@PathVariable String id) {
+        requireActorId(id);
+        PhotoImage image = photos.image(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No photo for " + id));
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(image.contentType()))
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic())
+                .body(image.bytes());
     }
 
     /** The actors most often named in the same articles as this one (ADR-0063). */

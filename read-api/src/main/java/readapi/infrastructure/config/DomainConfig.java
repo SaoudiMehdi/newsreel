@@ -4,12 +4,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import readapi.domain.port.ActorReadStore;
 import readapi.domain.port.DeadLetterReader;
+import readapi.domain.port.PhotoSource;
 import readapi.domain.service.ActorSearchService;
 import readapi.domain.service.ActorService;
 import readapi.domain.service.BornTodayService;
 import readapi.domain.service.DeadLetterService;
 import readapi.domain.service.NewsFeedService;
 import readapi.domain.service.OnThisDayService;
+import readapi.domain.service.PhotoService;
 
 import java.time.Clock;
 
@@ -49,6 +51,11 @@ public class DomainConfig {
     @Bean
     OnThisDayService onThisDayService(ActorSearchService index, Clock clock) {
         return new OnThisDayService(index, clock);
+    }
+
+    @Bean
+    PhotoService photoService(ActorReadStore store, PhotoSource source, Clock clock) {
+        return new PhotoService(store, source, clock);
     }
 
     @Bean

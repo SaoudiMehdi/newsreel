@@ -13,6 +13,8 @@ import readapi.domain.port.ActorReadStore;
 import readapi.domain.port.DeadLetterReader;
 import readapi.domain.port.InMemoryActorReadStore;
 import readapi.domain.port.InMemoryDeadLetterReader;
+import readapi.domain.port.InMemoryPhotoSource;
+import readapi.domain.port.PhotoSource;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -112,7 +114,7 @@ public final class DevServer {
             // Every actor has a profile, so every actor page opens; the star has external ids.
             store.born.values().forEach(day -> day.forEach(a -> store.actors.put(a.id(), a)));
             store.actors.put(star.id(), new Actor(star.id(), star.name(), star.birthDate(), null, 98, "nm0000215", "42",
-                    star.description(), null));
+                    star.description(), "Sample Star.jpg"));
             // Actors who died on today's date, for /on-this-day: a round anniversary, another, and no birth date.
             for (Actor a : List.of(
                     actor("Q0000900", "Silver Screen", LocalDate.of(1921, 3, 8), today.minusYears(30), 90),
@@ -121,6 +123,12 @@ public final class DevServer {
                 store.actors.put(a.id(), a);
             }
             return store;
+        }
+
+        /** The star has a photo (a 1x1 PNG), with a typical Commons credit. */
+        @Bean
+        PhotoSource photoSource() {
+            return new InMemoryPhotoSource().with("Sample Star.jpg");
         }
 
         /** Two dead letters: a malformed article and an actor record with no value. */

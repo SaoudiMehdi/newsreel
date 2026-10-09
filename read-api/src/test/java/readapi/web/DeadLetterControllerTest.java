@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import readapi.domain.model.DeadLetter;
 import readapi.domain.port.InMemoryActorReadStore;
 import readapi.domain.port.InMemoryDeadLetterReader;
+import readapi.domain.port.InMemoryPhotoSource;
 import readapi.infrastructure.config.DomainConfig;
 
 import java.time.Instant;
@@ -54,6 +55,11 @@ class DeadLetterControllerTest {
         @Bean
         InMemoryDeadLetterReader deadLetterReader() {
             return new InMemoryDeadLetterReader();
+        }
+
+        @Bean
+        InMemoryPhotoSource photoSource() {
+            return new InMemoryPhotoSource().with("Anne Hathaway 2023.jpg");
         }
     }
 

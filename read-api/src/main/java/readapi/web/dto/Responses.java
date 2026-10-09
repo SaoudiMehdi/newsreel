@@ -10,6 +10,7 @@ import readapi.domain.model.DiedOn;
 import readapi.domain.model.FeedPage;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
+import readapi.domain.model.Photo;
 import readapi.domain.model.Related;
 import readapi.domain.model.SearchResult;
 import readapi.domain.model.Trend;
@@ -161,12 +162,24 @@ public final class Responses {
     /** What the About page shows: the size and age of the search index, and today's date (UTC). */
     public record StatusResponse(int actorsIndexed, Instant actorsIndexedAt, LocalDate today) {}
 
+    /** {@code photo} is null when there's none to show (ADR-0065). */
     public record ActorResponse(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
-                                Integer age, Integer sitelinks, String imdbId, String tmdbId) {
-        public static ActorResponse of(ActorProfile p) {
+                                Integer age, Integer sitelinks, String imdbId, String tmdbId, PhotoResponse photo) {
+        public static ActorResponse of(ActorProfile p, Photo photo) {
             return new ActorResponse(p.actor().id(), p.actor().name(), p.actor().description(), p.actor().birthDate(),
                     p.actor().deathDate(),
-                    p.age(), p.actor().sitelinks(), p.actor().imdbId(), p.actor().tmdbId());
+                    p.age(), p.actor().sitelinks(), p.actor().imdbId(), p.actor().tmdbId(),
+                    photo == null ? null : PhotoResponse.of(p.actor().id(), photo));
+        }
+    }
+
+    /**
+     * Where the photo is served, and the credit to show with it: author (may be null), licence,
+     * licence URL (may be null) and the file's page on Wikimedia Commons. All plain text.
+     */
+    public record PhotoResponse(String url, String author, String licence, String licenceUrl, String source) {
+        static PhotoResponse of(String actorId, Photo p) {
+            return new PhotoResponse("/api/actors/" + actorId + "/photo", p.author(), p.licence(), p.licenceUrl(), p.sourceUrl());
         }
     }
 

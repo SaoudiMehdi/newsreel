@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import readapi.domain.port.DeadLetterReader;
+import readapi.domain.port.PhotoSource;
 import readapi.web.dto.Responses.ErrorResponse;
 
 /**
@@ -39,6 +40,19 @@ class ApiErrors {
         log.warn("Dead letters unavailable: {}", e.getMessage());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(new ErrorResponse("Dead letters can't be read right now (Kafka unavailable)"));
+    }
+
+    @ExceptionHandler(PhotoSource.BusyException.class)
+    ResponseEntity<ErrorResponse> photosBusy(PhotoSource.BusyException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "5")
+                .body(new ErrorResponse("Photos are busy; try again in a few seconds"));
+    }
+
+    @ExceptionHandler(PhotoSource.UnavailableException.class)
+    ResponseEntity<ErrorResponse> photosUnavailable(PhotoSource.UnavailableException e) {
+        log.warn("Photo unavailable: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "60")
+                .body(new ErrorResponse("Photos can't be fetched right now (Wikimedia Commons unavailable)"));
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
