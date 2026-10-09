@@ -115,9 +115,9 @@ public class NewsMatcher implements Runnable {
             PreparedStatement insertNews = session.prepare(
                 "INSERT INTO " + ks + ".news (id, link, title, summary, source, publishedAt) VALUES (?,?,?,?,?,?)");
             PreparedStatement insertNewsByActor = session.prepare(
-                "INSERT INTO " + ks + ".news_by_actor (idActor, publishedAt, newsId, title, link, source, role) VALUES (?,?,?,?,?,?,?)");
+                "INSERT INTO " + ks + ".news_by_actor (idActor, publishedAt, newsId, title, link, source, role, summary) VALUES (?,?,?,?,?,?,?,?)");
             PreparedStatement insertNewsByDay = session.prepare(
-                "INSERT INTO " + ks + ".news_by_day (day, publishedAt, newsId, title, link, source, actors) VALUES (?,?,?,?,?,?,?)");
+                "INSERT INTO " + ks + ".news_by_day (day, publishedAt, newsId, title, link, source, actors, summary) VALUES (?,?,?,?,?,?,?,?)");
 
             loop = new CommitAfterWriteLoop("NewsMatcher", consumer, record -> {
                 Article article = Article.fromJson(record.value());
@@ -142,17 +142,19 @@ public class NewsMatcher implements Runnable {
                 // news first: once it's written, a replay or a re-published copy finds its time.
                 session.execute(insertNews.bind(article.id(), article.link(), article.title(),
                                                 article.summary(), article.source(), publishedAt));
+                // ADR-0061: lists carry a short standfirst, so a feed card needs no second read.
+                String standfirst = standfirst(article.summary());
                 for (Map.Entry<String, Role> actor : actors.entrySet()) {
                     session.execute(insertNewsByActor.bind(actor.getKey(), publishedAt, article.id(),
                                                            article.title(), article.link(), article.source(),
-                                                           actor.getValue().value()));
+                                                           actor.getValue().value(), standfirst));
                 }
                 // The cross-actor feed (ADR-0051): partitioned by the UTC day of publication.
                 String day = publishedAt.matches("\\d{4}-\\d{2}-\\d{2}.*") ? publishedAt.substring(0, 10)
                         : Instant.ofEpochMilli(record.timestamp()).toString().substring(0, 10);
                 session.execute(insertNewsByDay.bind(day, publishedAt, article.id(),
                                                      article.title(), article.link(), article.source(),
-                                                     ActorRefs.encode(actors)));
+                                                     ActorRefs.encode(actors), standfirst));
                 log.info("Matched {} actor(s) {} in: {}", actors.size(), actors, article.title());
                 Metrics.counter("pipeline.news.articles", "outcome", "matched").increment();
                 actors.values().forEach(r -> Metrics.counter("pipeline.news.links", "role", r.value()).increment());
@@ -183,6 +185,23 @@ public class NewsMatcher implements Runnable {
         if (stored != null) return stored;
         if (article.publishedAt() != null) return article.publishedAt();
         return Instant.ofEpochMilli(recordTimestamp).truncatedTo(ChronoUnit.SECONDS).toString();
+    }
+
+    /** Longest standfirst kept in the list tables; the full summary stays in {@code news}. */
+    static final int MAX_STANDFIRST = 240;
+
+    /**
+     * The summary shortened for lists (ADR-0061): at most {@link #MAX_STANDFIRST} characters, cut
+     * at the last word that fits and ended with an ellipsis; null when there is no summary.
+     */
+    static String standfirst(String summary) {
+        if (summary == null) return null;
+        String s = summary.strip();
+        if (s.isEmpty()) return null;
+        if (s.length() <= MAX_STANDFIRST) return s;
+        int cut = s.lastIndexOf(' ', MAX_STANDFIRST - 1);
+        if (cut < MAX_STANDFIRST / 2) cut = MAX_STANDFIRST - 1;   // one very long word: cut inside it
+        return s.substring(0, cut).stripTrailing() + "…";
     }
 
     public static void main(String[] args) {

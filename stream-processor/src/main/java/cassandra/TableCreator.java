@@ -57,19 +57,21 @@ public class TableCreator {
             // UTC text, which sorts chronologically.
             connector.getSession().execute(
                 "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".news_by_actor " +
-                "(idActor text, publishedAt text, newsId text, title text, link text, source text, role text, " +
+                "(idActor text, publishedAt text, newsId text, title text, link text, source text, role text, summary text, " +
                 "PRIMARY KEY ((idActor), publishedAt, newsId)) " +
                 "WITH CLUSTERING ORDER BY (publishedAt DESC, newsId ASC)");
             // ADR-0039: subject or mentioned. Rows written before it have no role.
-            addMissingColumns(connector, "news_by_actor", "role");
+            addMissingColumns(connector, "news_by_actor", "role", "summary");
 
             // ADR-0051: the latest news across all actors, one partition per UTC day, newest
             // first. actors is "Q36301:subject Q123:mentioned"; the read API resolves names.
             connector.getSession().execute(
                 "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".news_by_day " +
-                "(day text, publishedAt text, newsId text, title text, link text, source text, actors text, " +
+                "(day text, publishedAt text, newsId text, title text, link text, source text, actors text, summary text, " +
                 "PRIMARY KEY ((day), publishedAt, newsId)) " +
                 "WITH CLUSTERING ORDER BY (publishedAt DESC, newsId ASC)");
+            // ADR-0061: a short standfirst in both list tables. Rows written before it have none.
+            addMissingColumns(connector, "news_by_day", "summary");
 
             log.info("All tables created (or already exist).");
         }
