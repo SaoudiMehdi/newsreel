@@ -115,7 +115,7 @@ services:
     restart: "no"
 
   cassandra:
-    image: cassandra:4.1
+    image: cassandra:5.0
     logging: *logging
     mem_limit: 1536m  # heap 512M (MAX_HEAP_SIZE) plus off-heap memtables and caches
     ports:
@@ -257,7 +257,7 @@ services:
   # It serves backup metrics on :9404 (not published), for the BackupFailed and BackupStale
   # alerts (ADR-0053).
   cassandra-backup:
-    image: cassandra:4.1
+    image: cassandra:5.0
     logging: *logging
     mem_limit: 512m
     entrypoint: ["bash", "/ops/cassandra-backup.sh"]
