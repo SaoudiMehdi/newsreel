@@ -120,6 +120,59 @@ class ActorSearchServiceTest {
     }
 
     @Test
+    void aTypoThatIsAlsoAValidPrefixIsStillCorrected() {
+        actor("Q7", "Jonny Lee Miller", 60);
+        actor("Q8", "Johnny Depp", 150);
+        search.refresh();
+        // "jonny" starts Jonny Lee Miller exactly, but no Jonny is a Depp: the typo pass finds Johnny Depp.
+        assertEquals(List.of("Q8"), ids("jonny depp"));
+        assertTrue(search.search("jonny depp", 10).approximate());
+        assertEquals(List.of("Q7"), ids("jonny lee"), "an exact match still wins");
+    }
+
+    @Test
+    void theLetterBoundNeverRulesOutAWordWithinTheLimit() {
+        // The pre-filter must be a true lower bound, or it would silently lose results.
+        java.util.Random random = new java.util.Random(42);
+        String alphabet = "abcdehilmnorstuy";
+        int checked = 0;
+        for (int i = 0; i < 20_000; i++) {
+            String typed = randomWord(random, alphabet, 4 + random.nextInt(6));
+            String word = random.nextBoolean() ? mutate(random, alphabet, typed) : randomWord(random, alphabet, 3 + random.nextInt(9));
+            int max = ActorSearchService.maxTypos(typed);
+            if (ActorSearchService.prefixDistance(typed, word, max) <= max) {
+                checked++;
+                int bound = ActorSearchService.missingLetters(ActorSearchService.letters(typed), ActorSearchService.letters(word));
+                assertTrue(bound <= max, typed + " -> " + word + ": bound " + bound);
+            }
+        }
+        assertTrue(checked > 1000, "enough matching pairs were checked: " + checked);
+        // And it does prune: a word sharing no letter with "qqqqzzzz" is 4 edits away at least.
+        assertEquals(4, ActorSearchService.missingLetters(ActorSearchService.letters("qqqqzzzz"), ActorSearchService.letters("hathaway")));
+    }
+
+    private static String randomWord(java.util.Random random, String alphabet, int length) {
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < length; i++) s.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        return s.toString();
+    }
+
+    /** Up to two random edits, then maybe a longer word around it. */
+    private static String mutate(java.util.Random random, String alphabet, String typed) {
+        StringBuilder s = new StringBuilder(typed);
+        for (int e = random.nextInt(3); e > 0 && s.length() > 1; e--) {
+            int at = random.nextInt(s.length());
+            switch (random.nextInt(4)) {
+                case 0 -> s.setCharAt(at, alphabet.charAt(random.nextInt(alphabet.length())));
+                case 1 -> s.deleteCharAt(at);
+                case 2 -> s.insert(at, alphabet.charAt(random.nextInt(alphabet.length())));
+                default -> { if (at + 1 < s.length()) { char c = s.charAt(at); s.setCharAt(at, s.charAt(at + 1)); s.setCharAt(at + 1, c); } }
+            }
+        }
+        return s + (random.nextBoolean() ? randomWord(random, alphabet, random.nextInt(4)) : "");
+    }
+
+    @Test
     void prefixDistance() {
         assertEquals(0, ActorSearchService.prefixDistance("hath", "hathaway", 2));
         assertEquals(1, ActorSearchService.prefixDistance("hathway", "hathaway", 2));

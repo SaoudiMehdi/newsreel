@@ -72,6 +72,33 @@ public class ActorSearchService {
         return prefixDistance(typed, word, max, rows(typed, max));
     }
 
+    /**
+     * The letters a word contains, as two bit sets: {@code [0]} the letters present, {@code [1]}
+     * those present at least twice. Bits are a to z, then digits, then anything else folded into
+     * the remaining bits.
+     */
+    static long[] letters(String word) {
+        long once = 0, twice = 0;
+        for (int i = 0; i < word.length(); i++) {
+            char c = word.charAt(i);
+            int bit = c >= 'a' && c <= 'z' ? c - 'a' : c >= '0' && c <= '9' ? 26 + c - '0' : 36 + c % 28;
+            long mask = 1L << bit;
+            if ((once & mask) != 0) twice |= mask; else once |= mask;
+        }
+        return new long[]{once, twice};
+    }
+
+    /**
+     * A lower bound on the edits from {@code typed} to any prefix of {@code word}: each occurrence
+     * of a letter that {@code typed} has more often than the whole word must be substituted or
+     * deleted. Counted up to twice per letter, which keeps it below the true surplus, and folding
+     * letters together only lowers it further. More than the allowed typos rules the word out
+     * before any distance is computed.
+     */
+    static int missingLetters(long[] typed, long[] word) {
+        return Long.bitCount(typed[0] & ~word[0]) + Long.bitCount(typed[1] & ~word[1]);
+    }
+
     /** Three rows of the distance table, reusable across words for one {@code typed}. */
     private static int[][] rows(String typed, int max) {
         return new int[3][typed.length() + max + 1];
@@ -146,6 +173,7 @@ public class ActorSearchService {
         final String[] words;   // sorted
         final int[] positions;  // positions[i] = the actor that words[i] belongs to
         final int[] runs;       // where each distinct word starts in words, then words.length
+        final long[][] runLetters;  // runLetters[r]: the letters of the r-th distinct word ({@link #letters})
         final Instant builtAt;
         final java.util.Map<String, Actor> byId;
         final java.util.Map<MonthDay, List<Actor>> byDeathDay;  // each list in rank order
@@ -158,6 +186,8 @@ public class ActorSearchService {
             for (int i = 0; i < words.length; i++) if (i == 0 || !words[i].equals(words[i - 1])) starts.add(i);
             starts.add(words.length);
             this.runs = starts.stream().mapToInt(Integer::intValue).toArray();
+            this.runLetters = new long[runs.length - 1][];
+            for (int r = 0; r < runLetters.length; r++) runLetters[r] = letters(words[runs[r]]);
             this.builtAt = builtAt;
             java.util.Map<String, Actor> ids = new java.util.HashMap<>(actors.length * 2);
             for (Actor a : actors) ids.put(a.id(), a);
@@ -202,7 +232,9 @@ public class ActorSearchService {
             BitSet matches = null;
             for (String word : query) {
                 BitSet forWord = actorsWithWordStarting(word);
-                if (fuzzy && forWord.isEmpty()) forWord = actorsWithWordNear(word);   // only words with no exact match
+                // Every word, even one that matches exactly: "jonny" starts Jonny Lee Miller, but
+                // "jonny depp" means Johnny Depp.
+                if (fuzzy) forWord.or(actorsWithWordNear(word));
                 if (matches == null) matches = forWord; else matches.and(forWord);
                 if (matches.isEmpty()) return List.of();
             }
@@ -223,7 +255,10 @@ public class ActorSearchService {
             int max = maxTypos(typed);
             if (max == 0) return out;
             int[][] rows = rows(typed, max);
+            long[] typedLetters = letters(typed);
             for (int r = 0; r + 1 < runs.length; r++) {   // each distinct word once
+                // Cheap bound first: letters typed more often than the word has them cost edits.
+                if (missingLetters(typedLetters, runLetters[r]) > max) continue;
                 String word = words[runs[r]];
                 if (word.length() >= typed.length() - max && prefixDistance(typed, word, max, rows) <= max) {
                     for (int j = runs[r]; j < runs[r + 1]; j++) out.set(positions[j]);
