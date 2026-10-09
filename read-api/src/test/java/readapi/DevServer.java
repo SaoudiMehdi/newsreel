@@ -138,7 +138,8 @@ public final class DevServer {
         }
 
         private static NewsLink news(String id, String at, String title, String source, Role role) {
-            return new NewsLink(id.repeat(64), Instant.parse(at), title, "https://example.com/" + id, source, role);
+            // 64 hex characters, like a real id (SHA-256 of the link): the paging cursor checks it.
+            return new NewsLink(String.format("%64s", id).replace(' ', '0'), Instant.parse(at), title, "https://example.com/" + id, source, role);
         }
     }
 }
