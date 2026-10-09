@@ -295,6 +295,9 @@ every Monday, on demand, and on PRs labelled `e2e`, and checks it in 12 stages, 
 Cassandra to an alert reaching Alertmanager
 ([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md),
 [ADR-0064](docs/adr/0064-end-to-end-on-merge-and-on-demand.md)).
+`Mirror images` copies the Docker Hub images the stack uses to the repository's GitHub registry,
+which CI reads without Docker Hub's rate limits; local runs still pull from Docker Hub
+([ADR-0062](docs/adr/0062-ci-pulls-images-from-github-registry.md)).
 
 Changes go through pull requests to `develop`, as
 [Conventional Commits](https://www.conventionalcommits.org/), and every commit must build.
