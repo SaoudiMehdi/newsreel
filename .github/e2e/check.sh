@@ -230,7 +230,7 @@ echo "  actor page, 7 days of birthdays, and search by name: $(curl -fsS "$API/a
 
 # Release 2 (ADR-0051): the latest news across actors, with names, and who's trending.
 feed=$(curl -fsS --max-time 30 "$API/api/news?limit=5" || true)
-if [[ "$(jq '.count' <<<"$feed" 2>/dev/null)" -lt 1 ]] \
+if [[ "$(jq '.count // 0' <<<"$feed" 2>/dev/null)" -lt 1 ]] \
    || ! jq -e '[.news[].actors[] | select(.name != null)] | length > 0' <<<"$feed" >/dev/null 2>&1; then
   echo "::error::/api/news has no articles with named actors: $feed"
   exit 1
