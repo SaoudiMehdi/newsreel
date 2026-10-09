@@ -133,9 +133,9 @@ Each of these pages has a search box that finds actors by name, and tolerates a 
 | `GET /health` | `200` when up, `503` when Cassandra is unreachable |
 
 Lists are newest first and paged: pass a response's `next` as `before` to get the
-following page. Errors are JSON (`400`, `404`, `405`). Operators also get
-`/dead-letters.html` ([Dead letters](#dead-letters)) and metrics on the unpublished port
-8081.
+following page. Errors are JSON (`400`, `404`, `405`). Operators use two more ports, both
+bound to `127.0.0.1`: **8082** for the dead letters ([Dead letters](#dead-letters)), and 8081 for
+metrics, which Compose doesn't publish.
 
 ## Data model
 
@@ -194,7 +194,9 @@ email, see the receivers in [`alertmanager.yml`](monitoring/alertmanager/alertma
 ### Dead letters
 
 A record a consumer can never process is kept in `DeadLetterTopic`, with its error, and
-shown at http://localhost:8080/dead-letters.html. Once the cause is fixed, re-send it:
+shown at http://localhost:8082/dead-letters.html, on the operator port only: on 8080 it
+doesn't exist ([ADR-0059](docs/adr/0059-operator-port-for-dead-letters.md)). Once the cause is
+fixed, re-send it:
 
 ```bash
 docker compose run --rm actor-consumer DeadLetterReplayer --dry-run      # list them
@@ -303,9 +305,9 @@ Decisions that are expensive to reverse get an ADR; ADRs are never edited, only 
   with no uptime guarantee ([ADR-0035](docs/adr/0035-qlever-for-the-actor-index.md)).
 - **Single node, development-grade.** Kafka has one broker and Cassandra one replica. Kafka
   and Cassandra have no authentication, so Compose binds every port to `127.0.0.1`.
-- **Not ready to face the internet as is.** The API has no authentication or rate
-  limiting, and the dead-letters page is served on the same port. Exposing it needs a TLS
-  reverse proxy that blocks `/dead-letters*` and `/api/dead-letters*`.
+- **Not ready to face the internet as is.** The API has no authentication or rate limiting.
+  Exposing it needs a TLS reverse proxy in front of port 8080 only; the operator port
+  (8082) must stay private.
 - **Kafka and Cassandra aren't measured** directly: their problems show up as failing
   writes, lag or a service down.
 - **No movie data**: there's no filmography or rating source

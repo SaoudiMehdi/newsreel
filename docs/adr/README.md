@@ -94,7 +94,7 @@ feed into.
 | [0041](0041-daily-index-refresh-in-the-producer.md) | Refresh the actor index daily inside the producer process | **Accepted** — schedules 0032/0035's daily index; checked end to end (0040) |
 | [0042](0042-delta-index-sync.md) | Publish only the changes to the actor index, and remove actors who leave it | **Accepted** — makes 0041's daily refresh cheap; closes "never removes anyone" |
 | [0043](0043-read-api-and-page.md) | A Spring Boot read API and page over the serving tables | **Accepted** — implements 0022 with changes (0022 not edited) |
-| [0044](0044-dead-letter-topic.md) | Keep unprocessable records in a dead-letter topic, and replay them | **Accepted** — implements 0020 with changes (0020 not edited) |
+| [0044](0044-dead-letter-topic.md) | Keep unprocessable records in a dead-letter topic, and replay them | **Accepted** — implements 0020 with changes (0020 not edited); amended by [0059](0059-operator-port-for-dead-letters.md): served on the operator port only |
 | [0045](0045-metrics-and-alerting.md) | Measure the pipeline with Micrometer, alert with Prometheus and Alertmanager | **Accepted** — implements 0023 with changes (0023 not edited) |
 | [0046](0046-wikidata-id-as-actor-identity.md) | Identify actors by their Wikidata id, not their IMDb id | **Accepted** — amends 0032 and 0035 (not edited): new key, IMDb id optional |
 | [0047](0047-rename-to-newsreel.md) | Rename the project to Newsreel | **Accepted** — repository, modules, packages, keyspace, groups, images |
@@ -109,6 +109,7 @@ feed into.
 | [0056](0056-stable-article-time-and-tie-safe-paging.md) | Keep each article's first stored time, and page news by (publishedAt, newsId) | **Accepted** — makes 0009's convergence hold for re-published articles; amends 0036, 0043 and 0051 (not edited) |
 | [0057](0057-the-index-holds-the-current-status.md) | The index, not the ADR file, holds each record's current status | **Accepted** — amends 0001 (not edited) |
 | [0058](0058-fuzz-every-word-with-a-letter-bound.md) | Fuzz every query word in the typo pass, behind a letter-count bound | **Accepted** — amends 0054 (not edited) |
+| [0059](0059-operator-port-for-dead-letters.md) | Serve the dead letters on an operator port, never on the public one | **Accepted** — amends 0044 (not edited) |
 
 ### Proposals and how they ended
 

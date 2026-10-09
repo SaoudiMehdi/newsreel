@@ -208,7 +208,7 @@ graph TB
 | `news-matcher` | `NewsTopic` → match against the index → `news`, `news_by_actor`, `news_by_day` | [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md), [ADR-0039](adr/0039-free-rule-based-role-classifier.md) |
 | `schema-init` | One-shot: keyspace and tables, adding missing columns; idempotent | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | `cassandra` | Serving store | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
-| `read-api` | The page and JSON API over Cassandra; the dead letters page over `DeadLetterTopic` | [ADR-0043](adr/0043-read-api-and-page.md), [ADR-0044](adr/0044-dead-letter-topic.md) |
+| `read-api` | The website and JSON API over Cassandra on port 8080; the dead letters over `DeadLetterTopic` on the operator port, 8082 ([ADR-0059](adr/0059-operator-port-for-dead-letters.md)) | [ADR-0043](adr/0043-read-api-and-page.md), [ADR-0044](adr/0044-dead-letter-topic.md) |
 | `cassandra-backup` | Daily CSV export of the news tables to `./backups`, kept 14 days; serves backup metrics and is alerted on | [ADR-0049](adr/0049-daily-news-backup.md), [ADR-0053](adr/0053-backup-metrics-and-alerts.md) |
 | `prometheus`, `alertmanager`, `grafana` | Metrics, alert rules and notifications, dashboard; only with `--profile monitoring` | [ADR-0045](adr/0045-metrics-and-alerting.md) |
 
@@ -289,8 +289,10 @@ Layered, with dependencies pointing inwards ([ADR-0043](adr/0043-read-api-and-pa
 | `web/` | Controllers, response DTOs, JSON errors (`400`/`404`/`405`), security headers, page routes (`/actors/{Q-id}`, `/news`, `/week`, `/on-this-day`, `/about`) |
 | `static/` | The pages: plain HTML, CSS and JavaScript, no build step. Shared `site.css` and `site.js` (header, search box, safe DOM helpers); one small script per page; no inline code (strict CSP) |
 
-It runs on virtual threads. Actuator serves `/health` on the public port and `/prometheus`
-on the unpublished management port 8081.
+It runs on virtual threads, on three ports: the public one (8080: the website, the API and
+`/health`), the operator one (8082: the dead letters, which answer 404 on 8080 however the
+path is spelled; [ADR-0059](adr/0059-operator-port-for-dead-letters.md)), and the unpublished
+management one (8081: `/prometheus`).
 
 **Search** is the one query Cassandra can't answer: "name starts with" has no partition
 key. The read API therefore keeps every name in memory (~83k actors, a few MB), rebuilt
