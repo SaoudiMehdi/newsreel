@@ -35,23 +35,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Docker Hub caps anonymous pulls per IP, and GitHub's runners share IPs: busy hours
-      # failed whole runs with "429 Too Many Requests". Pull through mirror.gcr.io, Google's
-      # credential-free mirror of Docker Hub; Docker falls back to Docker Hub for anything it
-      # lacks. Merged into the runner's daemon.json, which already holds other settings.
-      - name: Pull Docker Hub images through a mirror
-        run: |
-          f=/etc/docker/daemon.json
-          mirror='{"registry-mirrors": ["https://mirror.gcr.io"]}'
-          if [ -s "$f" ]; then
-            sudo jq --argjson m "$mirror" '. + $m' "$f" | sudo tee "$f.new" >/dev/null && sudo mv "$f.new" "$f"
-          else
-            echo "$mirror" | sudo tee "$f" >/dev/null
-          fi
-          sudo systemctl restart docker
-          docker info --format 'Registry mirrors: {{.RegistryConfig.Mirrors}}'
       # Prometheus and Alertmanager from quay.io (the project's own images), not Docker Hub,
-      # whose anonymous pull limit mirror.gcr.io doesn't cover for these.
+      # whose anonymous pull limit, shared by every GitHub runner, failed this job.
       - name: Prometheus config and alert rules
         run: |
           docker run --rm -v "$PWD/monitoring/prometheus:/p" -w /p --entrypoint promtool \

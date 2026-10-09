@@ -60,28 +60,14 @@ jobs:
       # Images that exist only on Docker Hub (cassandra, apache/kafka, grafana) count against an
       # account's own quota once logged in, not the anonymous one every GitHub runner shares.
       # Set the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a read-only access
-      # token); without them this is skipped and pulls stay anonymous.
+      # token); without them this is skipped and pulls stay anonymous. (A registry mirror was
+      # tried first: its fallback to Docker Hub dropped these credentials.)
       - name: Log in to Docker Hub, if configured
         if: env.HAS_DOCKERHUB_TOKEN == 'true'
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      # Docker Hub caps anonymous pulls per IP, and GitHub's runners share IPs: busy hours
-      # failed whole runs with "429 Too Many Requests". Pull through mirror.gcr.io, Google's
-      # credential-free mirror of Docker Hub; Docker falls back to Docker Hub for anything it
-      # lacks. Merged into the runner's daemon.json, which already holds other settings.
-      - name: Pull Docker Hub images through a mirror
-        run: |
-          f=/etc/docker/daemon.json
-          mirror='{"registry-mirrors": ["https://mirror.gcr.io"]}'
-          if [ -s "$f" ]; then
-            sudo jq --argjson m "$mirror" '. + $m' "$f" | sudo tee "$f.new" >/dev/null && sudo mv "$f.new" "$f"
-          else
-            echo "$mirror" | sudo tee "$f" >/dev/null
-          fi
-          sudo systemctl restart docker
-          docker info --format 'Registry mirrors: {{.RegistryConfig.Mirrors}}'
 
       - name: Build images
         run: docker compose build
