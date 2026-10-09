@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!-- ADR-0043: the read API is a Spring Boot application. It inherits from Spring Boot's
-         parent, not from this repository's root POM: the root pins Jackson 2.18, Logback and
+         parent, not from this repository's root POM: the root pins Jackson 2, Logback and
          JUnit 4 for the pipeline modules, which would override the versions Spring Boot is
          built and tested with. It is still part of the root reactor (listed as a module), and
          its versions are managed by Spring Boot's BOM. -->
@@ -24,6 +24,11 @@
         <java.version>21</java.version>
         <!-- compile by default; -Dexec.classpathScope=test runs DevServer (sample data, no Cassandra) -->
         <exec.classpathScope>compile</exec.classpathScope>
+        <!-- Patch releases newer than Spring Boot 4.1.1's, for published CVEs (the security
+             review): Tomcat 11.0.24 -> 11.0.26, Jackson 3.1.5 -> 3.1.7. Drop these when Boot
+             ships them. -->
+        <tomcat.version>11.0.26</tomcat.version>
+        <jackson-bom.version>3.1.7</jackson-bom.version>
     </properties>
 
     <dependencies>
