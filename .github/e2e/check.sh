@@ -184,6 +184,12 @@ if ! grep -qE '"count":[1-9]' <<<"$born" || ! grep -qE '"age":[0-9]+' <<<"$born"
   echo "::error::/api/born-today returned no actors with a typed age: $born"
   exit 1
 fi
+# ADR-0060: Wikidata's description reaches the API (99.9% of the index has one).
+if ! jq -e '[.actors[] | select(.description != null and .description != "")] | length > 0' <<<"$born" >/dev/null; then
+  echo "::error::no actor in /api/born-today has a description, although Wikidata gives one for 99.9% of them: $born"
+  exit 1
+fi
+echo "  descriptions: $(jq -r '[.actors[] | "\(.name): \(.description // "-")"] | .[0]' <<<"$born")"
 with_news=$(cql_retry "SELECT idActor FROM $KS.news_by_actor LIMIT 1" | awk 'NR > 3 && $1 ~ /^Q[0-9]+$/ { print $1; exit }')
 actor_news=$(curl -fsS --max-time 30 "$API/api/actors/$with_news/news?limit=5")
 echo "  /api/actors/$with_news/news: $(grep -o '"count":[0-9]*' <<<"$actor_news")"
