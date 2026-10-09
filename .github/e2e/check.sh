@@ -241,6 +241,13 @@ if [[ "$(jq '.count // 0' <<<"$feed" 2>/dev/null)" -lt 1 ]] \
   echo "::error::/api/news has no articles with named actors: $feed"
   exit 1
 fi
+# ADR-0061: feed cards carry a standfirst, without a second read per article. Most feeds
+# give a summary; 20 articles make it near certain at least one does.
+feed20=$(curl -fsS --max-time 30 "$API/api/news?limit=20" || true)
+if ! jq -e '[.news[] | select(.summary != null and .summary != "")] | length > 0' <<<"$feed20" >/dev/null; then
+  echo "::error::none of the 20 latest articles in /api/news has a summary: $feed20"
+  exit 1
+fi
 trending=$(curl -fsS --max-time 30 "$API/api/trending?days=7&limit=5" || true)
 if ! jq -e '.actors | length > 0' <<<"$trending" >/dev/null 2>&1; then
   echo "::error::/api/trending ranks nobody: $trending"
