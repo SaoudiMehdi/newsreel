@@ -88,12 +88,12 @@ public class ActorConsumer implements Runnable {
             String ks = CassandraConnector.KEYSPACE;
             PreparedStatement upsertActor = session.prepare(
                 "INSERT INTO " + ks + ".actors (idActor, name, birthDate, " +
-                "imdbId, deathDate, sitelinks, tmdbId) VALUES (?,?,?,?,?,?,?)");
+                "imdbId, deathDate, sitelinks, tmdbId, description, image) VALUES (?,?,?,?,?,?,?,?,?)");
             PreparedStatement previousActor = session.prepare(
                 "SELECT birthDate, sitelinks FROM " + ks + ".actors WHERE idActor = ?");
             PreparedStatement insertBirthday = session.prepare(
-                "INSERT INTO " + ks + ".actors_by_birthday (monthDay, sitelinks, idActor, name, birthDate, deathDate) " +
-                "VALUES (?,?,?,?,?,?)");
+                "INSERT INTO " + ks + ".actors_by_birthday (monthDay, sitelinks, idActor, name, birthDate, deathDate, description, image) " +
+                "VALUES (?,?,?,?,?,?,?,?)");
             PreparedStatement deleteBirthday = session.prepare(
                 "DELETE FROM " + ks + ".actors_by_birthday WHERE monthDay = ? AND sitelinks = ? AND idActor = ?");
             PreparedStatement deleteActor = session.prepare(
@@ -134,7 +134,8 @@ public class ActorConsumer implements Runnable {
                 }
                 if (after != null) {
                     session.execute(insertBirthday.bind(after.monthDay(), after.sitelinks(), after.idActor(),
-                                                        actor.getName(), actor.getBirthDate(), actor.getDeathDate()));
+                                                        actor.getName(), actor.getBirthDate(), actor.getDeathDate(),
+                                                        actor.getDescription(), actor.getImage()));
                 }
 
                 session.execute(upsertOf(upsertActor, actor)); // only the fields the record carries
@@ -166,6 +167,8 @@ public class ActorConsumer implements Runnable {
         upsert = setIfPresent(upsert, 4, actor.getDeathDate());
         upsert = setIfPresent(upsert, 5, actor.getSitelinks() == null ? null : actor.getSitelinks().toString());
         upsert = setIfPresent(upsert, 6, actor.getTmdbId());
+        upsert = setIfPresent(upsert, 7, actor.getDescription());
+        upsert = setIfPresent(upsert, 8, actor.getImage());
         return upsert;
     }
 

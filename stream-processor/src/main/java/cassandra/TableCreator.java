@@ -27,20 +27,23 @@ public class TableCreator {
             connector.getSession().execute(
                 "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".actors " +
                 "(idActor text, name text, birthDate text, " +
-                "imdbId text, deathDate text, sitelinks text, tmdbId text, " +
+                "imdbId text, deathDate text, sitelinks text, tmdbId text, description text, image text, " +
                 "PRIMARY KEY (idActor))");
             // idActor is the Wikidata id and imdbId optional (ADR-0046). Tables created earlier
             // lack some of these columns, and CREATE IF NOT EXISTS doesn't add them, so add
             // any that are missing.
-            addMissingColumns(connector, "actors", "imdbId", "deathDate", "sitelinks", "tmdbId");
+            addMissingColumns(connector, "actors", "imdbId", "deathDate", "sitelinks", "tmdbId", "description", "image");
 
             // ADR-0032: "born today, most notable first" as one single-partition read.
             // sitelinks is an int here (not text, ADR-0008's default) so it sorts numerically.
             connector.getSession().execute(
                 "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".actors_by_birthday " +
                 "(monthDay text, sitelinks int, idActor text, name text, birthDate text, deathDate text, " +
+                "description text, image text, " +
                 "PRIMARY KEY ((monthDay), sitelinks, idActor)) " +
                 "WITH CLUSTERING ORDER BY (sitelinks DESC, idActor ASC)");
+            // The actor's description and Commons image, for the born-today cards.
+            addMissingColumns(connector, "actors_by_birthday", "description", "image");
 
             // ADR-0033: articles matched by NewsMatcher. Replaces newsTable (per-actor imdb8
             // news with word-frequency tags), which is no longer written; existing data is

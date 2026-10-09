@@ -39,9 +39,11 @@ public class ActorConsumerUpsertTest {
 
     @Test
     public void bindsEveryFieldTheRecordCarries() {
-        Actor actor = Actor.fromIndex("Q36301", "nm0004266", "Anne Hathaway", "1982-11-12", null, 120, "1813");
+        Actor actor = Actor.fromIndex("Q36301", "nm0004266", "Anne Hathaway", "1982-11-12", null, 120, "1813")
+                .withDetails("American actress (born 1982)", "Anne Hathaway 2023.jpg");
 
-        assertEquals("{0=Q36301, 1=Anne Hathaway, 2=1982-11-12, 3=nm0004266, 5=120, 6=1813}",
+        assertEquals("{0=Q36301, 1=Anne Hathaway, 2=1982-11-12, 3=nm0004266, 5=120, 6=1813, "
+                        + "7=American actress (born 1982), 8=Anne Hathaway 2023.jpg}",
                 ActorConsumer.upsertOf(UPSERT, actor).toString());
     }
 
