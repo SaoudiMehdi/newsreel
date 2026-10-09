@@ -19,6 +19,7 @@ public interface DeadLetterReader {
     /**
      * @param max most dead letters to return
      * @throws UnavailableException if the topic can't be read right now
+     * @throws BusyException if too many reads are already running
      */
     Snapshot newest(int max);
 
@@ -26,6 +27,13 @@ public interface DeadLetterReader {
     class UnavailableException extends RuntimeException {
         public UnavailableException(String message, Throwable cause) {
             super(message, cause);
+        }
+    }
+
+    /** Too many reads are already running (ADR-0059): try again shortly. */
+    class BusyException extends UnavailableException {
+        public BusyException(String message) {
+            super(message, null);
         }
     }
 }

@@ -86,6 +86,36 @@ class KafkaDeadLetterReaderTest {
     }
 
     @Test
+    void atMostTwoReadsRunAtOnce() throws Exception {
+        // ADR-0059: each read opens its own consumer, so a burst of requests is refused, not queued.
+        java.util.concurrent.CountDownLatch inFlight = new java.util.concurrent.CountDownLatch(2);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        KafkaDeadLetterReader reader = new KafkaDeadLetterReader(() -> {
+            inFlight.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return topicWith(0);
+        }, TOPIC);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> reader.newest(10));
+            var second = pool.submit(() -> reader.newest(10));
+            assertTrue(inFlight.await(5, java.util.concurrent.TimeUnit.SECONDS), "two reads in flight");
+            assertEquals(KafkaDeadLetterReader.MAX_CONCURRENT_READS, 2);
+            assertThrows(DeadLetterReader.BusyException.class, () -> reader.newest(10));
+            release.countDown();
+            first.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            second.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(0, reader.newest(10).retained(), "each read gives its slot back");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void kafkaFailuresBecomeUnavailable() {
         MockConsumer<String, String> consumer = topicWith(0, envelope(1, "2026-10-01T00:00:00Z"));
         consumer.setPollException(new org.apache.kafka.common.KafkaException("broker down"));

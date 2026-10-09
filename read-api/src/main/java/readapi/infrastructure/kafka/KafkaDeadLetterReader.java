@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 
 /**
@@ -40,9 +41,12 @@ class KafkaDeadLetterReader implements DeadLetterReader {
     private static final Logger log = LoggerFactory.getLogger(KafkaDeadLetterReader.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
+    /** Reads at once: each opens its own consumer, so they're capped (ADR-0059). */
+    static final int MAX_CONCURRENT_READS = 2;
 
     private final Supplier<Consumer<String, String>> consumers;
     private final String topic;
+    private final Semaphore reads = new Semaphore(MAX_CONCURRENT_READS);
 
     @Autowired
     KafkaDeadLetterReader(@Value("${deadletters.bootstrap-servers}") String bootstrapServers,
@@ -68,6 +72,17 @@ class KafkaDeadLetterReader implements DeadLetterReader {
 
     @Override
     public Snapshot newest(int max) {
+        if (!reads.tryAcquire()) {
+            throw new BusyException(MAX_CONCURRENT_READS + " dead-letter reads already running");
+        }
+        try {
+            return read(max);
+        } finally {
+            reads.release();
+        }
+    }
+
+    private Snapshot read(int max) {
         try (Consumer<String, String> consumer = consumers.get()) {
             List<PartitionInfo> infos = consumer.partitionsFor(topic, TIMEOUT);
             if (infos == null || infos.isEmpty()) return new Snapshot(0, List.of());

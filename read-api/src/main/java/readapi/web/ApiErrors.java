@@ -22,6 +22,12 @@ class ApiErrors {
         return ResponseEntity.status(e.status).body(new ErrorResponse(e.getMessage()));
     }
 
+    @ExceptionHandler(DeadLetterReader.BusyException.class)
+    ResponseEntity<ErrorResponse> deadLettersBusy(DeadLetterReader.BusyException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "5")
+                .body(new ErrorResponse("Dead letters are being read by other requests; try again in a few seconds"));
+    }
+
     @ExceptionHandler(DeadLetterReader.UnavailableException.class)
     ResponseEntity<ErrorResponse> kafkaUnavailable(DeadLetterReader.UnavailableException e) {
         log.warn("Dead letters unavailable: {}", e.getMessage());
