@@ -46,9 +46,6 @@
   .error { color: var(--mentioned); }
   footer { color: var(--muted); font-size: 12px; }
   .top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
-  .navlink { font: 600 13px system-ui, sans-serif; color: var(--accent); text-decoration: none; }
-  .navlink:hover { text-decoration: underline; }
-  .navlink.alert { color: var(--mentioned); }
   /* Text pages (privacy) */
   .prose { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 20px 14px; }
   .prose h2 { font-size: 17px; margin: 18px 0 4px; }

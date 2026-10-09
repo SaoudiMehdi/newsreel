@@ -243,6 +243,8 @@ services:
       SEARCH_REFRESHINTERVAL: ${SEARCH_REFRESHINTERVAL:-PT15M}
     ports:
       - "127.0.0.1:8080:8080"
+      # The operator port (ADR-0059): dead letters only. Never publish it beyond 127.0.0.1.
+      - "127.0.0.1:8082:8082"
     depends_on:
       schema-init:
         condition: service_completed_successfully

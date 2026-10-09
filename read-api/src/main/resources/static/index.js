@@ -55,12 +55,4 @@
 
   document.getElementById("form").addEventListener("submit", function (e) { e.preventDefault(); load(); });
   load();
-
-  // Dead letters are rare: show the count on the link so they get noticed (ADR-0044).
-  fetch("/api/dead-letters?limit=1").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-    if (!d) return;
-    var link = document.getElementById("dlLink");
-    link.textContent = "Dead letters (" + d.retained + ")";
-    if (d.retained > 0) link.className = "navlink alert";
-  }).catch(function () { /* the page works without it */ });
 })();

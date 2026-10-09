@@ -200,8 +200,10 @@ class ApiControllerTest {
     @Test
     void everyPageKeepsItsCodeInFilesAndNeverInjectsHtml() throws Exception {
         // The strict CSP blocks inline code, so a page that sneaks some in breaks silently in browsers.
+        // Checked on the operator port (ADR-0059), the one that serves every page, dead letters included.
+        org.springframework.test.web.servlet.request.RequestPostProcessor operatorPort = r -> { r.setLocalPort(8082); return r; };
         for (String page : new String[]{"index", "news", "actor", "week", "on-this-day", "about", "privacy", "dead-letters"}) {
-            mvc.perform(get("/" + page + ".html"))
+            mvc.perform(get("/" + page + ".html").with(operatorPort))
                     .andExpect(status().isOk())
                     .andExpect(content().string(not(containsString("<style"))))
                     .andExpect(content().string(not(containsString("<script>"))))
@@ -209,7 +211,7 @@ class ApiControllerTest {
                     .andExpect(content().string(not(org.hamcrest.Matchers.matchesPattern("(?s).*\\son[a-z]+=.*"))));
         }
         for (String script : new String[]{"site", "index", "news", "actor", "week", "on-this-day", "about", "dead-letters"}) {
-            mvc.perform(get("/" + script + ".js"))
+            mvc.perform(get("/" + script + ".js").with(operatorPort))
                     .andExpect(status().isOk())
                     .andExpect(content().string(not(containsString(".innerHTML"))));
         }

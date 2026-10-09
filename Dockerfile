@@ -47,6 +47,6 @@ COPY --from=build /src/read-api/target/read-api-*.jar app/
 COPY --from=build /src/read-api/target/lib/ lib/
 RUN chown -R app:app /app
 USER app
-ENV SERVER_ADDRESS=0.0.0.0 MANAGEMENT_SERVER_ADDRESS=0.0.0.0
-EXPOSE 8080
+ENV SERVER_ADDRESS=0.0.0.0 MANAGEMENT_SERVER_ADDRESS=0.0.0.0 OPS_ADDRESS=0.0.0.0
+EXPOSE 8080 8082
 CMD ["readapi.ReadApiApplication"]
