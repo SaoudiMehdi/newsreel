@@ -7,7 +7,10 @@
 name: End-to-end
 
 on:
+  # PRs: only when labelled "e2e" (ADR-0064). The label event starts it; later pushes to a
+  # labelled PR run it again. Other PRs rely on the CI workflow's build and tests.
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "**/src/main/**"
       - "**/pom.xml"
@@ -26,13 +29,15 @@ on:
       - ".github/workflows/e2e.yml"
       - ".github/e2e/**"
       - "monitoring/**"
-  workflow_dispatch:
+  workflow_dispatch:   # Actions > End-to-end > Run workflow, on any branch
   schedule:
     # Mondays 05:00 UTC: notices QLever or feed changes even when nothing is merged.
     - cron: "0 5 * * 1"
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  # A PR getting some other label gets a group of its own (and is skipped below), so it can't
+  # cancel a run in progress.
+  group: e2e-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'e2e' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -40,6 +45,11 @@ permissions:
 
 jobs:
   e2e:
+    # Everything but PRs always runs: merges to develop, the Monday run and manual runs.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'e2e') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

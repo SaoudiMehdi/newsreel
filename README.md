@@ -290,9 +290,11 @@ To run a module from an IDE, point it at the Compose stack, which publishes Kafk
 `localhost:9092` and Cassandra on `localhost:9042`.
 
 **CI** ([`.github/workflows`](.github/workflows)): `CI` runs the build, the tests and the
-monitoring config checks. `End-to-end` starts the whole stack on code changes and every
-Monday, and checks it in 12 stages, from the index in Cassandra to an alert reaching
-Alertmanager ([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md)).
+monitoring config checks. `End-to-end` starts the whole stack after each merge to `develop`,
+every Monday, on demand, and on PRs labelled `e2e`, and checks it in 12 stages, from the index in
+Cassandra to an alert reaching Alertmanager
+([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md),
+[ADR-0064](docs/adr/0064-end-to-end-on-merge-and-on-demand.md)).
 
 Changes go through pull requests to `develop`, as
 [Conventional Commits](https://www.conventionalcommits.org/), and every commit must build.

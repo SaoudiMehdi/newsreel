@@ -113,6 +113,7 @@ feed into.
 | [0060](0060-actor-description-and-image.md) | Carry each actor's Wikidata description and Commons image through the index | **Accepted** — amends 0032 and 0035 (not edited) |
 | [0061](0061-standfirst-in-news-lists.md) | Copy a short standfirst into the news list tables | **Accepted** — extends 0051 (not edited) |
 | [0063](0063-trending-movement-and-related-actors.md) | Trending movement and sparklines, and related actors, from news_by_day | **Accepted** — extends 0051 and 0055 (not edited) |
+| [0064](0064-end-to-end-on-merge-and-on-demand.md) | End-to-end checks run on merge, weekly and on demand, not on every PR | **Accepted** — narrows when 0040's job runs (not edited) |
 | [0065](0065-actor-photos-from-commons.md) | Actor photos from Wikimedia Commons, served by Newsreel with their credit | **Accepted** — builds on 0060 (not edited) |
 
 ### Proposals and how they ended
