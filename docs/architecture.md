@@ -1,6 +1,6 @@
 # Newsreel architecture
 
-> Describes the system on `develop` (2026-10-07). Decisions link to the ADR that records
+> Describes the system on `develop` (2026-10-09). Decisions link to the ADR that records
 > them; [`adr/README.md`](adr/README.md) is the index.
 
 ## Contents
@@ -168,6 +168,7 @@ graph TB
 
     CASS[("Cassandra 4.1<br/>newsreel")]
     API["read-api<br/>Spring Boot 4.1"]
+    BAK["cassandra-backup<br/>daily CSV export"]
     PROM["prometheus · alertmanager · grafana<br/>(profile: monitoring)"]
 
     WD --> IS
@@ -184,11 +185,14 @@ graph TB
     ASC --> CASS
     NM --> CASS
     INIT --> CASS
+    CASS -->|"news tables, 03:00 UTC"| BAK
+    BAK --> FILES[("./backups<br/>14 days")]
     CASS --> API
     TD --> API
     PROM -.->|"scrape :9404, :8081"| ingest
     PROM -.-> proc
     PROM -.-> API
+    PROM -.-> BAK
 
     style ingest fill:#fff4e6,stroke:#d68910
     style kafka fill:#eaf4ea,stroke:#4a8f4a
@@ -201,10 +205,11 @@ graph TB
 | `producer` | Poll the feeds every 15 minutes and publish new articles to `NewsTopic`; re-run the index sync daily at 04:00 UTC, as a delta, with retries | [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md), [ADR-0041](adr/0041-daily-index-refresh-in-the-producer.md), [ADR-0042](adr/0042-delta-index-sync.md) |
 | `kafka`, `kafka-init` | Durable, replayable log; `kafka-init` creates the three topics with 3 partitions each (`DeadLetterTopic`: 1) | [ADR-0004](adr/0004-topic-per-entity-keyed-by-id.md), [ADR-0034](adr/0034-docker-compose-kraft-java21.md) |
 | `actor-consumer` | `ActorTopic` → `actors`, `actors_by_birthday` | [ADR-0026](adr/0026-replace-spark-with-plain-kafka-consumers.md) |
-| `news-matcher` | `NewsTopic` → match against the index → `news`, `news_by_actor` | [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md), [ADR-0039](adr/0039-free-rule-based-role-classifier.md) |
+| `news-matcher` | `NewsTopic` → match against the index → `news`, `news_by_actor`, `news_by_day` | [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md), [ADR-0039](adr/0039-free-rule-based-role-classifier.md) |
 | `schema-init` | One-shot: keyspace and tables, adding missing columns; idempotent | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | `cassandra` | Serving store | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | `read-api` | The page and JSON API over Cassandra; the dead letters page over `DeadLetterTopic` | [ADR-0043](adr/0043-read-api-and-page.md), [ADR-0044](adr/0044-dead-letter-topic.md) |
+| `cassandra-backup` | Daily CSV export of the news tables to `./backups`, kept 14 days; serves backup metrics and is alerted on | [ADR-0049](adr/0049-daily-news-backup.md), [ADR-0053](adr/0053-backup-metrics-and-alerts.md) |
 | `prometheus`, `alertmanager`, `grafana` | Metrics, alert rules and notifications, dashboard; only with `--profile monitoring` | [ADR-0045](adr/0045-metrics-and-alerting.md) |
 
 The pipeline modules share a parent POM, which manages every version, and the
@@ -232,7 +237,7 @@ IndexSync (index-sync; and daily through IndexScheduler)   ProducerApplication
 
 | Component | Role |
 |---|---|
-| `IndexSync`, `index/` | Build the index from one SPARQL query, compare it with `ActorTopic`, and publish only the difference ([ADR-0042](adr/0042-delta-index-sync.md)). Parsing is streamed: ~80k actors in ~48 MB of heap. `--full` republishes everything; `--dry-run` skips Kafka |
+| `IndexSync`, `index/` | Build the index from one SPARQL query, compare it with `ActorTopic`, and publish only the difference ([ADR-0042](adr/0042-delta-index-sync.md)). Parsing is streamed: ~48 MB of heap for ~80k actors, measured before ADR-0046 added ~3k. `--full` republishes everything; `--dry-run` skips Kafka |
 | `FeedPoller`, `feed/` | Fetch with ETag / Last-Modified. Parse RSS and Atom with DOCTYPEs refused (XXE-safe), strip HTML, keep only title, summary (≤1,000 characters) and link. Remember the last 20,000 published ids. `--once --dry-run` skips Kafka |
 | `IndexScheduler` | Run `IndexSync` daily inside the producer, with retries; the current index stays in use until a run succeeds ([ADR-0041](adr/0041-daily-index-refresh-in-the-producer.md)) |
 | `KafkaProducers` | The one producer configuration: `acks=all`, idempotent, `retries=3` |
@@ -253,7 +258,7 @@ ActorConsumer / NewsMatcher   (main + shutdown hook → consumer.wakeup())
 |---|---|
 | `ActorConsumer` | Upsert `actors`, writing only the fields a record carries; keep `actors_by_birthday` in step, deleting the stale row when the birth date or sitelinks change; a tombstone deletes both rows ([ADR-0042](adr/0042-delta-index-sync.md)) |
 | `NewsMatcher` | Match title and summary; store matched articles in `news`, one `news_by_actor` row per actor, and one `news_by_day` row for the cross-actor feed ([ADR-0051](adr/0051-latest-news-feed-and-trending.md)). Unmatched articles stay in Kafka only |
-| `NameIndex`, `Tokens` | Every run of 2–6 consecutive tokens is looked up, so cost grows with the article, not with the ~80k names. Case-sensitive, whole-word; single-word names skipped |
+| `NameIndex`, `Tokens` | Every run of 2–6 consecutive tokens is looked up, so cost grows with the article, not with the ~83k names. Case-sensitive, whole-word; single-word names skipped |
 | `RoleClassifier` | `subject` if named in the title, otherwise `mentioned`; of matched actors sharing a name, keep the one with most sitelinks ([ADR-0039](adr/0039-free-rule-based-role-classifier.md)) |
 | `ActorIndexLoader` | Replay the compacted `ActorTopic` into `NameIndex` without a consumer group, signal ready when caught up, then apply updates and tombstones |
 | `CommitAfterWriteLoop` | The shared poll → handle → commit loop: retry transient failures, dead-letter the rest (§7.2) |
@@ -294,7 +299,8 @@ That's eventually consistent, and each instance holds its own copy; a shared sea
 would only pay off at many instances or millions of names
 ([ADR-0050](adr/0050-actor-search-and-ui-release-1.md)).
 When nothing matches, search retries allowing a typo or two per word, by scanning the
-distinct words (about 25 ms for 70,000; [ADR-0054](adr/0054-typo-tolerant-search.md)).
+distinct words, most of them ruled out first by a cheap letter-count bound (a few ms;
+[ADR-0054](adr/0054-typo-tolerant-search.md), [ADR-0058](adr/0058-fuzz-every-word-with-a-letter-bound.md)).
 The same index answers "who died on this day": it already holds every death date, so that
 page needs no table of its own ([ADR-0052](adr/0052-on-this-day-from-the-search-index.md)).
 
@@ -485,7 +491,7 @@ Alerts are those of [`monitoring/prometheus/alerts.yml`](../monitoring/prometheu
 | QLever down or erroring | The daily run fails and is retried 3 times, an hour apart; the current index stays in use | `IndexRefreshGaveUp`, then `IndexRefreshStale` after 30 h | No fallback endpoint |
 | Index response truncated or inconsistent | Rejected whole; nothing published | As above | None: a partial index is never published |
 | A refresh would remove > 5% of the index | Changes are published, removals withheld | Producer log | A real mass removal needs `IndexSync --full` |
-| A feed failing | That feed is skipped for the round; the others carry on | `FeedFailing` (4 failures in 2 h) | A feed that moved needs `news.feeds` updated |
+| A feed failing, oversized (over 5 MB) or stalled | That feed is skipped for the round; the others carry on. The whole response must arrive within 30 s | `FeedFailing` (4 failures in 2 h) | A feed that moved needs `news.feeds` updated |
 | Every feed failing | No news | `FeedsSilent` (1 h) | — |
 | Cassandra down | Partition rewound and paused, retried with backoff | `CassandraWritesFailing` (10 min) | None for data; latency grows until it returns |
 | Table or keyspace missing | Treated as transient, retried | `CassandraWritesFailing` | That partition waits for `schema-init` |
@@ -544,7 +550,7 @@ graph LR
 
 - **Synchronous write and commit per record.** Fine at today's volume, and the first thing
   to change under load (step 3).
-- **Each `NewsMatcher` holds the name index in memory** (~80k names). It is rebuilt on
+- **Each `NewsMatcher` holds the name index in memory** (~83k names). It is rebuilt on
   start, so start-up time grows with the index.
 - **`IndexSync` holds the parsed index in memory** before diffing (~48 MB for ~80k actors, measured before ADR-0046 added ~3k).
   The response itself is streamed.
