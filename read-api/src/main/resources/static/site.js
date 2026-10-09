@@ -96,7 +96,7 @@
     input.addEventListener("input", function () {
       clearTimeout(timer);
       var q = input.value.trim();
-      if (q.length < 2) { close(); return; }
+      if (q.length < 2) { seq++; close(); return; }   // seq++: an answer still in flight is now stale
       timer = setTimeout(function () {
         var mine = ++seq;
         getJson("/api/search?limit=8&q=" + encodeURIComponent(q)).then(function (data) {
