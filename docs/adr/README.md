@@ -117,6 +117,7 @@ feed into.
 | [0064](0064-end-to-end-on-merge-and-on-demand.md) | End-to-end checks run on merge, weekly and on demand, not on every PR | **Accepted** — narrows when 0040's job runs (not edited) |
 | [0065](0065-actor-photos-from-commons.md) | Actor photos from Wikimedia Commons, served by Newsreel with their credit | **Accepted** — builds on 0060 (not edited) |
 | [0066](0066-image-build-cache-in-github-actions.md) | End-to-end images built with a layer cache in GitHub Actions, never published | **Accepted** — follows 0062 |
+| [0067](0067-read-api-hardening-for-the-front-end.md) | Read API hardening before the front end: photo deadlines, single-flight caches, JSON errors | **Accepted** — amends 0063 and 0065 (not edited) |
 
 ### Proposals and how they ended
 

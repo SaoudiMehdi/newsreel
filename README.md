@@ -129,7 +129,7 @@ Each of these pages has a search box that finds actors by name, and tolerates a 
 | `GET /api/actors/{id}` | One actor by Wikidata id (e.g. `Q36301`) |
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first |
 | `GET /api/actors/{id}/related?limit=8` | The actors most often named in the same articles over the last 30 days |
-| `GET /api/actors/{id}/photo` | The actor's photo from Wikimedia Commons, served by Newsreel; its credit (author, licence, source) is in `/api/actors/{id}` under `photo` ([ADR-0065](docs/adr/0065-actor-photos-from-commons.md)) |
+| `GET /api/actors/{id}/photo` | The actor's photo from Wikimedia Commons, served by Newsreel; its credit (author, licence, source) is in `/api/actors/{id}` under `photo` ([ADR-0065](docs/adr/0065-actor-photos-from-commons.md)). List entries carry `photo` too: its URL, or `null` ([ADR-0067](docs/adr/0067-read-api-hardening-for-the-front-end.md)) |
 | `GET /api/news/{id}` | One article |
 | `GET /api/status` | The search index's size and age |
 | `GET /health` | `200` when up, `503` when Cassandra is unreachable |
