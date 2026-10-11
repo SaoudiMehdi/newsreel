@@ -176,6 +176,67 @@ class NewsFeedServiceTest {
         assertEquals(reads, store.calls.size(), "built once for every actor, then cached");
     }
 
+    /** A store whose day reads are slow and counted, safe to call from many threads. */
+    private static final class SlowStore extends InMemoryActorReadStore {
+        final java.util.concurrent.atomic.AtomicInteger dayReads = new java.util.concurrent.atomic.AtomicInteger();
+
+        @Override
+        public synchronized List<FeedItem> newsOn(LocalDate day, int limit, PageCursor before) {
+            dayReads.incrementAndGet();
+            try {
+                Thread.sleep(2);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return super.newsOn(day, limit, before);
+        }
+    }
+
+    /** Runs {@code call} from {@code n} threads at once. */
+    private static void atOnce(int n, Runnable call) throws Exception {
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(n);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<?>> done = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            done.add(pool.submit(() -> {
+                go.await();
+                call.run();
+                return null;
+            }));
+        }
+        go.countDown();
+        for (var f : done) f.get();
+        pool.shutdown();
+    }
+
+    @Test
+    void concurrentRequestsBuildTrendingOnceForEveryLimit() throws Exception {
+        // ADR-0067: 20 requests at once read each day once (7 + 1 + 28 days), not 20 times;
+        // and another limit is cut from the same ranking, not recomputed.
+        SlowStore slow = new SlowStore();
+        NewsFeedService service = new NewsFeedService(slow, NOW);
+        atOnce(20, () -> service.trending(7, 10));
+        assertEquals(7 + 1 + NewsFeedService.BASELINE_DAYS, slow.dayReads.get());
+        service.trending(7, 5);
+        service.trending(7, 30);
+        assertEquals(7 + 1 + NewsFeedService.BASELINE_DAYS, slow.dayReads.get(), "the limit isn't part of the key");
+    }
+
+    @Test
+    void concurrentRequestsBuildRelatedActorsOnce() throws Exception {
+        SlowStore slow = new SlowStore();
+        NewsFeedService service = new NewsFeedService(slow, NOW);
+        atOnce(20, () -> service.related("Q1", 8));
+        assertEquals(NewsFeedService.RELATED_DAYS, slow.dayReads.get());
+    }
+
+    @Test
+    void aShorterLimitIsTheTopOfTheSameRanking() {
+        for (int i = 0; i < 5; i++) articleWithId("2026-10-08T0" + i + ":00:00Z", "x" + i, "Q" + i + ":subject");
+        List<Trend> all = feed.trending(7, 30);
+        assertEquals(all.subList(0, 3), feed.trending(7, 3));
+    }
+
     @Test
     void trendingIsCachedForTenMinutes() {
         article("2026-10-08T10:00:00Z", "Q1:subject");

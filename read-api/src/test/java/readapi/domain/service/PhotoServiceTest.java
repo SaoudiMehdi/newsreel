@@ -94,6 +94,54 @@ class PhotoServiceTest {
     }
 
     @Test
+    void aSlowLookupDoesNotHoldTheProfile() throws Exception {
+        // ADR-0067: the profile waits CREDIT_WAIT at most; the lookup carries on and is cached.
+        commons.delayMillis = PhotoService.CREDIT_WAIT.toMillis() + 1000;
+        long start = System.nanoTime();
+        assertEquals(Optional.empty(), photos.credit(anne), "answered without the photo");
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(millis < PhotoService.CREDIT_WAIT.toMillis() + 500, "waited " + millis + " ms");
+
+        Thread.sleep(1500);   // the lookup finishes in the background
+        commons.delayMillis = 0;
+        assertTrue(photos.credit(anne).isPresent(), "the next view has it");
+        assertEquals(1, commons.lookups.size(), "looked up once");
+    }
+
+    @Test
+    void concurrentRequestsShareOneLookup() throws Exception {
+        commons.delayMillis = 300;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(10);
+        java.util.List<java.util.concurrent.Future<Optional<Photo>>> views = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) views.add(pool.submit(() -> photos.credit(anne)));
+        for (var view : views) assertTrue(view.get().isPresent());
+        pool.shutdown();
+        assertEquals(1, commons.lookups.size(), "ten views, one lookup");
+    }
+
+    @Test
+    void theThumbnailCacheIsBoundedByBytes() {
+        PhotoService.Lru<String, byte[]> lru = new PhotoService.Lru<>(100, 10, b -> b.length);
+        Instant later = clock.now.plusSeconds(60);
+        lru.put("a", new byte[4], later);
+        lru.put("b", new byte[4], later);
+        lru.get("a", clock.now);              // a is now the most recently used
+        lru.put("c", new byte[4], later);     // 12 bytes > 10: the least recently used (b) goes
+        assertEquals(null, lru.get("b", clock.now));
+        assertTrue(lru.get("a", clock.now) != null && lru.get("c", clock.now) != null);
+        assertEquals(8, lru.weight());
+        lru.put("huge", new byte[11], later); // larger than the whole cache: not kept
+        assertEquals(null, lru.get("huge", clock.now));
+        assertEquals(2, lru.size());
+
+        PhotoService.Lru<String, byte[]> counted = new PhotoService.Lru<>(2, Long.MAX_VALUE, b -> 0);
+        counted.put("x", new byte[0], later);
+        counted.put("y", new byte[0], later);
+        counted.put("z", new byte[0], later);
+        assertEquals(2, counted.size(), "and by count");
+    }
+
+    @Test
     void busyIsNotRememberedAsAFailure() {
         commons.busy = true;
         assertThrows(PhotoSource.BusyException.class, () -> photos.image(anne.id()));

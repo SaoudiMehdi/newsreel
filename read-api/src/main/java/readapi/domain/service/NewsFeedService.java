@@ -18,7 +18,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The latest news across all actors, and who is trending (ADR-0051). Both read
@@ -41,12 +40,11 @@ public class NewsFeedService {
 
     private final ActorReadStore store;
     private final Clock clock;
-    private final Map<String, Cached> trendingCache = new ConcurrentHashMap<>();
-
-    private record Cached(Instant at, List<Trend> trends) {}
-    private record RelatedCache(Instant at, Map<String, Map<String, Integer>> together) {}
-
-    private volatile RelatedCache relatedCache;
+    /** Every actor ranked, per window length: a request's limit only cuts the list (ADR-0067). */
+    private final SingleFlightCache<Integer, List<Trend>> trendingCache = new SingleFlightCache<>(TRENDING_CACHE);
+    /** Who is named with whom, for every actor at once. */
+    private final SingleFlightCache<Boolean, Map<String, Map<String, Integer>>> relatedCache =
+            new SingleFlightCache<>(TRENDING_CACHE);
 
     /** One actor's articles in a trending window: counts, decayed weight, per day, usual weight. */
     private static final class Recent {
@@ -91,11 +89,12 @@ public class NewsFeedService {
      * {@link #BASELINE_DAYS} before: a newcomer with 4 articles beats a star who always has 10.
      */
     public List<Trend> trending(int days, int limit) {
-        String key = days + "/" + limit;
         Instant now = Instant.now(clock);
-        Cached cached = trendingCache.get(key);
-        if (cached != null && cached.at().plus(TRENDING_CACHE).isAfter(now)) return cached.trends();
+        return trendingCache.get(days, now, () -> rankAll(days, now)).stream().limit(limit).toList();
+    }
 
+    /** Every actor in the window, ranked, each with their rank a day earlier. */
+    private List<Trend> rankAll(int days, Instant now) {
         // Every day once, newest first: today's window, the day before it (for yesterday's
         // window, ADR-0063), and the baseline behind both.
         List<List<FeedItem>> byDay = new ArrayList<>();
@@ -110,13 +109,10 @@ public class NewsFeedService {
         List<Trend> yesterday = ranked(score(byDay, 1, days, now.minus(Duration.ofDays(1))), days);
         for (int i = 0; i < yesterday.size(); i++) previousRank.put(yesterday.get(i).actorId(), i + 1);
 
-        List<Trend> trends = today.stream()
-                .limit(limit)
+        return today.stream()
                 .map(t -> new Trend(t.actorId(), t.about(), t.mentions(), t.score(), t.daily(),
                         previousRank.get(t.actorId())))
                 .toList();
-        trendingCache.put(key, new Cached(now, trends));
-        return trends;
     }
 
     /**
@@ -172,27 +168,27 @@ public class NewsFeedService {
      */
     public List<Related> related(String actorId, int limit) {
         Instant now = Instant.now(clock);
-        RelatedCache cached = relatedCache;
-        if (cached == null || !cached.at().plus(TRENDING_CACHE).isAfter(now)) {
-            Map<String, Map<String, Integer>> together = new HashMap<>();
-            LocalDate day = now.atZone(ZoneOffset.UTC).toLocalDate();
-            for (int i = 0; i < RELATED_DAYS; i++, day = day.minusDays(1)) {
-                for (FeedItem item : store.newsOn(day, TRENDING_PER_DAY, null)) {
-                    List<String> ids = item.actors().stream().map(FeedItem.ActorRef::id).distinct().toList();
-                    for (String a : ids) {
-                        for (String b : ids) {
-                            if (!a.equals(b)) together.computeIfAbsent(a, k -> new HashMap<>()).merge(b, 1, Integer::sum);
-                        }
-                    }
-                }
-            }
-            cached = new RelatedCache(now, together);
-            relatedCache = cached;
-        }
-        return cached.together().getOrDefault(actorId, Map.of()).entrySet().stream()
+        return relatedCache.get(true, now, () -> countTogether(now)).getOrDefault(actorId, Map.of()).entrySet().stream()
                 .map(e -> new Related(e.getKey(), e.getValue()))
                 .sorted(Comparator.comparingInt(Related::together).reversed().thenComparing(Related::actorId))
                 .limit(limit)
                 .toList();
+    }
+
+    /** For each actor, how many articles over {@link #RELATED_DAYS} name each other actor with them. */
+    private Map<String, Map<String, Integer>> countTogether(Instant now) {
+        Map<String, Map<String, Integer>> together = new HashMap<>();
+        LocalDate day = now.atZone(ZoneOffset.UTC).toLocalDate();
+        for (int i = 0; i < RELATED_DAYS; i++, day = day.minusDays(1)) {
+            for (FeedItem item : store.newsOn(day, TRENDING_PER_DAY, null)) {
+                List<String> ids = item.actors().stream().map(FeedItem.ActorRef::id).distinct().toList();
+                for (String a : ids) {
+                    for (String b : ids) {
+                        if (!a.equals(b)) together.computeIfAbsent(a, k -> new HashMap<>()).merge(b, 1, Integer::sum);
+                    }
+                }
+            }
+        }
+        return together;
     }
 }
