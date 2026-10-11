@@ -107,6 +107,11 @@ article is about the actor" from 60% to 81%
 
 ## Website and API
 
+The pages below are served by the read API today. A new front end is being built in its own
+repository, `newsreel-web`, with Astro, rendered on the server and served on one origin with
+the API behind a reverse proxy; these pages stay until it reaches parity
+([ADR-0068](docs/adr/0068-front-end-in-newsreel-web-with-astro.md)).
+
 | Page | Shows |
 |---|---|
 | `/` | **Born today**: actors born on a day, most notable first, with their latest news |
