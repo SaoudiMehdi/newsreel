@@ -119,6 +119,7 @@ feed into.
 | [0066](0066-image-build-cache-in-github-actions.md) | End-to-end images built with a layer cache in GitHub Actions, never published | **Accepted** — follows 0062 |
 | [0067](0067-read-api-hardening-for-the-front-end.md) | Read API hardening before the front end: photo deadlines, single-flight caches, JSON errors | **Accepted** — amends 0063 and 0065 (not edited) |
 | [0068](0068-front-end-in-newsreel-web-with-astro.md) | The front end moves to newsreel-web, built with Astro, behind one origin | **Accepted** — follows 0050 for the new site (0050 not edited) |
+| [0069](0069-profile-never-fails-on-its-photo.md) | A profile never fails because of its photo, and a failed cache build releases its waiters | **Accepted** — fixes 0067 (not edited) |
 
 ### Proposals and how they ended
 
