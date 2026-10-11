@@ -53,29 +53,12 @@ jobs:
        (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      # Secrets can't be read in a step's if: this flag says whether the Docker Hub login can run.
-      HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Images that exist only on Docker Hub (cassandra, apache/kafka, grafana) count against an
-      # account's own quota once logged in, not the anonymous one every GitHub runner shares.
-      # Set the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a read-only access
-      # token); without them this is skipped and pulls stay anonymous. (A registry mirror was
-      # tried first: its fallback to Docker Hub dropped these credentials.)
-      - name: Log in to Docker Hub, if configured
-        if: env.HAS_DOCKERHUB_TOKEN == 'true'
-        # Docker Hub's sign-in sometimes answers 500: carry on anonymously rather than stop.
-        continue-on-error: true
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
       # ADR-0062: the Docker Hub images come from this repository's GitHub registry, copied by
       # the mirror-images workflow; GitHub Actions reads it with no rate limit. Only this run's
       # checkout is changed. An image without a copy yet (e.g. just bumped) still comes from
-      # Docker Hub, with the login above when configured.
+      # Docker Hub, anonymously: the Docker Hub token is only given to the mirror-images workflow.
       - name: Log in to the GitHub registry
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
@@ -98,11 +81,11 @@ jobs:
           done
           grep -nE '^# syntax=|^FROM |^[[:space:]]*image:' Dockerfile docker-compose.yml
 
-      # Docker Hub answers 429 or 500 at busy times; a passing error shouldn't fail the run.
       # ADR-0066: the images are built with Buildx from the Compose file, with their layers kept
       # in GitHub Actions' cache (free, private to the repository). The Maven dependencies are a
       # layer of their own, so a code change rebuilds only the jars. Nothing is pushed anywhere:
       # the images hold our compiled code, and the repository is private.
+      # A failed build (a passing registry or network error) is tried once more.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build images

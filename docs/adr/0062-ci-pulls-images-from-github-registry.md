@@ -40,7 +40,11 @@ built-in `GITHUB_TOKEN`, with no rate limit.
 - **Copies go into public packages, in two passes.** New packages start private, and private
   storage is capped at 500 MB free, below the copies' size. So the workflow first creates
   each missing package with a placeholder of a few KB. Once you've made it public in its
-  settings, the next run copies the real image into it. Packages it can see are still private
+  settings, the next run copies the real image into it.
+- **"Public" is checked as an outsider would,** never through GitHub's packages REST API,
+  which doesn't accept the workflow's token. An anonymous client must get a pull token and
+  the placeholder's manifest from `ghcr.io`. A private or missing package is refused, and so
+  is any error, so nothing is ever copied into a private package (and billed). Such packages
   are skipped, with a warning saying what to do.
 - **The list is derived, not maintained.** `.github/mirror/images.sh` reads the Dockerfile's
   `# syntax=` and `FROM` lines and Compose's `image:` lines. It leaves out other registries
@@ -51,9 +55,11 @@ built-in `GITHUB_TOKEN`, with no rate limit.
   Docker Hub, so a bump merged before the mirror has run can't fail the job.
 - **The repository's files don't change.** Compose and the Dockerfile keep their Docker Hub
   names, so local `docker compose up` and Dependabot work as before.
-- **Kept from the earlier attempts:** Prometheus and Alertmanager from quay.io, the
-  optional Docker Hub login (non-blocking, now only for images not yet copied), and
-  retries around building and pulling.
+- **The Docker Hub token is only given to `mirror-images`** (least privilege). The
+  end-to-end job no longer logs in to Docker Hub: an image without a copy yet is pulled
+  anonymously.
+- **Kept from the earlier attempts:** Prometheus and Alertmanager from quay.io, and retries
+  around pulling.
 
 ## Consequences
 
@@ -102,6 +108,10 @@ built-in `GITHUB_TOKEN`, with no rate limit.
 - **The rewrite step,** run locally on copies of the real files with one copy faked missing:
   every other reference points at its copy (the syntax line, both `FROM` lines, both Kafka
   services, Grafana), the missing one stays on Docker Hub, and nothing else changes.
+- **The public check** (`is_public`, run locally as written in the workflow, 2026-10-11): our
+  not-yet-created package, an empty name and a scope-injection attempt (`…:pull,push`) are
+  refused, and so is a public image without a `placeholder` tag. The same function, asking
+  for an existing tag, accepts a public image (`actions/actions-runner:latest`).
 - **`actionlint`** passes all three workflows.
 - **Not verified locally:** the copy itself and the pulls from `ghcr.io`, which need GitHub
   Actions. The first `mirror-images` run, on merge, shows the copies; the next end-to-end
