@@ -11,18 +11,25 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,7 +44,15 @@ import java.util.regex.Pattern;
 class CommonsPhotoSource implements PhotoSource {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
+    /**
+     * Everything a request may take, headers and body together (ADR-0067). The client's own
+     * request timeout covers only the wait for the headers: a body that stalls after them would
+     * otherwise hold its concurrency slot forever.
+     */
+    static final Duration DEADLINE = Duration.ofSeconds(8);
+    /** How long a request waits for a free slot before answering "busy": bursts queue briefly. */
+    static final Duration SLOT_WAIT = Duration.ofSeconds(2);
     /** Wikimedia asks for a descriptive User-Agent (its User-Agent policy). */
     static final String USER_AGENT =
             "Newsreel read-api (personal, non-commercial; https://github.com/SaoudiMehdi/newsreel)";
@@ -51,18 +66,21 @@ class CommonsPhotoSource implements PhotoSource {
     private final HttpClient http;
     private final URI api;
     private final int width;
+    private final Duration deadline;
     private final Semaphore requests = new Semaphore(MAX_CONCURRENT);
 
     @Autowired
     CommonsPhotoSource(@Value("${photos.commons-api}") String api, @Value("${photos.width}") int width) {
-        this(HttpClient.newBuilder().connectTimeout(TIMEOUT).followRedirects(HttpClient.Redirect.NEVER).build(),
-                URI.create(api), width);
+        this(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER).build(),
+                URI.create(api), width, DEADLINE);
     }
 
-    CommonsPhotoSource(HttpClient http, URI api, int width) {
+    /** Tests pass a short deadline. */
+    CommonsPhotoSource(HttpClient http, URI api, int width, Duration deadline) {
         this.http = http;
         this.api = api;
         this.width = width;
+        this.deadline = deadline;
     }
 
     @Override
@@ -131,28 +149,91 @@ class CommonsPhotoSource implements PhotoSource {
         T read(int status, String type, byte[] body) throws IOException;
     }
 
-    /** One GET, within the concurrency cap, with the body read up to {@link #MAX_BYTES}. */
-    private <T> T fetch(URI uri, Reader<T> reader) {
-        if (!requests.tryAcquire()) throw new BusyException(MAX_CONCURRENT + " requests to Commons already running");
+    /**
+     * One GET, within the concurrency cap, finished (headers and body, at most
+     * {@link #MAX_BYTES}) within the deadline or abandoned: its slot is always given back.
+     */
+    <T> T fetch(URI uri, Reader<T> reader) {
         try {
-            HttpRequest request = HttpRequest.newBuilder(uri).timeout(TIMEOUT).header("User-Agent", USER_AGENT).GET().build();
-            HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream body = response.body()) {
-                byte[] bytes = body.readNBytes(MAX_BYTES + 1);
-                if (bytes.length > MAX_BYTES) throw new UnavailableException("Larger than " + MAX_BYTES + " bytes", null);
-                String type = response.headers().firstValue("Content-Type").orElse("")
-                        .split(";")[0].trim().toLowerCase(Locale.ROOT);
-                return reader.read(response.statusCode(), type, bytes);
+            if (!requests.tryAcquire(SLOT_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+                throw new BusyException(MAX_CONCURRENT + " requests to Commons already running");
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new UnavailableException("Interrupted", e);
+        }
+        CompletableFuture<HttpResponse<byte[]>> exchange = null;
+        try {
+            HttpRequest request = HttpRequest.newBuilder(uri).timeout(deadline).header("User-Agent", USER_AGENT).GET().build();
+            exchange = http.sendAsync(request, info -> new LimitedBody(MAX_BYTES));
+            HttpResponse<byte[]> response = exchange.get(deadline.toMillis(), TimeUnit.MILLISECONDS);
+            String type = response.headers().firstValue("Content-Type").orElse("")
+                    .split(";")[0].trim().toLowerCase(Locale.ROOT);
+            return reader.read(response.statusCode(), type, response.body());
+        } catch (TimeoutException e) {
+            exchange.cancel(true);   // aborts the exchange: the connection is closed, not left reading
+            throw new UnavailableException("No complete answer from " + uri.getHost() + " within " + deadline.toSeconds() + " s", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof UnavailableException u) throw u;
+            throw new UnavailableException("Couldn't read " + uri.getHost() + ": " + e.getCause(), e.getCause());
         } catch (UnavailableException e) {
             throw e;
         } catch (IOException | RuntimeException e) {
             throw new UnavailableException("Couldn't read " + uri.getHost() + ": " + e.getMessage(), e);
         } catch (InterruptedException e) {
+            if (exchange != null) exchange.cancel(true);
             Thread.currentThread().interrupt();
             throw new UnavailableException("Interrupted", e);
         } finally {
             requests.release();
+        }
+    }
+
+    /** A body read into memory, abandoned (and the exchange cancelled) beyond {@code max} bytes. */
+    static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+        private final int max;
+        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+        private final java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        private Flow.Subscription subscription;
+
+        LimitedBody(int max) {
+            this.max = max;
+        }
+
+        @Override
+        public CompletionStage<byte[]> getBody() {
+            return result;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            subscription.request(Long.MAX_VALUE);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            if (result.isDone()) return;
+            for (ByteBuffer buffer : buffers) {
+                if (bytes.size() + buffer.remaining() > max) {
+                    subscription.cancel();
+                    result.completeExceptionally(new UnavailableException("Larger than " + max + " bytes", null));
+                    return;
+                }
+                byte[] chunk = new byte[buffer.remaining()];
+                buffer.get(chunk);
+                bytes.write(chunk, 0, chunk.length);
+            }
+        }
+
+        @Override
+        public void onError(Throwable error) {
+            result.completeExceptionally(error);
+        }
+
+        @Override
+        public void onComplete() {
+            result.complete(bytes.toByteArray());
         }
     }
 

@@ -85,7 +85,7 @@ class CommonsPhotoSourceTest {
 
     @Test
     void downloadRefusesOtherHostsWithoutARequest() {
-        CommonsPhotoSource source = new CommonsPhotoSource(null, URI.create("https://commons.wikimedia.org/w/api.php"), 400);
+        CommonsPhotoSource source = new CommonsPhotoSource(null, URI.create("https://commons.wikimedia.org/w/api.php"), 400, java.time.Duration.ofSeconds(1));
         assertThrows(PhotoSource.UnavailableException.class, () -> source.download(URI.create("https://evil.example/a.jpg")));
     }
 
