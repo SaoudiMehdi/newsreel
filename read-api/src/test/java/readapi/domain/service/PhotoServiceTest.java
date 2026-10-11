@@ -142,6 +142,15 @@ class PhotoServiceTest {
     }
 
     @Test
+    void aBusyLookupLeavesTheProfileWithoutAPhotoInsteadOfFailing() {
+        // ADR-0069: credit() never throws, busy included (a regression in ADR-0067).
+        commons.busy = true;
+        assertEquals(Optional.empty(), photos.credit(anne));
+        commons.busy = false;
+        assertTrue(photos.credit(anne).isPresent(), "busy isn't remembered");
+    }
+
+    @Test
     void busyIsNotRememberedAsAFailure() {
         commons.busy = true;
         assertThrows(PhotoSource.BusyException.class, () -> photos.image(anne.id()));

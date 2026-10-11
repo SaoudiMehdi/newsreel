@@ -74,6 +74,28 @@ class SingleFlightCacheTest {
     }
 
     @Test
+    void anErrorInTheFirstBuildReleasesItsWaiters() throws Exception {
+        // ADR-0069: an Error (e.g. OutOfMemoryError) used to leave waiters blocked forever.
+        CountDownLatch building = new CountDownLatch(1), release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Future<String> first = pool.submit(() -> cache.get("k", T0, () -> {
+            building.countDown();
+            await(release);
+            throw new StackOverflowError("simulated");
+        }));
+        assertTrue(building.await(5, TimeUnit.SECONDS));
+        Future<String> waiter = pool.submit(() -> cache.get("k", T0, () -> "a second build"));
+        Thread.sleep(100);
+        release.countDown();
+        java.util.concurrent.ExecutionException e = assertThrows(java.util.concurrent.ExecutionException.class,
+                () -> waiter.get(5, TimeUnit.SECONDS), "released, not left waiting");
+        assertTrue(e.getCause() instanceof StackOverflowError, String.valueOf(e.getCause()));
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> first.get(5, TimeUnit.SECONDS));
+        assertEquals("v", cache.get("k", T0, () -> "v"), "the next call builds again");
+        pool.shutdownNow();
+    }
+
+    @Test
     void aFailedFirstBuildFails() {
         assertThrows(IllegalStateException.class, () -> cache.get("k", T0, () -> { throw new IllegalStateException("down"); }));
         assertEquals("v", cache.get("k", T0, () -> "v"), "and the next call builds again");

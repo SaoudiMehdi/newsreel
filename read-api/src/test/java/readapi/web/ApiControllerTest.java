@@ -124,6 +124,10 @@ class ApiControllerTest {
             photoSource.busy = true;
             store.actors.put("Q100000010", new readapi.domain.model.Actor("Q100000010", "Busy Photo", null, null, 5, null,
                     null, null, "Busy.jpg"));
+            // ADR-0069: while busy, the profile still answers, without the photo.
+            mvc.perform(get("/api/actors/Q100000010"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.photo").value((Object) null));
             mvc.perform(get("/api/actors/Q100000010/photo"))
                     .andExpect(status().isServiceUnavailable())
                     .andExpect(header().string("Retry-After", "5"));

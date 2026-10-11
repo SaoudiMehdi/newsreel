@@ -73,12 +73,17 @@ public class PhotoService {
     /**
      * The credit for this actor's photo; empty if their photo or its licence is unknown, if
      * Commons can't be reached, or if the lookup takes longer than {@link #CREDIT_WAIT} (it
-     * carries on, and a later view has the photo).
+     * carries on, and a later view has the photo). Never throws: a profile must not fail
+     * because of its photo (ADR-0069).
      */
     public Optional<Photo> credit(Actor actor) {
         if (actor.image() == null) return Optional.empty();
-        Lookup lookup = await(lookup(actor.image()), CREDIT_WAIT);
-        return lookup == null || lookup.failed() ? Optional.empty() : lookup.found().map(PhotoSource.Found::credit);
+        try {
+            Lookup lookup = await(lookup(actor.image()), CREDIT_WAIT);
+            return lookup == null || lookup.failed() ? Optional.empty() : lookup.found().map(PhotoSource.Found::credit);
+        } catch (PhotoSource.UnavailableException e) {   // busy too: no photo this time
+            return Optional.empty();
+        }
     }
 
     /**

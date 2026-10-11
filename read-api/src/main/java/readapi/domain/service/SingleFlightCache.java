@@ -35,7 +35,9 @@ final class SingleFlightCache<K, V> {
             try {
                 return other.join();                        // the first build: wait for it
             } catch (CompletionException e) {
-                throw e.getCause() instanceof RuntimeException r ? r : e;
+                if (e.getCause() instanceof RuntimeException r) throw r;
+                if (e.getCause() instanceof Error err) throw err;
+                throw e;
             }
         }
         try {
@@ -43,10 +45,11 @@ final class SingleFlightCache<K, V> {
             values.put(key, new Entry<>(now, value));
             mine.complete(value);
             return value;
-        } catch (RuntimeException e) {
-            mine.completeExceptionally(e);
-            if (current != null) return current.value();
-            throw e;
+        } catch (Throwable t) {
+            // Anything, an Error too (ADR-0069): whoever waits on this build must be released.
+            mine.completeExceptionally(t);
+            if (t instanceof RuntimeException && current != null) return current.value();
+            throw t;
         } finally {
             building.remove(key, mine);
         }
