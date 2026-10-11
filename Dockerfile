@@ -6,11 +6,21 @@
 
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src
+# The POMs first, and the dependencies they name in a layer of their own: it's reused until a
+# POM changes, locally and from CI's build cache, so a code change downloads nothing (ADR-0066).
+# Our own modules aren't downloadable, so they're excluded; anything missed is fetched below.
+COPY pom.xml .
+COPY newsreel-common/pom.xml newsreel-common/
+COPY kafka-producer/pom.xml kafka-producer/
+COPY stream-processor/pom.xml stream-processor/
+COPY read-api/pom.xml read-api/
+COPY eval/pom.xml eval/
+RUN mvn -B -q dependency:go-offline -DexcludeGroupIds=com.newsreel
 COPY . .
-# Tests run in `mvn clean install` on the host and in CI; the image build only packages.
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q -DskipTests package dependency:copy-dependencies \
-        -DincludeScope=runtime -DoutputDirectory=target/lib
+# Tests run in `mvn clean install` on the host and in CI; the image build only packages the
+# deployed modules (and newsreel-common, which they use): eval is never in an image.
+RUN mvn -B -q -DskipTests -pl stream-processor,kafka-producer,read-api -am \
+        package dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/lib
 
 # ---------------------------------------------------------------------------------------
 # Shared runtime base: JRE 21, non-root user, classpath = the module jar + its dependencies.

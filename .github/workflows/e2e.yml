@@ -99,14 +99,34 @@ jobs:
           grep -nE '^# syntax=|^FROM |^[[:space:]]*image:' Dockerfile docker-compose.yml
 
       # Docker Hub answers 429 or 500 at busy times; a passing error shouldn't fail the run.
+      # ADR-0066: the images are built with Buildx from the Compose file, with their layers kept
+      # in GitHub Actions' cache (free, private to the repository). The Maven dependencies are a
+      # layer of their own, so a code change rebuilds only the jars. Nothing is pushed anywhere:
+      # the images hold our compiled code, and the repository is private.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build images
-        run: |
-          for attempt in 1 2 3; do
-            docker compose build && exit 0
-            echo "::warning::docker compose build failed (attempt $attempt of 3); retrying in 60 s"
-            sleep 60
-          done
-          exit 1
+        id: build
+        continue-on-error: true
+        uses: docker/bake-action@018cb6412ab401ebaa809aa5f85966b74628600f # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false   # an artifact per run would eat the storage quota
+        with:
+          files: docker-compose.yml
+          load: true
+          set: |
+            *.cache-from=type=gha,scope=newsreel
+            *.cache-to=type=gha,scope=newsreel,mode=max
+      - name: Build images (second attempt)
+        if: steps.build.outcome == 'failure'
+        uses: docker/bake-action@018cb6412ab401ebaa809aa5f85966b74628600f # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          files: docker-compose.yml
+          load: true
+          set: |
+            *.cache-from=type=gha,scope=newsreel
 
       # Pulled before the start, with the same retries, so "Start the stack" only starts
       # containers and its timing (the daily refresh 5 minutes later, stage 6) stays exact.
