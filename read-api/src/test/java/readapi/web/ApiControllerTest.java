@@ -134,6 +134,38 @@ class ApiControllerTest {
     }
 
     @Test
+    void listsSayWhichActorsHaveAPhoto() throws Exception {
+        // ADR-0067: the photo's URL when the actor has a Commons file, null otherwise.
+        String annePhoto = "/api/actors/" + SampleData.HATHAWAY + "/photo";
+        mvc.perform(get("/api/birthdays").param("from", "11-12").param("days", "1"))
+                .andExpect(jsonPath("$.byDay[0].actors[?(@.idActor == '" + SampleData.HATHAWAY + "')].photo").value(annePhoto))
+                .andExpect(jsonPath("$.byDay[0].actors[?(@.idActor == '" + SampleData.NOBODY + "')].photo").value((Object) null));
+        mvc.perform(get("/api/search").param("q", "Anne"))
+                .andExpect(jsonPath("$.actors[0].photo").value(annePhoto));
+        mvc.perform(get("/api/trending"))
+                .andExpect(jsonPath("$.actors[?(@.idActor == '" + SampleData.HATHAWAY + "')].photo").value(annePhoto))
+                .andExpect(jsonPath("$.actors[?(@.idActor == 'Q777')].photo").value((Object) null));
+        mvc.perform(get("/api/actors/Q777/related"))
+                .andExpect(jsonPath("$.actors[0].photo").value(annePhoto));
+    }
+
+    @Test
+    void errorsAreJsonWhateverTheClientAccepts() throws Exception {
+        // ADR-0067: an image request without a photo, or an HTML-only client on an API, used to
+        // turn the error itself into a 500.
+        mvc.perform(get("/api/actors/Q100000003/photo").header("Accept", "image/avif,image/webp,image/png"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(jsonPath("$.error").value("No photo for Q100000003"));
+        mvc.perform(get("/api/news").header("Accept", "text/html"))
+                .andExpect(status().isNotAcceptable())
+                .andExpect(jsonPath("$.error").value("This endpoint answers in JSON"));
+        mvc.perform(get("/api/actors/abc").header("Accept", "image/png"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith("application/json"));
+    }
+
+    @Test
     void bornTodayIsTypedJson() throws Exception {
         mvc.perform(get("/api/born-today"))
                 .andExpect(status().isOk())

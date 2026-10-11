@@ -46,13 +46,13 @@ public final class Responses {
     }
 
     public record BornActor(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
-                            Integer age, Integer sitelinks, List<NewsItem> news) {}
+                            Integer age, Integer sitelinks, List<NewsItem> news, String photo) {}
 
     public record BornTodayResponse(String date, int bornThatDay, int count, List<BornActor> actors) {
         public static BornTodayResponse of(BornToday b) {
             List<BornActor> actors = b.actors().stream()
                     .map(e -> new BornActor(e.actor().id(), e.actor().name(), e.actor().description(), e.actor().birthDate(),
-                            e.actor().deathDate(), e.age(), e.actor().sitelinks(), NewsItem.of(e.news())))
+                            e.actor().deathDate(), e.age(), e.actor().sitelinks(), NewsItem.of(e.news()), photoUrl(e.actor())))
                     .toList();
             return new BornTodayResponse(b.day().format(MONTH_DAY), b.bornThatDay(), actors.size(), actors);
         }
@@ -67,23 +67,23 @@ public final class Responses {
     }
 
     public record DiedActor(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
-                            Integer ageAtDeath, int yearsAgo, Integer sitelinks) {}
+                            Integer ageAtDeath, int yearsAgo, Integer sitelinks, String photo) {}
 
     /** Actors who died on {@code date} (ADR-0052); {@code yearsAgo} counts to this year's date. */
     public record OnThisDayResponse(String date, int diedThatDay, int count, List<DiedActor> actors) {
         public static OnThisDayResponse of(DiedOn d) {
             List<DiedActor> actors = d.actors().stream()
                     .map(e -> new DiedActor(e.actor().id(), e.actor().name(), e.actor().description(), e.actor().birthDate(),
-                            e.actor().deathDate(), e.ageAtDeath(), e.yearsAgo(), e.actor().sitelinks()))
+                            e.actor().deathDate(), e.ageAtDeath(), e.yearsAgo(), e.actor().sitelinks(), photoUrl(e.actor())))
                     .toList();
             return new OnThisDayResponse(d.day().format(MONTH_DAY), d.diedThatDay(), actors.size(), actors);
         }
     }
 
     public record ActorHit(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
-                           Integer sitelinks) {
+                           Integer sitelinks, String photo) {
         static ActorHit of(Actor a) {
-            return new ActorHit(a.id(), a.name(), a.description(), a.birthDate(), a.deathDate(), a.sitelinks());
+            return new ActorHit(a.id(), a.name(), a.description(), a.birthDate(), a.deathDate(), a.sitelinks(), photoUrl(a));
         }
     }
 
@@ -116,13 +116,14 @@ public final class Responses {
         }
     }
 
-    /** {@code score}: recent articles weigh more, an actor's usual amount of news less (ADR-0055). */
     /**
-     * {@code rank} starts at 1; {@code previousRank} is the rank in the period ending a day earlier, or
-     * null if new to the list; {@code daily} counts the articles on each day, oldest first (ADR-0063).
+     * {@code score}: recent articles weigh more, an actor's usual amount of news less (ADR-0055).
+     * {@code rank} starts at 1. {@code previousRank} is the rank among all actors in the period ending
+     * a day earlier, so it can be beyond the list (57 in a top 10); null if the actor had no news
+     * then. {@code daily} counts the articles on each day, oldest first (ADR-0063).
      */
     public record TrendingActor(int rank, String idActor, String name, String description, int about, int mentions,
-                                double score, Integer previousRank, List<Integer> daily) {}
+                                double score, Integer previousRank, List<Integer> daily, String photo) {}
 
     /** The actors most in the news over the last {@code days} days, by score (ADR-0051). */
     public record TrendingResponse(int days, List<TrendingActor> actors) {
@@ -131,10 +132,22 @@ public final class Responses {
             for (int i = 0; i < trends.size(); i++) {
                 Trend t = trends.get(i);
                 actors.add(new TrendingActor(i + 1, t.actorId(), nameOf(names, t.actorId()), descriptionOf(names, t.actorId()),
-                        t.about(), t.mentions(), Math.round(t.score() * 100) / 100.0, t.previousRank(), t.daily()));
+                        t.about(), t.mentions(), Math.round(t.score() * 100) / 100.0, t.previousRank(), t.daily(), photoUrl(names.apply(t.actorId()))));
             }
             return new TrendingResponse(days, actors);
         }
+    }
+
+    /**
+     * Where an actor's photo is served, or null if they have no Commons file (ADR-0067). A file
+     * Commons can't use still answers 404 there: the front end keeps a fallback for that.
+     */
+    static String photoUrl(Actor a) {
+        return a == null || a.image() == null ? null : photoUrlOf(a.id());
+    }
+
+    private static String photoUrlOf(String actorId) {
+        return "/api/actors/" + actorId + "/photo";
     }
 
     private static String nameOf(Function<String, Actor> names, String id) {
@@ -147,14 +160,14 @@ public final class Responses {
         return a == null ? null : a.description();
     }
 
-    public record RelatedActor(String idActor, String name, String description, int together) {}
+    public record RelatedActor(String idActor, String name, String description, int together, String photo) {}
 
     /** The actors most often named in the same articles, over the last {@code days} days (ADR-0063). */
     public record RelatedResponse(String idActor, int days, List<RelatedActor> actors) {
         public static RelatedResponse of(String idActor, int days, List<Related> related, Function<String, Actor> names) {
             return new RelatedResponse(idActor, days, related.stream()
                     .map(r -> new RelatedActor(r.actorId(), nameOf(names, r.actorId()), descriptionOf(names, r.actorId()),
-                            r.together()))
+                            r.together(), photoUrl(names.apply(r.actorId()))))
                     .toList());
         }
     }
@@ -179,7 +192,7 @@ public final class Responses {
      */
     public record PhotoResponse(String url, String author, String licence, String licenceUrl, String source) {
         static PhotoResponse of(String actorId, Photo p) {
-            return new PhotoResponse("/api/actors/" + actorId + "/photo", p.author(), p.licence(), p.licenceUrl(), p.sourceUrl());
+            return new PhotoResponse(photoUrlOf(actorId), p.author(), p.licence(), p.licenceUrl(), p.sourceUrl());
         }
     }
 
