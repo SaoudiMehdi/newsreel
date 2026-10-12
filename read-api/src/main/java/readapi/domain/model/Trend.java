@@ -11,6 +11,8 @@ import java.util.List;
  *                     sparkline (ADR-0063)
  * @param previousRank the actor's rank in the period ending a day earlier, or null if they
  *                     weren't trending then (ADR-0063)
+ * @param headline     the newest article of the period about the actor, else the newest that
+ *                     mentions them: why they're trending (ADR-0070)
  */
 public record Trend(String actorId, int about, int mentions, double score, List<Integer> daily,
-                    Integer previousRank) {}
+                    Integer previousRank, FeedItem headline) {}

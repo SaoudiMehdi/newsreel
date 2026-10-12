@@ -120,6 +120,7 @@ feed into.
 | [0067](0067-read-api-hardening-for-the-front-end.md) | Read API hardening before the front end: photo deadlines, single-flight caches, JSON errors | **Accepted** — amends 0063 and 0065 (not edited) |
 | [0068](0068-front-end-in-newsreel-web-with-astro.md) | The front end moves to newsreel-web, built with Astro, behind one origin | **Accepted** — follows 0050 for the new site (0050 not edited) |
 | [0069](0069-profile-never-fails-on-its-photo.md) | A profile never fails because of its photo, and a failed cache build releases its waiters | **Accepted** — fixes 0067 (not edited) |
+| [0070](0070-news-actor-photos-and-trending-headlines.md) | Photos for the actors in the news feed, and a headline for each trending actor | **Accepted** — extends 0051, 0063 and 0067 (not edited) |
 
 ### Proposals and how they ended
 

@@ -7,6 +7,7 @@ import readapi.domain.model.BornToday;
 import readapi.domain.model.DeadLetter;
 import readapi.domain.model.DeadLetterPage;
 import readapi.domain.model.DiedOn;
+import readapi.domain.model.FeedItem;
 import readapi.domain.model.FeedPage;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
@@ -98,8 +99,11 @@ public final class Responses {
         }
     }
 
-    /** An actor named in an article, with its current name (null if not indexed) and role. */
-    public record NamedActor(String idActor, String name, String role) {}
+    /**
+     * An actor named in an article, with its current name (null if not indexed), role, and photo
+     * URL (null without one, ADR-0070).
+     */
+    public record NamedActor(String idActor, String name, String role, String photo) {}
 
     public record FeedEntry(String newsId, String title, String summary, String link, String source, Instant publishedAt,
                             List<NamedActor> actors) {}
@@ -109,10 +113,14 @@ public final class Responses {
         public static FeedResponse of(FeedPage page, Function<String, Actor> names) {
             List<FeedEntry> news = page.items().stream()
                     .map(i -> new FeedEntry(i.newsId(), i.title(), i.summary(), i.link(), i.source(), i.publishedAt(),
-                            i.actors().stream().map(r -> new NamedActor(r.id(), nameOf(names, r.id()),
-                                    r.role().name().toLowerCase(Locale.ROOT))).toList()))
+                            i.actors().stream().map(r -> namedActor(r, names.apply(r.id()))).toList()))
                     .toList();
             return new FeedResponse(news.size(), news, page.next() == null ? null : page.next().token());
+        }
+
+        private static NamedActor namedActor(FeedItem.ActorRef ref, Actor actor) {
+            return new NamedActor(ref.id(), actor == null ? null : actor.name(),
+                    ref.role().name().toLowerCase(Locale.ROOT), photoUrl(actor));
         }
     }
 
@@ -120,10 +128,19 @@ public final class Responses {
      * {@code score}: recent articles weigh more, an actor's usual amount of news less (ADR-0055).
      * {@code rank} starts at 1. {@code previousRank} is the rank among all actors in the period ending
      * a day earlier, so it can be beyond the list (57 in a top 10); null if the actor had no news
-     * then. {@code daily} counts the articles on each day, oldest first (ADR-0063).
+     * then. {@code daily} counts the articles on each day, oldest first (ADR-0063). {@code headline}
+     * is the newest article of the period about them, else the newest naming them (ADR-0070).
      */
     public record TrendingActor(int rank, String idActor, String name, String description, int about, int mentions,
-                                double score, Integer previousRank, List<Integer> daily, String photo) {}
+                                double score, Integer previousRank, List<Integer> daily, String photo,
+                                Headline headline) {}
+
+    /** The article behind a trend: enough for one line, linking to the news by its id. */
+    public record Headline(String newsId, String title, String source, Instant publishedAt) {
+        static Headline of(FeedItem item) {
+            return item == null ? null : new Headline(item.newsId(), item.title(), item.source(), item.publishedAt());
+        }
+    }
 
     /** The actors most in the news over the last {@code days} days, by score (ADR-0051). */
     public record TrendingResponse(int days, List<TrendingActor> actors) {
@@ -132,7 +149,8 @@ public final class Responses {
             for (int i = 0; i < trends.size(); i++) {
                 Trend t = trends.get(i);
                 actors.add(new TrendingActor(i + 1, t.actorId(), nameOf(names, t.actorId()), descriptionOf(names, t.actorId()),
-                        t.about(), t.mentions(), Math.round(t.score() * 100) / 100.0, t.previousRank(), t.daily(), photoUrl(names.apply(t.actorId()))));
+                        t.about(), t.mentions(), Math.round(t.score() * 100) / 100.0, t.previousRank(), t.daily(), photoUrl(names.apply(t.actorId())),
+                        Headline.of(t.headline())));
             }
             return new TrendingResponse(days, actors);
         }

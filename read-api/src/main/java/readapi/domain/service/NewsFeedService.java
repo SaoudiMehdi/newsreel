@@ -46,11 +46,28 @@ public class NewsFeedService {
     private final SingleFlightCache<Boolean, Map<String, Map<String, Integer>>> relatedCache =
             new SingleFlightCache<>(TRENDING_CACHE);
 
-    /** One actor's articles in a trending window: counts, decayed weight, per day, usual weight. */
+    /**
+     * One actor's articles in a trending window: counts, decayed weight, per day, usual weight,
+     * and the newest article about them and naming them at all.
+     */
     private static final class Recent {
         int about, mentions;
         double weight, usual;
         final int[] daily;
+        FeedItem newestAbout, newest;
+
+        void saw(FeedItem item, Role role) {
+            if (role == Role.SUBJECT && isNewer(item, newestAbout)) newestAbout = item;
+            if (isNewer(item, newest)) newest = item;
+        }
+
+        FeedItem headline() {
+            return newestAbout != null ? newestAbout : newest;
+        }
+
+        private static boolean isNewer(FeedItem item, FeedItem than) {
+            return than == null || item.publishedAt().isAfter(than.publishedAt());
+        }
 
         Recent(int days) {
             this.daily = new int[days];
@@ -111,7 +128,7 @@ public class NewsFeedService {
 
         return today.stream()
                 .map(t -> new Trend(t.actorId(), t.about(), t.mentions(), t.score(), t.daily(),
-                        previousRank.get(t.actorId())))
+                        previousRank.get(t.actorId()), t.headline()))
                 .toList();
     }
 
@@ -131,6 +148,7 @@ public class NewsFeedService {
                     if (ref.role() == Role.SUBJECT) r.about++; else r.mentions++;
                     r.weight += weight(ref.role()) * decay;
                     r.daily[days - 1 - (i - offset)]++;   // oldest first
+                    r.saw(item, ref.role());
                 }
             }
         }
@@ -153,7 +171,7 @@ public class NewsFeedService {
                     Recent r = e.getValue();
                     double expected = r.usual * days / BASELINE_DAYS;
                     return new Trend(e.getKey(), r.about, r.mentions, r.weight / Math.sqrt(1 + expected),
-                            java.util.Arrays.stream(r.daily).boxed().toList(), null);
+                            java.util.Arrays.stream(r.daily).boxed().toList(), null, r.headline());
                 })
                 .sorted(Comparator.comparingDouble(Trend::score).reversed()
                         .thenComparing(Comparator.comparingInt(Trend::about).reversed())

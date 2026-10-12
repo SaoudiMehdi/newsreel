@@ -149,6 +149,23 @@ class NewsFeedServiceTest {
     }
 
     @Test
+    void eachTrendCarriesTheNewestHeadlineAboutThemElseTheNewestMentioningThem() {
+        // ADR-0070: the "why trending" line.
+        articleWithId("2026-10-06T10:00:00Z", "old-about", "Q1:subject");
+        articleWithId("2026-10-08T09:00:00Z", "new-about", "Q1:subject", "Q2:mentioned");
+        articleWithId("2026-10-08T10:00:00Z", "newest-mention", "Q1:mentioned");
+        articleWithId("2026-10-07T10:00:00Z", "old-mention", "Q2:mentioned");
+        articleWithId("2026-09-20T10:00:00Z", "outside", "Q2:subject");   // before the 7 days
+        List<Trend> top = feed.trending(7, 10);
+        assertEquals("new-about", headlineOf(top, "Q1"), "about them beats a newer mention");
+        assertEquals("new-about", headlineOf(top, "Q2"), "only mentioned: the newest mention in the period");
+    }
+
+    private static String headlineOf(List<Trend> trends, String actorId) {
+        return trends.stream().filter(t -> t.actorId().equals(actorId)).findFirst().orElseThrow().headline().newsId();
+    }
+
+    @Test
     void eachTrendKnowsItsRankADayEarlier() {
         // Yesterday's window (10-01 ... 10-07) has only Q1; today, Q2's three articles lead.
         articleWithId("2026-10-07T10:00:00Z", "q1", "Q1:subject");

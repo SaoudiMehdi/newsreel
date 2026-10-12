@@ -151,6 +151,10 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.actors[?(@.idActor == 'Q777')].photo").value((Object) null));
         mvc.perform(get("/api/actors/Q777/related"))
                 .andExpect(jsonPath("$.actors[0].photo").value(annePhoto));
+        // ADR-0070: and the actors named in each article of the feed.
+        mvc.perform(get("/api/news"))
+                .andExpect(jsonPath("$.news[0].actors[0].photo").value(annePhoto))
+                .andExpect(jsonPath("$.news[0].actors[1].photo").value((Object) null));
     }
 
     @Test
@@ -468,7 +472,13 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.actors[0].previousRank").value((Object) null))
                 .andExpect(jsonPath("$.actors[0].daily.length()").value(7))
                 .andExpect(jsonPath("$.actors[0].daily[6]").value(1))
-                .andExpect(jsonPath("$.actors[1].score").value(0.97));
+                .andExpect(jsonPath("$.actors[1].score").value(0.97))
+                // ADR-0070: the article behind the rank, for the "why trending" line.
+                .andExpect(jsonPath("$.actors[0].headline.newsId").value(SampleData.ARTICLE))
+                .andExpect(jsonPath("$.actors[0].headline.title").value("Anne Hathaway joins a new film"))
+                .andExpect(jsonPath("$.actors[0].headline.source").value("deadline.com"))
+                .andExpect(jsonPath("$.actors[0].headline.publishedAt").value("2026-10-04T10:00:00Z"))
+                .andExpect(jsonPath("$.actors[1].headline.newsId").value(SampleData.ARTICLE));
     }
 
     @Test
