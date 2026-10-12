@@ -138,7 +138,7 @@ graph LR
 | Wikidata, via QLever | Queried once a day | One query returns the whole index, with each actor's description and Commons image ([ADR-0060](adr/0060-actor-description-and-image.md)); QLever is a research service with no uptime guarantee ([ADR-0035](adr/0035-qlever-for-the-actor-index.md)) |
 | Entertainment feeds | Polled every 15 minutes | Conditional GET; the list is configuration ([ADR-0036](adr/0036-feedpoller-and-newsmatcher.md)) |
 | Wikimedia Commons | Asked by the read API for an actor's photo, when first viewed | Lookup and thumbnail cached for a day, served from Newsreel with its credit ([ADR-0065](adr/0065-actor-photos-from-commons.md)) |
-| Reader | Uses the page or the JSON API | Read-only, localhost only ([ADR-0043](adr/0043-read-api-and-page.md)) |
+| Reader | Uses the website (newsreel-web) or the JSON API | Read-only, localhost only ([ADR-0043](adr/0043-read-api-and-page.md), [ADR-0072](adr/0072-remove-the-read-api-pages.md)) |
 | Operator | Watches Grafana; receives alerts in Discord | Optional `monitoring` Compose profile ([ADR-0045](adr/0045-metrics-and-alerting.md)) |
 
 ---
@@ -209,7 +209,7 @@ graph TB
 | `news-matcher` | `NewsTopic` → match against the index → `news`, `news_by_actor`, `news_by_day` | [ADR-0036](adr/0036-feedpoller-and-newsmatcher.md), [ADR-0039](adr/0039-free-rule-based-role-classifier.md) |
 | `schema-init` | One-shot: keyspace and tables, adding missing columns; idempotent | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
 | `cassandra` | Serving store | [ADR-0008](adr/0008-cassandra-query-first-data-model.md) |
-| `read-api` | The website and JSON API over Cassandra on port 8080; the dead letters over `DeadLetterTopic` on the operator port, 8082 ([ADR-0059](adr/0059-operator-port-for-dead-letters.md)) | [ADR-0043](adr/0043-read-api-and-page.md), [ADR-0044](adr/0044-dead-letter-topic.md) |
+| `read-api` | The JSON API over Cassandra on port 8080 (the website is newsreel-web, [ADR-0072](adr/0072-remove-the-read-api-pages.md)); the dead letters over `DeadLetterTopic` on the operator port, 8082 ([ADR-0059](adr/0059-operator-port-for-dead-letters.md)) | [ADR-0043](adr/0043-read-api-and-page.md), [ADR-0044](adr/0044-dead-letter-topic.md) |
 | `cassandra-backup` | Daily CSV export of the news tables to `./backups`, kept 14 days; serves backup metrics and is alerted on | [ADR-0049](adr/0049-daily-news-backup.md), [ADR-0053](adr/0053-backup-metrics-and-alerts.md) |
 | `prometheus`, `alertmanager`, `grafana` | Metrics, alert rules and notifications, dashboard; only with `--profile monitoring` | [ADR-0045](adr/0045-metrics-and-alerting.md) |
 
@@ -287,10 +287,10 @@ Layered, with dependencies pointing inwards ([ADR-0043](adr/0043-read-api-and-pa
 |---|---|
 | `domain/` | Plain Java, no Spring or Cassandra: models (with the age rule), the `ActorReadStore` and `DeadLetterReader` ports, and the services, including `ActorSearchService`, the in-memory name index ([ADR-0050](adr/0050-actor-search-and-ui-release-1.md)), and `NewsFeedService`, the cross-actor feed and trending ([ADR-0051](adr/0051-latest-news-feed-and-trending.md), scored as in [ADR-0055](adr/0055-trending-favours-recent-and-unusual-news.md)), and `OnThisDayService`, who died on a day, read from the same name index ([ADR-0052](adr/0052-on-this-day-from-the-search-index.md)) |
 | `infrastructure/` | `CassandraActorReadStore` (explicit CQL, driver 4.x; `text` columns typed once, unparseable → `null`), `KafkaDeadLetterReader` (newest records, no consumer group), `SearchIndexRefresher` (rebuilds the search index every 15 minutes), Spring wiring |
-| `web/` | Controllers, response DTOs, JSON errors (`400`/`404`/`405`), security headers, page routes (`/actors/{Q-id}`, `/news`, `/week`, `/on-this-day`, `/about`) |
-| `static/` | The pages: plain HTML, CSS and JavaScript, no build step. Shared `site.css` and `site.js` (header, search box, safe DOM helpers); one small script per page; no inline code (strict CSP) |
+| `web/` | Controllers, response DTOs, JSON errors (`400`/`404`/`405`), security headers |
+| `static/` | The operator's dead-letters page: plain HTML, CSS and JavaScript, no build step, no inline code (strict CSP). No public page: the website is newsreel-web ([ADR-0072](adr/0072-remove-the-read-api-pages.md)) |
 
-It runs on virtual threads, on three ports: the public one (8080: the website, the API and
+It runs on virtual threads, on three ports: the public one (8080: the API and
 `/health`), the operator one (8082: the dead letters, which answer 404 on 8080 however the
 path is spelled; [ADR-0059](adr/0059-operator-port-for-dead-letters.md)), and the unpublished
 management one (8081: `/prometheus`).

@@ -276,92 +276,43 @@ class ApiControllerTest {
     }
 
     @Test
-    void thePageIsServedAndNeverInjectsFeedText() throws Exception {
-        mvc.perform(get("/")).andExpect(forwardedUrl("index.html"));
-        mvc.perform(get("/index.html"))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Content-Security-Policy", ResponseHeadersFilter.CONTENT_SECURITY_POLICY))
-                .andExpect(content().string(containsString("<title>Born Today &middot; Newsreel</title>")))
-                // The CSP allows no inline code: CSS and JS must stay in their files.
-                .andExpect(content().string(not(containsString("<style"))))
-                .andExpect(content().string(not(containsString("<script>"))))
-                .andExpect(content().string(not(containsString(" style="))));
-        mvc.perform(get("/site.js"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("textContent")))
-                .andExpect(content().string(not(containsString(".innerHTML"))));
-        mvc.perform(get("/site.css")).andExpect(status().isOk());
-    }
-
-    @Test
-    void thePrivacyPageIsServedAndLinked() throws Exception {
-        mvc.perform(get("/privacy.html"))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Content-Security-Policy", ResponseHeadersFilter.CONTENT_SECURITY_POLICY))
-                .andExpect(content().string(containsString("<title>Privacy &middot; Newsreel</title>")))
-                .andExpect(content().string(containsString("no cookies")))
-                .andExpect(content().string(not(containsString("<style"))))
-                .andExpect(content().string(not(containsString("<script>"))))
-                .andExpect(content().string(not(containsString(" style="))));
-        mvc.perform(get("/index.html")).andExpect(content().string(containsString("href=\"/privacy\"")));
-    }
-
-    @Test
-    void everyPageKeepsItsCodeInFilesAndNeverInjectsHtml() throws Exception {
-        // The strict CSP blocks inline code, so a page that sneaks some in breaks silently in browsers.
-        // Checked on the operator port (ADR-0059), the one that serves every page, dead letters included.
-        org.springframework.test.web.servlet.request.RequestPostProcessor operatorPort = r -> { r.setLocalPort(8082); return r; };
-        for (String page : new String[]{"index", "news", "actor", "week", "on-this-day", "about", "privacy", "dead-letters", "404"}) {
-            mvc.perform(get("/" + page + ".html").with(operatorPort))
-                    .andExpect(status().isOk())
-                    .andExpect(content().string(not(containsString("<style"))))
-                    .andExpect(content().string(not(containsString("<script>"))))
-                    .andExpect(content().string(not(containsString(" style="))))
-                    .andExpect(content().string(not(org.hamcrest.Matchers.matchesPattern("(?s).*\\son[a-z]+=.*"))));
+    void theOldPagesAreGoneAndEveryMissingPathIsJson() throws Exception {
+        // ADR-0072: the website is newsreel-web; the read API serves no public page, and its
+        // 404 is JSON even for a browser.
+        for (String path : new String[]{"/", "/index.html", "/news", "/week", "/on-this-day", "/about", "/privacy",
+                "/actors/" + SampleData.HATHAWAY, "/site.css", "/site.js", "/robots.txt", "/no-such-page"}) {
+            mvc.perform(get(path).accept(org.springframework.http.MediaType.TEXT_HTML))
+                    .andExpect(status().isNotFound())
+                    .andExpect(content().contentTypeCompatibleWith("application/json"))
+                    .andExpect(jsonPath("$.error").value(containsString("No such endpoint")));
         }
-        for (String script : new String[]{"site", "index", "news", "actor", "week", "on-this-day", "about", "dead-letters"}) {
-            mvc.perform(get("/" + script + ".js").with(operatorPort))
-                    .andExpect(status().isOk())
-                    .andExpect(content().string(not(containsString(".innerHTML"))));
-        }
-    }
-
-    @Test
-    void aMissingPageIsTheSites404PageForBrowsersAndJsonOtherwise() throws Exception {
-        mvc.perform(get("/no-such-page").accept(org.springframework.http.MediaType.TEXT_HTML))
-                .andExpect(status().isNotFound())
-                .andExpect(content().contentTypeCompatibleWith("text/html"))
-                .andExpect(content().string(containsString("Page not found")));
-        mvc.perform(get("/no-such-page"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error").value(containsString("No such endpoint")));
-        // The API stays JSON, even for a browser.
-        mvc.perform(get("/api/no-such-endpoint").accept(org.springframework.http.MediaType.TEXT_HTML))
+        mvc.perform(get("/api/no-such-endpoint"))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith("application/json"));
     }
 
     @Test
-    void faviconRobotsAndAPrivacyPageWithoutTheRepoLink() throws Exception {
-        mvc.perform(get("/favicon.svg")).andExpect(status().isOk())
-                .andExpect(content().string(containsString("<svg")));
-        mvc.perform(get("/favicon.ico")).andExpect(forwardedUrl("/favicon.svg"));
-        mvc.perform(get("/robots.txt")).andExpect(status().isOk())
-                .andExpect(content().string(containsString("Disallow: /api/")));
-        // The repository is private: the page must not send readers there.
-        mvc.perform(get("/privacy.html")).andExpect(content().string(not(containsString("github.com"))));
+    void theOperatorPageKeepsItsCodeInFilesAndNeverInjectsHtml() throws Exception {
+        // The strict CSP blocks inline code, so a page that sneaks some in breaks silently in browsers.
+        // Checked on the operator port (ADR-0059), the only one that serves it.
+        org.springframework.test.web.servlet.request.RequestPostProcessor operatorPort = r -> { r.setLocalPort(8082); return r; };
+        mvc.perform(get("/dead-letters.html").with(operatorPort))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy", ResponseHeadersFilter.CONTENT_SECURITY_POLICY))
+                .andExpect(content().string(not(containsString("<style"))))
+                .andExpect(content().string(not(containsString("<script>"))))
+                .andExpect(content().string(not(containsString(" style="))))
+                .andExpect(content().string(not(org.hamcrest.Matchers.matchesPattern("(?s).*\\son[a-z]+=.*"))));
+        mvc.perform(get("/dead-letters.js").with(operatorPort))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(".innerHTML"))));
     }
 
     @Test
-    void pagesHaveCleanUrls() throws Exception {
-        mvc.perform(get("/actors/" + SampleData.HATHAWAY)).andExpect(forwardedUrl("/actor.html"));
-        mvc.perform(get("/news")).andExpect(forwardedUrl("/news.html"));
-        mvc.perform(get("/week")).andExpect(forwardedUrl("/week.html"));
-        mvc.perform(get("/on-this-day")).andExpect(forwardedUrl("/on-this-day.html"));
-        mvc.perform(get("/about")).andExpect(forwardedUrl("/about.html"));
-        mvc.perform(get("/privacy")).andExpect(forwardedUrl("/privacy.html"));
-        // Only Wikidata ids have an actor page.
-        mvc.perform(get("/actors/nm0004266")).andExpect(status().isNotFound());
+    void theFaviconStaysForTheOperatorPage() throws Exception {
+        mvc.perform(get("/favicon.svg")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("<svg")));
+        mvc.perform(get("/favicon.ico")).andExpect(forwardedUrl("/favicon.svg"));
     }
 
     @Test

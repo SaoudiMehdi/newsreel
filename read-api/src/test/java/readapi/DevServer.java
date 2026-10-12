@@ -23,8 +23,9 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 /**
- * Runs the real application on http://localhost:8080/ against in-memory sample data, with
- * Cassandra switched off: for previewing the page without Docker. Test scope, never shipped.
+ * Runs the real application on http://localhost:8080/api against in-memory sample data, with
+ * Cassandra switched off: the API newsreel-web's dev server reads, without Docker. Test
+ * scope, never shipped.
  *
  * <pre>
  *   mvn -q -f read-api/pom.xml exec:java -Dexec.classpathScope=test -Dexec.mainClass=readapi.DevServer
@@ -35,8 +36,9 @@ public final class DevServer {
     private DevServer() {}
 
     public static void main(String[] args) {
-        // Serve the pages straight from the source folder, uncached, so an edit shows on the
-        // next browser refresh; mvn may be started from the repository root or from read-api/.
+        // Serve the dead-letters page straight from the source folder, uncached, so an edit
+        // shows on the next browser refresh; mvn may be started from the repository root or
+        // from read-api/.
         String sources = java.nio.file.Files.isDirectory(java.nio.file.Path.of("read-api/src/main/resources/static"))
                 ? "read-api/src/main/resources/static/" : "src/main/resources/static/";
         new SpringApplicationBuilder(ReadApiApplication.class, Samples.class)
@@ -53,8 +55,8 @@ public final class DevServer {
                                 + "org.springframework.boot.data.cassandra.autoconfigure.DataCassandraRepositoriesAutoConfiguration,"
                                 + "org.springframework.boot.data.cassandra.autoconfigure.DataCassandraReactiveRepositoriesAutoConfiguration")
                 .run(args);
-        System.out.println("Read API dev server with sample data: http://localhost:8080/  (Ctrl+C to stop)");
-        System.out.println("Pages are served from " + sources + ": edit them and refresh the browser.");
+        System.out.println("Read API dev server with sample data: http://localhost:8080/api  (Ctrl+C to stop)");
+        System.out.println("The website is newsreel-web: run its dev server against this one.");
     }
 
     /** Four actors born today (UTC), two of them in the news, one headline with markup; three died on this day. */

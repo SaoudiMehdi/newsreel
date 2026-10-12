@@ -174,7 +174,7 @@ if ! wait_for "$victim removed from actors and actors_by_birthday" 180 removed; 
 fi
 docker compose logs --no-color actor-consumer | grep "Actor removed from the index: $victim" | tail -1 || true
 
-echo "== 8. Read API: health, born-today, an actor's news and the page, from Cassandra (ADR-0043)"
+echo "== 8. Read API: health, born-today and an actor's news, from Cassandra (ADR-0043)"
 API=${API_URL:-http://127.0.0.1:8080}
 api_up() { curl -fsS --max-time 5 "$API/health" >/dev/null 2>&1; }
 wait_for "the read API to answer /health" 180 api_up
@@ -197,26 +197,15 @@ if ! grep -qE '"role":"(subject|mentioned)"' <<<"$actor_news"; then
   echo "::error::/api/actors/$with_news/news has no news with a role: $actor_news"
   exit 1
 fi
-# Captured first, then searched: `curl | grep -q` fails under pipefail when grep stops
-# reading early and curl gets a broken pipe (this failed PR #20's run).
-page=$(curl -fsS --max-time 10 "$API/" || true)
-if ! grep -q "<title>Born Today &middot; Newsreel</title>" <<<"$page"; then
-  echo "::error::the page at / wasn't served"
-  exit 1
-fi
 missing=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$API/api/actors/Q999999999999")
 if [[ "$missing" != "404" ]]; then
   echo "::error::an unknown actor answered $missing, not 404"
   exit 1
 fi
-echo "  page served; unknown actor -> 404"
+echo "  unknown actor -> 404"
 
-# Release 1 of the UI (ADR-0050): actor page, birthdays this week, search by name.
-actor_page=$(curl -fsS --max-time 10 "$API/actors/$with_news" || true)
-if ! grep -q "<title>Actor &middot; Newsreel</title>" <<<"$actor_page"; then
-  echo "::error::the actor page /actors/$with_news wasn't served"
-  exit 1
-fi
+# Release 1 of the UI (ADR-0050): an actor, birthdays this week, search by name. The pages
+# themselves are newsreel-web's (ADR-0072); these are the API answers they're built from.
 week=$(curl -fsS --max-time 30 "$API/api/birthdays?days=7" || true)
 if [[ "$(jq '.byDay | length' <<<"$week" 2>/dev/null)" != 7 ]]; then
   echo "::error::/api/birthdays didn't return 7 days: $week"
@@ -232,7 +221,7 @@ if ! wait_for "search finding \"$name\" ($with_news)" 180 found_by_search; then
   echo "::error::/api/search didn't find $with_news by its name; status: $(curl -fsS "$API/api/status" || true)"
   exit 1
 fi
-echo "  actor page, 7 days of birthdays, and search by name: $(curl -fsS "$API/api/status" | jq -r '.actorsIndexed') actors indexed"
+echo "  an actor, 7 days of birthdays, and search by name: $(curl -fsS "$API/api/status" | jq -r '.actorsIndexed') actors indexed"
 
 # Release 2 (ADR-0051): the latest news across actors, with names, and who's trending.
 feed=$(curl -fsS --max-time 30 "$API/api/news?limit=5" || true)
@@ -336,6 +325,8 @@ if ! grep -q "sent to the dead letters and skipped" <<<"$matcher_log"; then
 fi
 # ADR-0059: dead letters are served on the operator port only.
 OPS=${OPS_URL:-http://127.0.0.1:8082}
+# Captured first, then searched: `curl | grep -q` fails under pipefail when grep stops
+# reading early and curl gets a broken pipe (this failed PR #20's run).
 dl_api=$(curl -fsS --max-time 30 "$OPS/api/dead-letters?topic=NewsTopic" || true)
 dl_page=$(curl -fsS --max-time 10 "$OPS/dead-letters.html" || true)
 if ! grep -q '"originalKey":"e2e-poison"' <<<"$dl_api" || ! grep -q "<title>Dead Letters &middot; Newsreel</title>" <<<"$dl_page"; then
@@ -542,7 +533,7 @@ backup="a failed backup $failure_alert, then cleared; $in_backup articles ($in_b
   echo "| Roles | $(echo $roles | tr -s ' ') |"
   echo "| Daily index refresh | $refresh |"
   echo "| Removal by tombstone | $victim deleted |"
-  echo "| Read API | /health up; born-today $(grep -o '"count":[0-9]*' <<<"$born" | cut -d: -f2) actors; pages served; actor page, birthdays and search by name work |"
+  echo "| Read API | /health up; born-today $(grep -o '"count":[0-9]*' <<<"$born" | cut -d: -f2) actors; an actor, birthdays and search by name work |"
   echo "| Dead letters | malformed NewsTopic record in DeadLetterTopic, matcher kept going |"
   echo "| Monitoring | $monitoring |"
   echo "| Health | all of $LONG_RUNNING healthy |"

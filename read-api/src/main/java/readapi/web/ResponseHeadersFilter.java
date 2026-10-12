@@ -11,10 +11,11 @@ import java.io.IOException;
 
 /**
  * Security headers on every response, and no caching of API answers, which change as news
- * arrives. The pages show third-party feed text, so they are locked down:
+ * arrives. The dead-letters page shows third-party record text, so it is locked down (the
+ * website, newsreel-web, sets its own headers):
  * <ul>
  *   <li>{@code Content-Security-Policy}: scripts, styles and requests from this origin only.
- *       The pages keep their CSS and JS in files, never inline, so no {@code 'unsafe-inline'}
+ *       The page keeps its CSS and JS in files, never inline, so no {@code 'unsafe-inline'}
  *       is needed; nothing can be framed, embedded or submitted elsewhere;</li>
  *   <li>no MIME sniffing, no framing (also for browsers without CSP), no referrer sent to
  *       the news sites the page links to, and no access to device APIs.</li>

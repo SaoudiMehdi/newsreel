@@ -51,7 +51,8 @@ This creates the Kafka topics and the Cassandra schema, builds the first actor i
 (about a minute), then starts the producer, the consumers and the read API. Loading the
 83,000 actors into Cassandra takes about 10 minutes; news arrives with the next feed poll.
 
-Then open **http://localhost:8080/**.
+The API answers at **http://localhost:8080/api**, e.g. `/api/born-today`. The website is
+`newsreel-web`: run its dev server against this API (its README).
 
 | Command | Purpose |
 |---|---|
@@ -91,7 +92,7 @@ recorded in **[`docs/adr/`](docs/adr/README.md)**.
 | `newsreel-common` | library | The Kafka wire contract (`Actor`, `Article` and their JSON codec), configuration, metrics |
 | `kafka-producer` | `index-sync` (one-shot), `producer` | `IndexSync` publishes the changes to the actor index, and removes actors who left it. `FeedPoller` publishes new feed articles every 15 minutes |
 | `stream-processor` | `schema-init` (one-shot), `actor-consumer`, `news-matcher` | `ActorConsumer` stores actors and birthdays. `NewsMatcher` matches articles to actors and labels each link `subject` or `mentioned`. `DeadLetterReplayer` re-sends dead letters |
-| `read-api` | `read-api` | Spring Boot 4.1: the website, the JSON API, health and metrics |
+| `read-api` | `read-api` | Spring Boot 4.1: the JSON API, health, metrics and the operator's dead-letters page |
 | `eval` | never deployed | Offline measurement of labelling precision ([`eval/README.md`](eval/README.md)) |
 
 **How matching works.** Each run of 2–6 consecutive words in an article's title and summary
@@ -107,21 +108,10 @@ article is about the actor" from 60% to 81%
 
 ## Website and API
 
-The pages below are served by the read API today. A new front end is being built in its own
-repository, `newsreel-web`, with Astro, rendered on the server and served on one origin with
-the API behind a reverse proxy; these pages stay until it reaches parity
-([ADR-0068](docs/adr/0068-front-end-in-newsreel-web-with-astro.md)).
-
-| Page | Shows |
-|---|---|
-| `/` | **Born today**: actors born on a day, most notable first, with their latest news |
-| `/news` | **Latest news**, newest first, with the actors each article names, and who is trending this week |
-| `/week` | **Birthdays this week**, the most notable actors of each day |
-| `/on-this-day` | **On this day**: actors who died on a date, with round anniversaries marked |
-| `/actors/{id}` | **An actor**: profile, links to Wikidata, IMDb and TMDB, and their news |
-| `/about`, `/privacy` | How Newsreel works, with live figures; no accounts, cookies or tracking |
-
-Each of these pages has a search box that finds actors by name, and tolerates a typo.
+The website is its own repository, `newsreel-web`, built with Astro, rendered on the server
+and served on one origin with this API behind a reverse proxy
+([ADR-0068](docs/adr/0068-front-end-in-newsreel-web-with-astro.md)). The read API serves no
+public page ([ADR-0072](docs/adr/0072-remove-the-read-api-pages.md)); its endpoints are:
 
 | Endpoint | Returns |
 |---|---|
@@ -283,8 +273,8 @@ mvn clean install
 These need neither Docker nor Kafka:
 
 ```bash
-# The website on sample data, at http://localhost:8080/. Pages are served straight from
-# read-api/src/main/resources/static/: edit them and refresh.
+# The read API on sample data, at http://localhost:8080/api: newsreel-web's dev server
+# reads it, so the whole site runs without Docker.
 mvn -q -f read-api/pom.xml exec:java -Dexec.classpathScope=test -Dexec.mainClass=readapi.DevServer
 # Fetch and parse the actor index, or poll the feeds once, without publishing
 mvn -q -f kafka-producer/pom.xml exec:java -Dexec.mainClass=IndexSync  -Dexec.args="--dry-run"

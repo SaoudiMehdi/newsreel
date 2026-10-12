@@ -159,16 +159,12 @@ class DeadLetterControllerTest {
                     .andExpect(jsonPath("$.error").value(containsString("No such endpoint")));
         }
         if (reader.lastMax != 0) throw new AssertionError("the public port read dead letters");
-        // The public home page no longer links to them.
-        mvc.perform(get("/index.html").with(PUBLIC))
-                .andExpect(status().isOk())
-                .andExpect(content().string(not(containsString("dead-letters"))));
     }
 
     @Test
-    void theOperatorPortStillServesTheSite() throws Exception {
-        // Its pages share the site's assets, so everything stays reachable there.
-        mvc.perform(get("/index.html").with(OPERATOR)).andExpect(status().isOk());
+    void theOperatorPortStillServesTheApi() throws Exception {
+        // Its page shares the favicon, and the whole API stays reachable there.
+        mvc.perform(get("/favicon.svg").with(OPERATOR)).andExpect(status().isOk());
         mvc.perform(get("/api/born-today").with(OPERATOR)).andExpect(status().isOk());
     }
 }

@@ -2,7 +2,7 @@
 #
 #   docker compose up -d --build                  the whole pipeline: infrastructure, schema,
 #                                                 first actor index, producer, actor consumer, news matcher,
-#                                                 read API + page at http://localhost:8080/ (ADR-0043)
+#                                                 read API at http://localhost:8080/api (ADR-0043, ADR-0072)
 #   docker compose run --rm index-sync            refresh the actor index now (the producer
 #                                                 already refreshes it daily, ADR-0041)
 #   docker compose down -v                        stop and delete all data (clean slate)
