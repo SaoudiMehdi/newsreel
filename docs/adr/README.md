@@ -143,6 +143,7 @@ changes; the status says which one to read for what was built.
 | [0032](0032-wikidata-actor-index.md) | Build the actor index and birthdays from Wikidata | Implemented by [0035](0035-qlever-for-the-actor-index.md), amended by [0046](0046-wikidata-id-as-actor-identity.md) |
 | [0033](0033-news-first-rss-ingestion.md) | Ingest news continuously from RSS feeds and match actors locally | Implemented by [0036](0036-feedpoller-and-newsmatcher.md) |
 | [0038](0038-llm-article-enrichment.md) | Enrich matched articles with one structured Claude call | **Proposed** — the deferred step of 0033/0036; its offline evaluation harness is in `eval/`, nothing is deployed |
+| [0071](0071-deploy-on-one-server-with-compose-and-caddy.md) | Deploy Newsreel on one server with Docker Compose, Caddy as the only public entry | **Proposed** — the owner chose the shape; provider, size and domain still to choose; not deployed |
 
 ---
 
