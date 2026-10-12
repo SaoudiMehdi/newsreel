@@ -255,7 +255,7 @@ after it: `kafka.broker` becomes `KAFKA_BROKER`. The read API follows Spring's r
 | `news.feeds`, `news.pollMinutes` | 7 feeds, `15` | Feeds polled, and how often |
 | `matcher.minIndexNames` | `10000` | `NewsMatcher` waits until its index holds this many names |
 | `metrics.port` | `9404` | Metrics endpoint of each pipeline service |
-| `search.refresh-interval` (`SEARCH_REFRESHINTERVAL`) | `PT15M` | How often the read API rebuilds its search index |
+| `search.refresh-interval` (`SEARCH_REFRESHINTERVAL`) | `PT15M` | How often the read API rebuilds its search index. Every minute instead while the actors are still loading (the index is empty, or grew by more than 1%) |
 
 The full files are
 [`kafka-producer/…/config.properties`](kafka-producer/src/main/resources/config.properties),
