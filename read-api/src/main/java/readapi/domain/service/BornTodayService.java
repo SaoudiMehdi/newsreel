@@ -12,6 +12,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * "Who was born on this day, and what's the news about them": the page's question
@@ -67,17 +71,37 @@ public class BornTodayService {
     /**
      * {@code days} consecutive days starting at {@code from} (or today), each with its
      * {@code perDay} most notable actors, without news: the "this week" view. One
-     * single-partition read per day. Dates follow this year's calendar, so 29 February only
-     * appears in leap years; a direct {@link #bornOn} for it always works.
+     * single-partition read per day, all at once on virtual threads: the answer takes as
+     * long as the slowest day, not the sum of them. Dates follow this year's calendar, so
+     * 29 February only appears in leap years; a direct {@link #bornOn} for it always works.
      */
     public List<BornToday> days(MonthDay from, int days, int perDay) {
         LocalDate today = today();
         LocalDate start = (from != null ? from : MonthDay.from(today)).atYear(today.getYear());
-        List<BornToday> out = new ArrayList<>(days);
-        for (int i = 0; i < days; i++) {
-            out.add(bornOn(MonthDay.from(start.plusDays(i)), false, perDay, 0));
+        try (ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<BornToday>> pending = new ArrayList<>(days);
+            for (int i = 0; i < days; i++) {
+                MonthDay day = MonthDay.from(start.plusDays(i));
+                pending.add(reads.submit(() -> bornOn(day, false, perDay, 0)));
+            }
+            List<BornToday> out = new ArrayList<>(days);
+            for (Future<BornToday> day : pending) out.add(result(day));
+            return out;
         }
-        return out;
+    }
+
+    /** A read's result; its failure is rethrown as it was, so errors map as they did before. */
+    private static <T> T result(Future<T> future) {
+        try {
+            return future.get();
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof RuntimeException r) throw r;
+            if (e.getCause() instanceof Error err) throw err;
+            throw new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while reading birthdays", e);
+        }
     }
 
     /** Subjects before mentions; within each group, the given (newest-first) order is kept. */

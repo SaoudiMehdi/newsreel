@@ -87,8 +87,11 @@ class BornTodayServiceTest {
                 week.stream().map(BornToday::day).toList());
         assertEquals(1, week.get(0).actors().size());
         assertTrue(week.get(0).actors().get(0).news().isEmpty());
-        // One birthday read per day, and no news read at all.
-        assertEquals(List.of("bornOn --10-04", "bornOn --10-05", "bornOn --10-06"), store.calls);
+        // One birthday read per day, in parallel (any order), and no news read at all. The
+        // answer keeps the days' order whatever order the reads finish in.
+        assertEquals(java.util.Set.of("bornOn --10-04", "bornOn --10-05", "bornOn --10-06"),
+                java.util.Set.copyOf(store.calls));
+        assertEquals(3, store.calls.size());
     }
 
     @Test

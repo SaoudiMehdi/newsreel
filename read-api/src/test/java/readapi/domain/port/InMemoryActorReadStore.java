@@ -29,7 +29,8 @@ public class InMemoryActorReadStore implements ActorReadStore {
     public final Map<String, Article> articles = new HashMap<>();
     /** news_by_day: each day newest first, as Cassandra returns it. */
     public final Map<LocalDate, List<FeedItem>> feed = new HashMap<>();
-    public final List<String> calls = new ArrayList<>();
+    /** Synchronized: some services read in parallel (BornTodayService.days). */
+    public final List<String> calls = java.util.Collections.synchronizedList(new ArrayList<>());
 
     public void clear() {
         born.clear();
