@@ -4,7 +4,7 @@
 set -euo pipefail
 
 KS=newsreel
-MIN_ACTORS=${MIN_ACTORS:-70000}   # the index held ~83,400 actors in October 2026 (ADR-0046)
+MIN_ACTORS=${MIN_ACTORS:-60000}   # ~83,400 people in October 2026 (ADR-0046), ~73,600 once non-actors are left out (ADR-0074)
 SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/null}
 
 cql() {

@@ -111,8 +111,9 @@ public final class IndexSync {
         try (InputStream body = client.selectStream(WikidataActorQuery.build(MIN_SITELINKS))) {
             index = ActorIndexParser.parse(body);
         }
-        log.info("Fetched {} rows in {} s: {} actors, {} skipped (invalid or duplicate)",
-                index.rows(), (System.nanoTime() - start) / 1_000_000_000, index.actors().size(), index.skipped());
+        log.info("Fetched {} rows in {} s: {} actors, {} skipped (invalid or duplicate), {} not actors (ADR-0074)",
+                index.rows(), (System.nanoTime() - start) / 1_000_000_000, index.actors().size(), index.skipped(),
+                index.notActing());
         if (index.actors().isEmpty()) {
             throw new IllegalStateException("Query returned no actors; refusing to treat that as an index");
         }
@@ -168,8 +169,8 @@ public final class IndexSync {
         List<Actor> actors = index.actors();
         long withTmdb = actors.stream().filter(a -> a.getTmdbId() != null).count();
         long deceased = actors.stream().filter(a -> a.getDeathDate() != null).count();
-        System.out.printf("Dry run: %d actors (%d rows, %d skipped), %d with a TMDB id, %d deceased%n",
-                actors.size(), index.rows(), index.skipped(), withTmdb, deceased);
+        System.out.printf("Dry run: %d actors (%d rows, %d skipped, %d not actors), %d with a TMDB id, %d deceased%n",
+                actors.size(), index.rows(), index.skipped(), index.notActing(), withTmdb, deceased);
         actors.stream()
                 .sorted((a, b) -> Integer.compare(b.getSitelinks(), a.getSitelinks()))
                 .limit(5)

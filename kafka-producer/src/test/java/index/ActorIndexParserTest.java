@@ -88,6 +88,22 @@ public class ActorIndexParserTest {
     }
 
     @Test
+    public void peopleKnownForSomethingElseAreLeftOutAndCounted() {
+        // ADR-0074: an actor occupation alone isn't enough; the description must be about acting.
+        String img = "http://commons.wikimedia.org/wiki/Special:FilePath/x.jpg";
+        ActorIndexParser.Result r = ActorIndexParser.parse(result(3,
+                withDetails(row("Q2263", null, "Tom Hanks", "1956-07-09T00:00:00Z", null, null, "135"),
+                        "American actor and film producer (born 1956)", img),
+                withDetails(row("Q692", null, "William Shakespeare", "1564-04-23T00:00:00Z", null, null, "336"),
+                        "English playwright and poet (1564–1616)", img),
+                row("Q1", null, "No Description", "1980-01-01T00:00:00Z", null, null, "5")));
+
+        assertEquals(List.of("Q2263", "Q1"), r.actors().stream().map(Actor::getId).toList());
+        assertEquals(1, r.notActing());
+        assertEquals(0, r.skipped());
+    }
+
+    @Test
     public void keepsDeathDateAndAcceptsMissingTmdbId() {
         Actor a = ActorIndexParser.parse(result(null,
                 row("Q100028", "nm0399282", "Jörg Hube", "1943-11-22T00:00:00Z", "2009-06-19T00:00:00Z", null, "12")))

@@ -41,7 +41,11 @@ public final class ActorIndexParser {
         }
     }
 
-    public record Result(List<Actor> actors, int rows, int skipped) {}
+    /**
+     * @param skipped   invalid rows and duplicate items
+     * @param notActing people left out because their description isn't about acting (ADR-0074)
+     */
+    public record Result(List<Actor> actors, int rows, int skipped, int notActing) {}
 
     private static final Pattern WIKIDATA_ITEM_ID = Pattern.compile("Q\\d+");
     private static final Pattern IMDB_PERSON_ID = Pattern.compile("nm\\d+");
@@ -59,6 +63,7 @@ public final class ActorIndexParser {
     public static Result parse(InputStream body) {
         // The query returns one row per item; should an item appear twice, keep the more notable row.
         Map<String, Actor> byId = new LinkedHashMap<>();
+        int notActing = 0;
         int rows = 0;
         boolean sawBindings = false;
         Long declaredTotal = null;
@@ -76,7 +81,9 @@ public final class ActorIndexParser {
                             while (p.nextToken() == JsonToken.START_OBJECT) {
                                 rows++;
                                 Actor actor = toActor(readRow(p));
-                                if (actor != null) {
+                                if (actor != null && !ActingDescription.keeps(actor.getDescription())) {
+                                    notActing++;
+                                } else if (actor != null) {
                                     byId.merge(actor.getId(), actor, (a, b) -> a.getSitelinks() >= b.getSitelinks() ? a : b);
                                 }
                             }
@@ -104,8 +111,8 @@ public final class ActorIndexParser {
         if (declaredTotal != null && declaredTotal != rows) {
             throw new IncompleteResultException("Response has " + rows + " rows but declares " + declaredTotal, null);
         }
-        // Skipped = invalid rows + duplicate items.
-        return new Result(new ArrayList<>(byId.values()), rows, rows - byId.size());
+        // Skipped = invalid rows + duplicate items; rows left out as not acting are counted apart.
+        return new Result(new ArrayList<>(byId.values()), rows, rows - byId.size() - notActing, notActing);
     }
 
     /** One binding row, positioned on its START_OBJECT: variable → its "value". */

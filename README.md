@@ -3,7 +3,7 @@
 [![CI](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml)
 [![End-to-end](https://github.com/SaoudiMehdi/newsreel/actions/workflows/e2e.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/e2e.yml)
 
-**Entertainment news, linked to the actors it's about.** Newsreel follows ~83,000 notable
+**Entertainment news, linked to the actors it's about.** Newsreel follows ~74,000 notable
 actors and the news that names them: who was born today, what's new about them, who is
 trending this week, and who died on this day.
 
@@ -49,7 +49,7 @@ docker compose up -d --build
 
 This creates the Kafka topics and the Cassandra schema, builds the first actor index
 (about a minute), then starts the producer, the consumers and the read API. Loading the
-83,000 actors into Cassandra takes about 10 minutes; news arrives with the next feed poll.
+~74,000 actors into Cassandra takes about 10 minutes; news arrives with the next feed poll.
 
 The API answers at **http://localhost:8080/api**, e.g. `/api/born-today`. The website is
 `newsreel-web`: run its dev server against this API (its README).
@@ -66,7 +66,7 @@ The API answers at **http://localhost:8080/api**, e.g. `/api/born-today`. The we
 ## Design in brief
 
 - **Cost scales with sources, not actors.** The index is one SPARQL query a day, and news
-  is one request per feed per poll. Actors are matched locally, so following 83,000 actors
+  is one request per feed per poll. Actors are matched locally, so following ~74,000 actors
   costs the same as following 6 ([ADR-0033](docs/adr/0033-news-first-rss-ingestion.md)).
 - **Kafka is the system of record.** The compacted `ActorTopic` *is* the actor index, and
   Cassandra can be rebuilt from Kafka. A downstream failure costs a replay, never a
@@ -303,9 +303,12 @@ Decisions that are expensive to reverse get an ADR; ADRs are never edited, only 
 
 - **Matching is name-based.** It misses other spellings and single-word names, and an
   article's real subject when it's named only in the summary.
-- **The index favours "notable people who acted"**, ranked by Wikipedia articles, so a
-  politician who once acted outranks most actors. It depends on QLever, a research service
-  with no uptime guarantee ([ADR-0035](docs/adr/0035-qlever-for-the-actor-index.md)).
+- **An actor is someone whose Wikidata description is about acting** (or comedy, filmmaking,
+  presenting), so a politician or a singer who once acted is left out
+  ([ADR-0074](docs/adr/0074-actors-by-their-description.md)). It's a rule on English text: a
+  real actor described only by another trade is left out until Wikidata's description changes.
+  The index depends on QLever, a research service with no uptime guarantee
+  ([ADR-0035](docs/adr/0035-qlever-for-the-actor-index.md)).
 - **Single node, development-grade.** Kafka has one broker and Cassandra one replica. Kafka
   and Cassandra have no authentication, so Compose binds every port to `127.0.0.1`.
 - **Not ready to face the internet as is.** The API has no authentication or rate limiting.
