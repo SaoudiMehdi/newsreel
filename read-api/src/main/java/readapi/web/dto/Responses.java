@@ -1,6 +1,7 @@
 package readapi.web.dto;
 
 import readapi.domain.model.Actor;
+import readapi.domain.model.ActorIdPage;
 import readapi.domain.model.ActorProfile;
 import readapi.domain.model.Article;
 import readapi.domain.model.BornToday;
@@ -192,6 +193,13 @@ public final class Responses {
 
     /** What the About page shows: the size and age of the search index, and today's date (UTC). */
     public record StatusResponse(int actorsIndexed, Instant actorsIndexedAt, LocalDate today) {}
+
+    /** Every actor's id, a page at a time, for the site's sitemap (ADR-0073). */
+    public record ActorIdsResponse(List<String> ids, int page, int pages, int total, Instant asOf) {
+        public static ActorIdsResponse of(ActorIdPage p) {
+            return new ActorIdsResponse(p.ids(), p.page(), p.pages(), p.total(), p.asOf());
+        }
+    }
 
     /** {@code photo} is null when there's none to show (ADR-0065). */
     public record ActorResponse(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,

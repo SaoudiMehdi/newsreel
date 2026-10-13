@@ -18,11 +18,13 @@ import readapi.domain.service.BornTodayService;
 import readapi.domain.service.NewsFeedService;
 import readapi.domain.service.OnThisDayService;
 import readapi.domain.service.PhotoService;
+import readapi.web.dto.Responses.ActorIdsResponse;
 import readapi.web.dto.Responses.ActorNewsResponse;
 import readapi.web.dto.Responses.ActorResponse;
 import readapi.web.dto.Responses.ArticleResponse;
 import readapi.web.dto.Responses.BirthdaysResponse;
 import readapi.web.dto.Responses.BornTodayResponse;
+import readapi.web.dto.Responses.ErrorResponse;
 import readapi.web.dto.Responses.FeedResponse;
 import readapi.web.dto.Responses.RelatedResponse;
 import readapi.web.dto.Responses.OnThisDayResponse;
@@ -50,6 +52,7 @@ class ApiController {
     private static final Pattern ACTOR_ID = Pattern.compile("Q\\d{1,12}"); // a Wikidata item id (ADR-0046)
     private static final Pattern NEWS_ID = Pattern.compile("[0-9a-f]{64}");
     private static final int MAX_QUERY_LENGTH = 60;
+    static final int IDS_PER_PAGE = 10_000;
     private static final Instant EARLIEST = Instant.parse("1970-01-01T00:00:00Z"), LATEST = Instant.parse("9999-12-31T23:59:59Z");
     private static final String BEFORE_FORMAT =
             "before must be the next value of the previous page, or a timestamp such as 2026-10-04T08:00:00Z";
@@ -128,6 +131,22 @@ class ApiController {
     @GetMapping("/status")
     StatusResponse status() {
         return new StatusResponse(search.size(), search.refreshedAt(), bornToday.today());
+    }
+
+    /**
+     * Every actor's id, {@value #IDS_PER_PAGE} per page, most notable first (ADR-0073): one
+     * page is one sitemap file. 503 until the search index is first built, since an empty
+     * list would read as "no actors".
+     */
+    @GetMapping("/actors/ids")
+    ResponseEntity<?> actorIds(@RequestParam(required = false) String page) {
+        int p = intParam("page", page, 0, 0, 1_000_000);
+        if (search.refreshedAt() == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "60")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(new ErrorResponse("The actor index is still being built; try again in a minute"));
+        }
+        return ResponseEntity.ok(ActorIdsResponse.of(search.ids(p, IDS_PER_PAGE)));
     }
 
     @GetMapping("/actors/{id}")

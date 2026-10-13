@@ -93,6 +93,28 @@ class ApiControllerTest {
     }
 
     @Test
+    void everyActorIdForTheSitemap() throws Exception {
+        // ADR-0073: one page holds every sample actor; "ids" isn't taken for an actor id.
+        mvc.perform(get("/api/actors/ids"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.pages").value(1))
+                .andExpect(jsonPath("$.total").value(search.size()))
+                .andExpect(jsonPath("$.ids.length()").value(search.size()))
+                .andExpect(jsonPath("$.ids[0]").value(SampleData.HATHAWAY))
+                .andExpect(jsonPath("$.asOf").isNotEmpty());
+        mvc.perform(get("/api/actors/ids").param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ids.length()").value(0));
+        for (String bad : new String[]{"-1", "x", "1.5"}) {
+            mvc.perform(get("/api/actors/ids").param("page", bad))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").value(containsString("page")));
+        }
+    }
+
+    @Test
     void thePhotoIsServedWithAWeekOfCaching() throws Exception {
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/photo"))
                 .andExpect(status().isOk())

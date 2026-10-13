@@ -1,6 +1,7 @@
 package readapi.domain.service;
 
 import readapi.domain.model.Actor;
+import readapi.domain.model.ActorIdPage;
 import readapi.domain.model.SearchResult;
 import readapi.domain.port.ActorReadStore;
 
@@ -143,6 +144,20 @@ public class ActorSearchService {
      */
     public List<Actor> diedOn(MonthDay day) {
         return index.byDeathDay.getOrDefault(day, List.of());
+    }
+
+    /**
+     * Page {@code page} (from 0) of every indexed actor's id, {@code size} per page, most
+     * notable first (ADR-0073); a page past the end is empty. One index snapshot answers it,
+     * so the page and its counts agree. Empty, with a null {@code asOf}, before the first build.
+     */
+    public ActorIdPage ids(int page, int size) {
+        Index current = index;
+        int total = current.actors.length;
+        long from = (long) page * size;
+        List<String> ids = new ArrayList<>();
+        for (long i = from; i < Math.min(total, from + size); i++) ids.add(current.actors[(int) i].id());
+        return new ActorIdPage(ids, page, (total + size - 1) / size, total, current.builtAt);
     }
 
     /** How many actors the index holds; 0 until the first refresh. */

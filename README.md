@@ -126,6 +126,7 @@ public page ([ADR-0072](docs/adr/0072-remove-the-read-api-pages.md)); its endpoi
 | `GET /api/actors/{id}/related?limit=8` | The actors most often named in the same articles over the last 30 days |
 | `GET /api/actors/{id}/photo` | The actor's photo from Wikimedia Commons, served by Newsreel; its credit (author, licence, source) is in `/api/actors/{id}` under `photo` ([ADR-0065](docs/adr/0065-actor-photos-from-commons.md)). List entries carry `photo` too: its URL, or `null` ([ADR-0067](docs/adr/0067-read-api-hardening-for-the-front-end.md)) |
 | `GET /api/news/{id}` | One article |
+| `GET /api/actors/ids?page=0` | Every actor's id, 10,000 per page, most notable first, for the site's sitemap ([ADR-0073](docs/adr/0073-every-actor-id-for-the-sitemap.md)) |
 | `GET /api/status` | The search index's size and age |
 | `GET /health` | `200` when up, `503` when Cassandra is unreachable |
 

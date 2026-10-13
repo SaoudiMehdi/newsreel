@@ -189,4 +189,26 @@ class ActorSearchServiceTest {
         assertEquals(List.of("penelope", "cruz"), ActorSearchService.words("Penélope  Cruz!"));
         assertEquals(List.of("j", "t", "walsh"), ActorSearchService.words("J.T. Walsh"));
     }
+
+    @Test
+    void everyIdInPagesMostNotableFirst() {
+        // ADR-0073: the sitemap's list. 6 actors in pages of 4: two pages.
+        var first = search.ids(0, 4);
+        assertEquals(List.of("Q1", "Q3", "Q2", "Q4"), first.ids());
+        assertEquals(2, first.pages());
+        assertEquals(6, first.total());
+        assertEquals(Instant.parse("2026-10-08T06:00:00Z"), first.asOf());
+        assertEquals(List.of("Q5", "Q6"), search.ids(1, 4).ids());
+        // Past the end: empty, not an error.
+        assertEquals(List.of(), search.ids(2, 4).ids());
+        assertEquals(List.of(), search.ids(1_000_000, 10_000).ids());
+    }
+
+    @Test
+    void noIdsBeforeTheFirstBuild() {
+        var fresh = new ActorSearchService(store, Clock.systemUTC()).ids(0, 4);
+        assertEquals(List.of(), fresh.ids());
+        assertEquals(0, fresh.pages());
+        assertNull(fresh.asOf());
+    }
 }

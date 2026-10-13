@@ -122,6 +122,7 @@ feed into.
 | [0069](0069-profile-never-fails-on-its-photo.md) | A profile never fails because of its photo, and a failed cache build releases its waiters | **Accepted** — fixes 0067 (not edited) |
 | [0070](0070-news-actor-photos-and-trending-headlines.md) | Photos for the actors in the news feed, and a headline for each trending actor | **Accepted** — extends 0051, 0063 and 0067 (not edited) |
 | [0072](0072-remove-the-read-api-pages.md) | Remove the read API's own pages; newsreel-web is the website | **Accepted** — carries out 0068's removal of the old pages (0068 not edited) |
+| [0073](0073-every-actor-id-for-the-sitemap.md) | Every actor's id, a page at a time, for the site's sitemap | **Accepted** — extends 0050 (not edited) |
 
 ### Proposals and how they ended
 
