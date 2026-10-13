@@ -240,14 +240,23 @@ class CommonsPhotoSource implements PhotoSource {
     /** Tags that separate words (line breaks, blocks) become a space; others just go. */
     private static final Pattern BREAK_TAG = Pattern.compile("(?i)</?(br|p|div|li|ul|ol|tr|td|th|table)\\b[^>]*>");
     private static final Pattern TAG = Pattern.compile("<[^>]*>");
+    /**
+     * An element hidden with display:none, content included. Commons' {{Unknown|author}} gives
+     * "Unknown author&lt;span style="display: none;"&gt;Unknown author&lt;/span&gt;": kept, its text
+     * read "Unknown authorUnknown author".
+     */
+    private static final Pattern HIDDEN = Pattern.compile(
+            "(?is)<(\\w+)\\b[^>]*\\bstyle\\s*=\\s*([\"'])[^\"']*display\\s*:\\s*none[^\"']*\\2[^>]*>.*?</\\1\\s*>");
     private static final Pattern NUMERIC_ENTITY = Pattern.compile("&#(x?)([0-9a-fA-F]{1,6});");
 
     /**
      * Commons' metadata is HTML (an author is often a link): its text only, entities decoded,
-     * spaces collapsed. The front end must still treat it as text, never markup.
+     * spaces collapsed, and what a browser wouldn't show left out. The front end must still
+     * treat it as text, never markup.
      */
     static String plainText(String html) {
-        String text = TAG.matcher(BREAK_TAG.matcher(html).replaceAll(" ")).replaceAll("");
+        String visible = HIDDEN.matcher(html).replaceAll("");
+        String text = TAG.matcher(BREAK_TAG.matcher(visible).replaceAll(" ")).replaceAll("");
         Matcher m = NUMERIC_ENTITY.matcher(text);
         StringBuilder out = new StringBuilder();
         while (m.find()) {

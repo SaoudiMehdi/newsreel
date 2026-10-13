@@ -97,4 +97,15 @@ class CommonsPhotoSourceTest {
         assertEquals("Line one line two", CommonsPhotoSource.plainText("Line one<br/>line two"));
         assertEquals("bad code", CommonsPhotoSource.plainText("bad&#0;code"));
     }
+
+    @Test
+    void hiddenTextIsLeftOut() {
+        // Commons' {{Unknown|author}}, as it comes from extmetadata (File:Cliftonwebb.jpg).
+        assertEquals("Unknown author",
+                CommonsPhotoSource.plainText("Unknown author<span style=\"display: none;\">Unknown author</span>"));
+        assertEquals("Jane Doe",
+                CommonsPhotoSource.plainText("<a href=\"x\">Jane Doe</a><div class='h' style='DISPLAY:NONE'>id <b>42</b></div>"));
+        // Only hidden elements go: other styles keep their text.
+        assertEquals("Jane Doe", CommonsPhotoSource.plainText("<span style=\"color: red\">Jane Doe</span>"));
+    }
 }
