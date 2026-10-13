@@ -1,4 +1,5 @@
-# Local development stack (ADR-0021, as implemented by ADR-0034). Not a production setup.
+# The stack (ADR-0021, as implemented by ADR-0034). On its own, for local development; in
+# production, layered with docker-compose.prod.yml, which adds the website and Caddy (ADR-0071).
 #
 #   docker compose up -d --build                  the whole pipeline: infrastructure, schema,
 #                                                 first actor index, producer, actor consumer, news matcher,
