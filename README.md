@@ -125,7 +125,7 @@ public page ([ADR-0072](docs/adr/0072-remove-the-read-api-pages.md)); its endpoi
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first |
 | `GET /api/actors/{id}/related?limit=8` | The actors most often named in the same articles over the last 30 days |
 | `GET /api/actors/{id}/photo` | The actor's photo from Wikimedia Commons, served by Newsreel; its credit (author, licence, source) is in `/api/actors/{id}` under `photo` ([ADR-0065](docs/adr/0065-actor-photos-from-commons.md)). List entries carry `photo` too: its URL, or `null` ([ADR-0067](docs/adr/0067-read-api-hardening-for-the-front-end.md)) |
-| `GET /api/news/{id}` | One article |
+| `GET /api/news/{id}` | One article; its summary is the same 240-character standfirst as in lists, or none for a headline-only source (ADR-0075) |
 | `GET /api/actors/ids?page=0` | Every actor's id, 10,000 per page, most notable first, for the site's sitemap ([ADR-0073](docs/adr/0073-every-actor-id-for-the-sitemap.md)) |
 | `GET /api/status` | The search index's size and age |
 | `GET /health` | `200` when up, `503` when Cassandra is unreachable |
@@ -231,6 +231,14 @@ docker compose run --rm cassandra-backup restore /backups/newsreel-<time>.tar.gz
 **Backups stay on the same disk until you copy them elsewhere**, e.g. with a nightly
 `rclone` to object storage. Actors need no backup: `IndexSync --full` rebuilds them.
 
+### Removals, objections and wrong matches
+
+A person who objects to being listed, an article taken down, a story matched to the wrong
+person, a photo to remove: add a line to `exclusions/exclusions.txt` on the server. The read
+API applies it within 30 seconds, everywhere; the pipeline never brings it back
+([ADR-0075](docs/adr/0075-removals-and-publishers-text.md)). The format and the step-by-step
+procedure are in [`exclusions/README.md`](exclusions/README.md).
+
 ### Health and resources
 
 The pipeline services, the read API and the backup service have health checks
@@ -254,6 +262,8 @@ after it: `kafka.broker` becomes `KAFKA_BROKER`. The read API follows Spring's r
 | `index.syncTimeUtc` | `04:00` | Daily refresh time; `index.schedule=false` turns it off |
 | `index.maxRemovalPercent` | `5` | A refresh that would remove more of the index than this withholds the removals |
 | `news.feeds`, `news.pollMinutes` | 7 feeds, `15` | Feeds polled, and how often |
+| `news.headlineOnlySources` | `etonline.com` | Sources whose terms allow a headline and a link only: no summary is stored or shown. Set it for both the pipeline and the read API ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md)) |
+| `exclusions.file` (`EXCLUSIONS_FILE`) | unset | The removals, objections and wrong matches list; Compose mounts `exclusions/` (ADR-0075) |
 | `matcher.minIndexNames` | `10000` | `NewsMatcher` waits until its index holds this many names |
 | `metrics.port` | `9404` | Metrics endpoint of each pipeline service |
 | `search.refresh-interval` (`SEARCH_REFRESHINTERVAL`) | `PT15M` | How often the read API rebuilds its search index. Every minute instead while the actors are still loading (the index is empty, or grew by more than 1%) |

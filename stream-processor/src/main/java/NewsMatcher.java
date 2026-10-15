@@ -1,5 +1,6 @@
 import cassandra.CassandraConnector;
 import com.newsreel.common.config.AppConfig;
+import com.newsreel.common.config.ExclusionList;
 import com.newsreel.common.contract.Topics;
 import com.newsreel.common.metrics.MetricsServer;
 import com.newsreel.common.model.Article;
@@ -26,12 +27,15 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /**
  * Matches every NewsTopic article against the whole actor index and stores the matches
@@ -59,6 +63,11 @@ public class NewsMatcher implements Runnable {
     private static final int    CASSANDRA_PORT = AppConfig.getInt("cassandra.port",         9042);
     // A fresh ActorTopic is empty while IndexSync runs; don't match against a near-empty index.
     private static final int    MIN_INDEX_NAMES = AppConfig.getInt("matcher.minIndexNames", 10_000);
+    // ADR-0075: what the operator excluded, and the sources whose terms allow a headline and a link only
+    private static final ExclusionList EXCLUSIONS = ExclusionList.fromConfig();
+    private static final Set<String> HEADLINE_ONLY = Arrays.stream(
+            AppConfig.get("news.headlineOnlySources", "etonline.com").split(","))
+            .map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.toUnmodifiableSet());
 
     private volatile boolean running = true;
     private volatile CommitAfterWriteLoop loop;
@@ -125,7 +134,10 @@ public class NewsMatcher implements Runnable {
                 // the last word of the title and the first word of the summary.
                 Set<String> inTitle = index.match(article.title());
                 Set<String> inSummary = index.match(article.summary());
-                Map<String, Role> actors = RoleClassifier.classify(inTitle, inSummary, index);
+                Map<String, Role> actors = new LinkedHashMap<>(RoleClassifier.classify(inTitle, inSummary, index));
+                // ADR-0075: a taken-down article, an excluded person or a known wrong match is never linked
+                ExclusionList.Entries excluded = EXCLUSIONS.current();
+                actors.keySet().removeIf(id -> !excluded.links(article.id(), id));
                 if (actors.isEmpty()) {
                     Metrics.counter("pipeline.news.articles", "outcome", "unmatched").increment();
                     log.debug("No actor in: {}", article.title());
@@ -139,11 +151,13 @@ public class NewsMatcher implements Runnable {
                 Row stored = session.execute(storedPublishedAt.bind(article.id())).one();
                 String publishedAt = publishedAt(stored == null ? null : stored.getString("publishedAt"),
                                                  article, record.timestamp());
+                // ADR-0061: lists carry a short standfirst, so a feed card needs no second read.
+                // ADR-0075: it's also all that's kept of the publisher's text, everywhere; none for
+                // a headline-only source.
+                String standfirst = HEADLINE_ONLY.contains(article.source()) ? null : standfirst(article.summary());
                 // news first: once it's written, a replay or a re-published copy finds its time.
                 session.execute(insertNews.bind(article.id(), article.link(), article.title(),
-                                                article.summary(), article.source(), publishedAt));
-                // ADR-0061: lists carry a short standfirst, so a feed card needs no second read.
-                String standfirst = standfirst(article.summary());
+                                                standfirst, article.source(), publishedAt));
                 for (Map.Entry<String, Role> actor : actors.entrySet()) {
                     session.execute(insertNewsByActor.bind(actor.getKey(), publishedAt, article.id(),
                                                            article.title(), article.link(), article.source(),
@@ -187,7 +201,10 @@ public class NewsMatcher implements Runnable {
         return Instant.ofEpochMilli(recordTimestamp).truncatedTo(ChronoUnit.SECONDS).toString();
     }
 
-    /** Longest standfirst kept in the list tables; the full summary stays in {@code news}. */
+    /**
+     * Longest standfirst kept: in the list tables and in {@code news} (ADR-0075). The full
+     * summary is only read to match names, never stored.
+     */
     static final int MAX_STANDFIRST = 240;
 
     /**

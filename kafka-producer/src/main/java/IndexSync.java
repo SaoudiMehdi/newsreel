@@ -1,4 +1,5 @@
 import com.newsreel.common.config.AppConfig;
+import com.newsreel.common.config.ExclusionList;
 import com.newsreel.common.contract.Topics;
 import com.newsreel.common.model.Actor;
 import index.ActorIndexParser;
@@ -20,6 +21,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -81,7 +83,11 @@ public final class IndexSync {
      * @throws Exception on any failure: an unreachable or rejected query, ActorTopic unreadable, or failed sends
      */
     static Summary sync(boolean full) throws Exception {
-        List<Actor> fresh = fetch().actors();
+        // ADR-0075: a person who objected is left out, so the delta publishes their removal
+        // (a tombstone) and keeps them out of every later sync
+        Set<String> excluded = ExclusionList.fromConfig().current().actors();
+        List<Actor> fresh = fetch().actors().stream().filter(a -> !excluded.contains(a.getId())).toList();
+        if (!excluded.isEmpty()) log.info("{} people excluded at their request (exclusions file)", excluded.size());
         if (full) {
             publish(fresh, List.of());
             return new Summary(fresh.size(), 0, 0, 0);

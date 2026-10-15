@@ -29,3 +29,6 @@ backups/
 # them: kept local, not redistributed. Labels and links are published (eval/README.md).
 eval/data/cases/live.jsonl
 eval/data/runs/
+
+# ADR-0075: the server's exclusions list (the folder and its README are tracked)
+exclusions/exclusions.txt

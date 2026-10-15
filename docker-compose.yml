@@ -47,6 +47,10 @@ x-app: &app
   environment: &app-env
     KAFKA_BROKER: kafka:19092
     CASSANDRA_HOST: cassandra
+    # ADR-0075: removals, objections and wrong matches. The file may not exist (nothing excluded).
+    EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
+  volumes:
+    - ./exclusions:/config/exclusions:ro
 
 services:
 
@@ -242,6 +246,10 @@ services:
       DEADLETTERS_BOOTSTRAPSERVERS: kafka:19092
       # How often the in-memory search index is rebuilt from Cassandra (ADR-0050).
       SEARCH_REFRESHINTERVAL: ${SEARCH_REFRESHINTERVAL:-PT15M}
+      # ADR-0075: what is never shown; re-read within 30 s of an edit.
+      EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
+    volumes:
+      - ./exclusions:/config/exclusions:ro
     ports:
       - "127.0.0.1:8080:8080"
       # The operator port (ADR-0059): dead letters only. Never publish it beyond 127.0.0.1.

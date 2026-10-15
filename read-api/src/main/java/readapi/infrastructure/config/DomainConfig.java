@@ -1,9 +1,12 @@
 package readapi.infrastructure.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import readapi.domain.model.Exclusions;
 import readapi.domain.port.ActorReadStore;
 import readapi.domain.port.DeadLetterReader;
+import readapi.domain.port.ExcludingActorReadStore;
 import readapi.domain.port.PhotoSource;
 import readapi.domain.service.ActorSearchService;
 import readapi.domain.service.ActorService;
@@ -14,13 +17,32 @@ import readapi.domain.service.OnThisDayService;
 import readapi.domain.service.PhotoService;
 
 import java.time.Clock;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Wires the framework-free domain services into Spring. The domain stays plain Java; this is
- * the only place that knows both.
+ * the only place that knows both. Every service reads the store as the public may see it
+ * (ADR-0075): exclusions applied, publishers' summaries limited.
  */
 @Configuration
 public class DomainConfig {
+
+    private final Supplier<Exclusions> exclusions;
+    private final Set<String> headlineOnlySources;
+
+    DomainConfig(@Value("${exclusions.file:}") String exclusionsFile,
+                 @Value("${news.headlineOnlySources:etonline.com}") String headlineOnlySources) {
+        this.exclusions = new ExclusionsFile(exclusionsFile);
+        this.headlineOnlySources = Arrays.stream(headlineOnlySources.split(","))
+                .map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
+    }
+
+    private ActorReadStore shown(ActorReadStore store) {
+        return new ExcludingActorReadStore(store, exclusions, headlineOnlySources);
+    }
 
     /** "Today" is UTC, as everywhere in the pipeline; tests replace it with a fixed clock. */
     @Bean
@@ -30,22 +52,22 @@ public class DomainConfig {
 
     @Bean
     BornTodayService bornTodayService(ActorReadStore store, Clock clock) {
-        return new BornTodayService(store, clock);
+        return new BornTodayService(shown(store), clock);
     }
 
     @Bean
     ActorService actorService(ActorReadStore store, Clock clock) {
-        return new ActorService(store, clock);
+        return new ActorService(shown(store), clock);
     }
 
     @Bean
     ActorSearchService actorSearchService(ActorReadStore store, Clock clock) {
-        return new ActorSearchService(store, clock);
+        return new ActorSearchService(shown(store), clock);
     }
 
     @Bean
     NewsFeedService newsFeedService(ActorReadStore store, Clock clock) {
-        return new NewsFeedService(store, clock);
+        return new NewsFeedService(shown(store), clock);
     }
 
     @Bean
@@ -55,7 +77,7 @@ public class DomainConfig {
 
     @Bean
     PhotoService photoService(ActorReadStore store, PhotoSource source, Clock clock) {
-        return new PhotoService(store, source, clock);
+        return new PhotoService(shown(store), source, clock);
     }
 
     @Bean
