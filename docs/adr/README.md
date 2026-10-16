@@ -124,7 +124,8 @@ feed into.
 | [0072](0072-remove-the-read-api-pages.md) | Remove the read API's own pages; newsreel-web is the website | **Accepted** — carries out 0068's removal of the old pages (0068 not edited) |
 | [0073](0073-every-actor-id-for-the-sitemap.md) | Every actor's id, a page at a time, for the site's sitemap | **Accepted** — extends 0050 (not edited) |
 | [0074](0074-actors-by-their-description.md) | An actor is someone whose description is about acting | **Accepted** — narrows 0032's selection (not edited) |
-| [0075](0075-removals-and-publishers-text.md) | Removals that stay removed, and only a standfirst of publishers' text | **Accepted** — extends 0042 and 0061 (not edited) |
+| [0075](0075-removals-and-publishers-text.md) | Removals that stay removed, and only a standfirst of publishers' text | **Accepted** — extends 0042 and 0061 (not edited); completed by [0076](0076-removals-at-once-and-in-full.md) |
+| [0076](0076-removals-at-once-and-in-full.md) | Removals take effect at once and in full | **Accepted** — completes 0075 (not edited) |
 
 ### Proposals and how they ended
 
