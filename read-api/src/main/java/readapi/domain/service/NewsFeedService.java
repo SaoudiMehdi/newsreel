@@ -18,6 +18,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * The latest news across all actors, and who is trending (ADR-0051). Both read
@@ -40,6 +41,7 @@ public class NewsFeedService {
 
     private final ActorReadStore store;
     private final Clock clock;
+    private final Predicate<String> visible;
     /** Every actor ranked, per window length: a request's limit only cuts the list (ADR-0067). */
     private final SingleFlightCache<Integer, List<Trend>> trendingCache = new SingleFlightCache<>(TRENDING_CACHE);
     /** Who is named with whom, for every actor at once. */
@@ -80,8 +82,14 @@ public class NewsFeedService {
     }
 
     public NewsFeedService(ActorReadStore store, Clock clock) {
+        this(store, clock, id -> true);
+    }
+
+    /** {@code visible}: checked on every answer, so a removal applies before the caches expire (ADR-0075). */
+    public NewsFeedService(ActorReadStore store, Clock clock, Predicate<String> visible) {
         this.store = store;
         this.clock = clock;
+        this.visible = visible;
     }
 
     /**
@@ -107,7 +115,8 @@ public class NewsFeedService {
      */
     public List<Trend> trending(int days, int limit) {
         Instant now = Instant.now(clock);
-        return trendingCache.get(days, now, () -> rankAll(days, now)).stream().limit(limit).toList();
+        return trendingCache.get(days, now, () -> rankAll(days, now)).stream()
+                .filter(t -> visible.test(t.actorId())).limit(limit).toList();
     }
 
     /** Every actor in the window, ranked, each with their rank a day earlier. */
@@ -186,7 +195,9 @@ public class NewsFeedService {
      */
     public List<Related> related(String actorId, int limit) {
         Instant now = Instant.now(clock);
+        if (!visible.test(actorId)) return List.of();
         return relatedCache.get(true, now, () -> countTogether(now)).getOrDefault(actorId, Map.of()).entrySet().stream()
+                .filter(e -> visible.test(e.getKey()))
                 .map(e -> new Related(e.getKey(), e.getValue()))
                 .sorted(Comparator.comparingInt(Related::together).reversed().thenComparing(Related::actorId))
                 .limit(limit)

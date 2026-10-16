@@ -7,6 +7,7 @@ import readapi.domain.model.Exclusions;
 import readapi.domain.model.FeedItem;
 import readapi.domain.model.FeedItem.ActorRef;
 import readapi.domain.model.NewsLink;
+import readapi.domain.model.PageCursor;
 import readapi.domain.model.Role;
 
 import java.time.Instant;
@@ -90,6 +91,38 @@ class ExcludingActorReadStoreTest {
         assertEquals(List.of("Q2"), feed.get(0).actors().stream().map(ActorRef::id).toList());
         assertTrue(store.news("Q3", 10, null).isEmpty());
         assertTrue(store.findArticle(A).isEmpty());
+    }
+
+    @Test
+    void aPageThatLosesRowsIsFilledFromWhatFollows() {
+        // Four stories on one day, the newest taken down: a page of 2 must still hold 2, and the
+        // next page must start after the last one shown, so nothing is skipped.
+        String d = "d".repeat(64);
+        inner.feed.put(DAY, List.of(
+                new FeedItem(A, T.plusSeconds(30), "taken down", "https://x/a", "variety.com", List.of(new ActorRef("Q2", Role.SUBJECT))),
+                new FeedItem(B, T.plusSeconds(20), "b", "https://x/b", "variety.com", List.of(new ActorRef("Q2", Role.SUBJECT))),
+                new FeedItem(C, T.plusSeconds(10), "c", "https://x/c", "variety.com", List.of(new ActorRef("Q2", Role.SUBJECT))),
+                new FeedItem(d, T, "d", "https://x/d", "variety.com", List.of(new ActorRef("Q2", Role.SUBJECT)))));
+        exclude("article " + A);
+
+        List<FeedItem> first = store.newsOn(DAY, 2, null);
+        assertEquals(List.of(B, C), first.stream().map(FeedItem::newsId).toList());
+        FeedItem last = first.get(1);
+        assertEquals(List.of(d), store.newsOn(DAY, 2, PageCursor.after(last.publishedAt(), last.newsId()))
+                .stream().map(FeedItem::newsId).toList());
+
+        // An actor's news the same way: a wrong match removed doesn't end the list early
+        inner.news.put("Q2", List.of(
+                new NewsLink(A, T.plusSeconds(30), "a", "https://x/a", "variety.com", Role.SUBJECT),
+                new NewsLink(B, T.plusSeconds(20), "b", "https://x/b", "variety.com", Role.SUBJECT),
+                new NewsLink(C, T.plusSeconds(10), "c", "https://x/c", "variety.com", Role.SUBJECT)));
+        exclude("link " + A + " Q2");
+        assertEquals(List.of(B, C), store.news("Q2", 2, null).stream().map(NewsLink::newsId).toList());
+    }
+
+    @Test
+    void aByteOrderMarkDoesNotHideTheFirstLine() {
+        assertEquals(Set.of("Q1"), Exclusions.parse(List.of("﻿actor Q1")).actors());
     }
 
     @Test

@@ -28,7 +28,8 @@ public record Exclusions(Set<String> actors, Set<String> articles, Set<String> l
         Set<String> actors = new HashSet<>(), articles = new HashSet<>(), links = new HashSet<>(), photos = new HashSet<>();
         List<String> malformed = new java.util.ArrayList<>();
         for (String raw : lines) {
-            String line = raw.replaceFirst("#.*", "").strip();
+            // A byte-order mark (Windows editors add one) would hide the first line's keyword
+            String line = raw.replace("\uFEFF", "").replaceFirst("#.*", "").strip();
             if (line.isEmpty()) continue;
             String[] p = line.split("\\s+");
             String kind = p[0];

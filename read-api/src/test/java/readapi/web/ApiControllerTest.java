@@ -115,12 +115,12 @@ class ApiControllerTest {
     }
 
     @Test
-    void thePhotoIsServedWithAWeekOfCaching() throws Exception {
+    void thePhotoIsServedWithADayOfCaching() throws Exception {
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/photo"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("image/png"))
                 .andExpect(content().bytes(InMemoryPhotoSource.PNG))
-                .andExpect(header().string("Cache-Control", "max-age=604800, public"))
+                .andExpect(header().string("Cache-Control", "max-age=86400, public"))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"));
         mvc.perform(get("/api/actors/Q100000003/photo"))
                 .andExpect(status().isNotFound())

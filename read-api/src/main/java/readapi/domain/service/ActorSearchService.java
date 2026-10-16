@@ -15,6 +15,7 @@ import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -38,11 +39,18 @@ public class ActorSearchService {
 
     private final ActorReadStore store;
     private final Clock clock;
+    // ADR-0075: checked on every query, so a removal applies before the next rebuild
+    private final Predicate<String> visible;
     private volatile Index index = Index.EMPTY;
 
     public ActorSearchService(ActorReadStore store, Clock clock) {
+        this(store, clock, id -> true);
+    }
+
+    public ActorSearchService(ActorReadStore store, Clock clock, Predicate<String> visible) {
         this.store = store;
         this.clock = clock;
+        this.visible = visible;
     }
 
     /** Rebuilds the index from the store; the previous one serves queries until the new one is ready. */
@@ -52,7 +60,9 @@ public class ActorSearchService {
 
     /** At most {@code limit} actors matching {@code query}, most notable first; none for a too-short query. */
     public SearchResult search(String query, int limit) {
-        return index.search(words(query), limit);
+        SearchResult found = index.search(words(query), limit);
+        List<Actor> shown = found.actors().stream().filter(a -> visible.test(a.id())).toList();
+        return shown.size() == found.actors().size() ? found : new SearchResult(shown, found.approximate());
     }
 
     /**
@@ -135,7 +145,7 @@ public class ActorSearchService {
      * trending) show names (ADR-0051). Always the current name, refreshed with the index.
      */
     public Actor byId(String id) {
-        return index.byId.get(id);
+        return visible.test(id) ? index.byId.get(id) : null;
     }
 
     /**
@@ -143,7 +153,7 @@ public class ActorSearchService {
      * dates are already in the index, so "on this day" needs no table of its own.
      */
     public List<Actor> diedOn(MonthDay day) {
-        return index.byDeathDay.getOrDefault(day, List.of());
+        return index.byDeathDay.getOrDefault(day, List.of()).stream().filter(a -> visible.test(a.id())).toList();
     }
 
     /**
@@ -156,7 +166,10 @@ public class ActorSearchService {
         int total = current.actors.length;
         long from = (long) page * size;
         List<String> ids = new ArrayList<>();
-        for (long i = from; i < Math.min(total, from + size); i++) ids.add(current.actors[(int) i].id());
+        for (long i = from; i < Math.min(total, from + size); i++) {
+            String id = current.actors[(int) i].id();
+            if (visible.test(id)) ids.add(id);
+        }
         return new ActorIdPage(ids, page, (total + size - 1) / size, total, current.builtAt);
     }
 

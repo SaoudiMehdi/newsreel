@@ -14,6 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -27,8 +30,9 @@ import java.util.function.Supplier;
  *       ({@value #MAX_SUMMARY} characters), whatever older rows hold, and none at all for the
  *       sources whose terms allow headlines and links only.</li>
  * </ul>
- * Reads stay the same partition reads; filtering only drops rows, so a page can come back a
- * little short, which every list already handles.
+ * Reads stay the same partition reads. A page that loses rows to the rules is filled up by
+ * reading on from where it stopped, so a removal never ends a page, a day or an actor's news
+ * early ({@link #filled}).
  */
 public final class ExcludingActorReadStore implements ActorReadStore {
 
@@ -72,7 +76,9 @@ public final class ExcludingActorReadStore implements ActorReadStore {
     public List<NewsLink> news(String actorId, int limit, PageCursor before) {
         Exclusions x = exclusions.get();
         if (x.actors().contains(actorId)) return List.of();
-        return links(actorId, store.news(actorId, limit, before), x);
+        return filled(limit, before, (n, cursor) -> store.news(actorId, n, cursor),
+                l -> x.shows(l.newsId(), actorId) ? shown(l) : null,
+                l -> l.publishedAt() == null ? null : PageCursor.after(l.publishedAt(), l.newsId()));
     }
 
     @Override
@@ -85,14 +91,42 @@ public final class ExcludingActorReadStore implements ActorReadStore {
     @Override
     public List<FeedItem> newsOn(LocalDate day, int limit, PageCursor before) {
         Exclusions x = exclusions.get();
-        return store.newsOn(day, limit, before).stream()
-                .filter(item -> !x.articles().contains(item.newsId()))
-                .map(item -> new FeedItem(item.newsId(), item.publishedAt(), item.title(), item.link(), item.source(),
-                        item.actors().stream().filter(ref -> x.shows(item.newsId(), ref.id())).toList(),
-                        summary(item.summary(), item.source())))
-                // An article left with nobody to show it for is no longer about our actors
-                .filter(item -> !item.actors().isEmpty())
-                .toList();
+        return filled(limit, before, (n, cursor) -> store.newsOn(day, n, cursor), item -> {
+            if (x.articles().contains(item.newsId())) return null;
+            List<FeedItem.ActorRef> refs = item.actors().stream().filter(ref -> x.shows(item.newsId(), ref.id())).toList();
+            // An article left with nobody to show it for is no longer about our actors
+            if (refs.isEmpty()) return null;
+            return new FeedItem(item.newsId(), item.publishedAt(), item.title(), item.link(), item.source(), refs,
+                    summary(item.summary(), item.source()));
+        }, item -> PageCursor.after(item.publishedAt(), item.newsId()));
+    }
+
+    /** Most extra reads to fill one page: a page with many removals in a row comes back short instead. */
+    static final int MAX_READS = 5;
+
+    /**
+     * A page of rows that survive the rules, read again after the last raw row while removed rows
+     * leave it short: otherwise a removal would end the page early, and the services, which take
+     * a short page as the end of a day or of an actor's news, would skip what follows.
+     *
+     * @param keep the row as shown, or null to drop it
+     * @param next the cursor after a raw row, or null when it can't be paged past
+     */
+    private static <T> List<T> filled(int limit, PageCursor before, BiFunction<Integer, PageCursor, List<T>> read,
+                                      Function<T, T> keep, Function<T, PageCursor> next) {
+        List<T> out = new ArrayList<>();
+        PageCursor cursor = before;
+        for (int reads = 0; reads < MAX_READS && out.size() < limit; reads++) {
+            List<T> raw = read.apply(limit, cursor);
+            for (T row : raw) {
+                T shown = keep.apply(row);
+                if (shown != null && out.size() < limit) out.add(shown);
+            }
+            if (raw.size() < limit) break;   // the source has no more
+            cursor = next.apply(raw.get(raw.size() - 1));
+            if (cursor == null) break;
+        }
+        return out;
     }
 
     @Override
@@ -106,11 +140,12 @@ public final class ExcludingActorReadStore implements ActorReadStore {
     }
 
     private List<NewsLink> links(String actorId, List<NewsLink> links, Exclusions x) {
-        return links.stream()
-                .filter(l -> x.shows(l.newsId(), actorId))
-                .map(l -> new NewsLink(l.newsId(), l.publishedAt(), l.title(), l.link(), l.source(), l.role(),
-                        summary(l.summary(), l.source())))
-                .toList();
+        return links.stream().filter(l -> x.shows(l.newsId(), actorId)).map(this::shown).toList();
+    }
+
+    private NewsLink shown(NewsLink l) {
+        return new NewsLink(l.newsId(), l.publishedAt(), l.title(), l.link(), l.source(), l.role(),
+                summary(l.summary(), l.source()));
     }
 
     private static Actor withoutExcludedPhoto(Actor a, Exclusions x) {

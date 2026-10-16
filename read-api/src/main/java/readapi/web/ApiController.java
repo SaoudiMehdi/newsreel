@@ -158,7 +158,8 @@ class ApiController {
 
     /**
      * The actor's photo, from Wikimedia Commons via this server (ADR-0065); 404 if there's none.
-     * Its credit is in the actor's profile, and must be shown with it. Browsers keep it a week.
+     * Its credit is in the actor's profile, and must be shown with it. Browsers keep it a day:
+     * a photo removed at someone's request (ADR-0075) leaves their cache within a day.
      */
     @GetMapping("/actors/{id}/photo")
     ResponseEntity<byte[]> photo(@PathVariable String id) {
@@ -167,7 +168,7 @@ class ApiController {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "No photo for " + id));
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(image.contentType()))
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic())
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePublic())
                 .body(image.bytes());
     }
 

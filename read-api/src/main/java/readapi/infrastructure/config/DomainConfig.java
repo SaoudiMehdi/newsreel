@@ -40,6 +40,11 @@ public class DomainConfig {
                 .map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
     }
 
+    /** An actor who isn't excluded: checked on every answer, ahead of the indexes' and caches' rebuilds. */
+    private boolean visible(String actorId) {
+        return !exclusions.get().actors().contains(actorId);
+    }
+
     private ActorReadStore shown(ActorReadStore store) {
         return new ExcludingActorReadStore(store, exclusions, headlineOnlySources);
     }
@@ -62,12 +67,12 @@ public class DomainConfig {
 
     @Bean
     ActorSearchService actorSearchService(ActorReadStore store, Clock clock) {
-        return new ActorSearchService(shown(store), clock);
+        return new ActorSearchService(shown(store), clock, this::visible);
     }
 
     @Bean
     NewsFeedService newsFeedService(ActorReadStore store, Clock clock) {
-        return new NewsFeedService(shown(store), clock);
+        return new NewsFeedService(shown(store), clock, this::visible);
     }
 
     @Bean

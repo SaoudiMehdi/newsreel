@@ -211,4 +211,16 @@ class ActorSearchServiceTest {
         assertEquals(0, fresh.pages());
         assertNull(fresh.asOf());
     }
+
+    @Test
+    void aHiddenActorIsGoneFromEveryAnswerBeforeTheNextRebuild() {
+        // ADR-0075: the visibility rule is checked on every query, not at the next refresh
+        java.util.Set<String> hidden = new java.util.HashSet<>();
+        ActorSearchService shown = new ActorSearchService(store, Clock.systemUTC(), id -> !hidden.contains(id));
+        shown.refresh();
+        hidden.add("Q1");
+        assertEquals(List.of("Q2", "Q4", "Q6"), shown.search("ann", 10).actors().stream().map(Actor::id).toList());
+        assertNull(shown.byId("Q1"));
+        assertFalse(shown.ids(0, 10).ids().contains("Q1"));
+    }
 }
