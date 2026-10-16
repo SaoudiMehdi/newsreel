@@ -112,6 +112,10 @@ services:
         # with --alter too, so an existing topic created before this is converted.
         /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:19092 --alter \
           --entity-type topics --entity-name ActorTopic --add-config cleanup.policy=compact
+        # NewsTopic carries the feeds' full summaries, which are never stored (ADR-0075): keep
+        # them 2 days, enough to replay after an outage, not Kafka's default 7 (ADR-0076).
+        /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:19092 --alter \
+          --entity-type topics --entity-name NewsTopic --add-config retention.ms=172800000
         # Records a consumer can never process, with why (ADR-0044). One partition (they're
         # rare), kept 30 days so there's time to notice, fix and replay them.
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists \
