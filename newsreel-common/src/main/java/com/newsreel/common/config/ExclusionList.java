@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 public final class ExclusionList {
 
     public static final int CHECK_SECONDS = 30;
+    private static final System.Logger LOG = System.getLogger(ExclusionList.class.getName());
     private static final Pattern ACTOR_ID = Pattern.compile("Q\\d{1,12}");
     private static final Pattern NEWS_ID = Pattern.compile("[0-9a-f]{64}");
 
@@ -37,7 +38,8 @@ public final class ExclusionList {
         public static Entries parse(List<String> lines) {
             Set<String> actors = new HashSet<>(), articles = new HashSet<>(), links = new HashSet<>();
             for (String raw : lines) {
-                String[] p = raw.replaceFirst("#.*", "").strip().split("\\s+");
+                // A byte-order mark (Windows editors add one) would hide the first line's keyword
+                String[] p = raw.replace("\uFEFF", "").replaceFirst("#.*", "").strip().split("\\s+");
                 if (p.length == 2 && p[0].equals("actor") && ACTOR_ID.matcher(p[1]).matches()) actors.add(p[1]);
                 else if (p.length == 2 && p[0].equals("article") && NEWS_ID.matcher(p[1]).matches()) articles.add(p[1]);
                 else if (p.length == 3 && p[0].equals("link") && NEWS_ID.matcher(p[1]).matches()
@@ -84,13 +86,19 @@ public final class ExclusionList {
 
     private synchronized void reloadIfChanged() {
         try {
-            if (!Files.exists(path)) return;   // keep the last list
+            if (!Files.exists(path)) {
+                if (modified == null) LOG.log(System.Logger.Level.WARNING, "No exclusions file at {0}: nothing excluded", path);
+                modified = Instant.EPOCH;   // warned once
+                return;   // keep the last list
+            }
             Instant m = Files.getLastModifiedTime(path).toInstant();
             if (m.equals(modified)) return;
             current = Entries.parse(Files.readAllLines(path));
             modified = m;
+            LOG.log(System.Logger.Level.INFO, "Exclusions loaded from {0}: {1} people, {2} articles, {3} links",
+                    path, current.actors().size(), current.articles().size(), current.links().size());
         } catch (IOException e) {
-            // keep the last list; the read API logs a broken file
+            LOG.log(System.Logger.Level.ERROR, "Exclusions file {0} can't be read, keeping the last list: {1}", path, e);
         }
     }
 }

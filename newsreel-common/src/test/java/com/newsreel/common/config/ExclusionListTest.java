@@ -55,4 +55,9 @@ public class ExclusionListTest {
             Files.deleteIfExists(file);
         }
     }
+
+    @Test
+    public void aByteOrderMarkDoesNotHideTheFirstLine() {
+        assertEquals(Set.of("Q1"), ExclusionList.Entries.parse(List.of("\uFEFFactor Q1")).actors());
+    }
 }

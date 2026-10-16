@@ -88,20 +88,25 @@ public final class IndexSync {
         Set<String> excluded = ExclusionList.fromConfig().current().actors();
         List<Actor> fresh = fetch().actors().stream().filter(a -> !excluded.contains(a.getId())).toList();
         if (!excluded.isEmpty()) log.info("{} people excluded at their request (exclusions file)", excluded.size());
+        Map<String, Long> current = full ? Map.of() : readCurrentIndex();
+        // People who objected and are still in the index: removed every time, whatever the guard
+        // says, since the guard is for a broken query, not for removals someone asked for
+        List<String> objected = current.keySet().stream().filter(excluded::contains).sorted().toList();
         if (full) {
-            publish(fresh, List.of());
-            return new Summary(fresh.size(), 0, 0, 0);
+            publish(fresh, objected);
+            return new Summary(fresh.size(), objected.size(), 0, 0);
         }
-        Map<String, Long> current = readCurrentIndex();
         IndexDelta.Result delta = IndexDelta.compute(current, fresh, MAX_REMOVAL_PERCENT / 100.0);
         if (delta.removalsWithheld() > 0) {
             log.error("{} of {} actors would leave the index at once (limit {}%): withholding the removals as "
-                    + "suspicious. Publishing additions and changes only. Check the query, then run IndexSync --full "
-                    + "or raise index.maxRemovalPercent if this is real.",
+                    + "suspicious, except people who objected. Publishing additions and changes only. Check the "
+                    + "query; if the removals are real, run IndexSync once with INDEX_MAXREMOVALPERCENT raised.",
                     delta.removalsWithheld(), current.size(), MAX_REMOVAL_PERCENT);
         }
-        publish(delta.upserts(), delta.removals());
-        return new Summary(delta.upserts().size(), delta.removals().size(), delta.unchanged(), delta.removalsWithheld());
+        List<String> removals = new java.util.ArrayList<>(delta.removals());
+        objected.stream().filter(id -> !removals.contains(id)).forEach(removals::add);
+        publish(delta.upserts(), removals);
+        return new Summary(delta.upserts().size(), removals.size(), delta.unchanged(), delta.removalsWithheld());
     }
 
     static Summary sync() throws Exception {

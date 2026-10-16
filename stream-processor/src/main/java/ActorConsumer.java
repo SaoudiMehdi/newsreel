@@ -1,6 +1,7 @@
 import cassandra.BirthdayKey;
 import cassandra.CassandraConnector;
 import com.newsreel.common.config.AppConfig;
+import com.newsreel.common.config.ExclusionList;
 import com.newsreel.common.contract.Topics;
 import com.newsreel.common.metrics.MetricsServer;
 import com.newsreel.common.model.Actor;
@@ -41,7 +42,9 @@ import java.util.Properties;
  * a new key, so the previous row is deleted first (see {@link BirthdayKey}).
  *
  * A tombstone (null value) means the actor left the index (ADR-0042): its birthday row and
- * its {@code actors} row are deleted. Its past news is kept.
+ * its {@code actors} row are deleted. Its past news is kept, except for a person in the
+ * exclusions file (ADR-0075): their news links are deleted too, and any record about them
+ * is treated as a tombstone.
  */
 public class ActorConsumer implements Runnable {
 
@@ -52,6 +55,7 @@ public class ActorConsumer implements Runnable {
     private static final String GROUP_ID       = AppConfig.get("kafka.consumer.group.actor",  "newsreel-actor-consumer");
     private static final String CASSANDRA_HOST = AppConfig.get("cassandra.host",              "localhost");
     private static final int    CASSANDRA_PORT = AppConfig.getInt("cassandra.port",           9042);
+    private static final ExclusionList EXCLUSIONS = ExclusionList.fromConfig();
 
     private volatile boolean running = true;
     private volatile CommitAfterWriteLoop loop;
@@ -99,12 +103,20 @@ public class ActorConsumer implements Runnable {
             PreparedStatement deleteActor = session.prepare(
                 "DELETE FROM " + ks + ".actors WHERE idActor = ?");
 
+            PreparedStatement deleteNewsByActor = session.prepare(
+                "DELETE FROM " + ks + ".news_by_actor WHERE idActor = ?");
+
             loop = new CommitAfterWriteLoop("ActorConsumer", consumer, record -> {
-                if (record.value() == null) {
+                // ADR-0075: a person who objected is removed whatever the record says, so a
+                // replay of an old record can't write them back
+                boolean excluded = record.key() != null && EXCLUSIONS.current().actors().contains(record.key());
+                if (record.value() == null || excluded) {
                     // Tombstone: the actor left the index (ADR-0042). Delete the birthday row
                     // first and the actors row last, so a crash midway replays and still finds
-                    // the birthday key. Their news in news_by_actor is kept as history.
+                    // the birthday key. Their news in news_by_actor is kept as history, except
+                    // for a person who objected: their links go too.
                     if (record.key() == null) return;
+                    if (excluded) session.execute(deleteNewsByActor.bind(record.key()));
                     Row previous = session.execute(previousActor.bind(record.key())).one();
                     if (previous != null) {
                         BirthdayKey key = BirthdayKey.of(record.key(), previous.getString("birthDate"),
@@ -115,7 +127,8 @@ public class ActorConsumer implements Runnable {
                         session.execute(deleteActor.bind(record.key()));
                     }
                     Metrics.counter("pipeline.actors.removed").increment();
-                    log.info("Actor removed from the index: {}", record.key());
+                    log.info(excluded ? "Actor removed at their request, with their news links: {}"
+                                      : "Actor removed from the index: {}", record.key());
                     return;
                 }
                 Actor actor = Actor.fromJson(record.value());

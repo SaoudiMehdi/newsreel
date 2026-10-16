@@ -236,7 +236,7 @@ docker compose run --rm cassandra-backup restore /backups/newsreel-<time>.tar.gz
 A person who objects to being listed, an article taken down, a story matched to the wrong
 person, a photo to remove: add a line to `exclusions/exclusions.txt` on the server. The read
 API applies it within 30 seconds, everywhere; the pipeline never brings it back
-([ADR-0075](docs/adr/0075-removals-and-publishers-text.md)). The format and the step-by-step
+([ADR-0075](docs/adr/0075-removals-and-publishers-text.md), [ADR-0076](docs/adr/0076-removals-at-once-and-in-full.md)). The format and the step-by-step
 procedure are in [`exclusions/README.md`](exclusions/README.md).
 
 ### Health and resources
