@@ -44,7 +44,7 @@ public final class FeedPoller implements Runnable {
             "https://screenrant.com/feed/",
             "https://www.etonline.com/news/rss");
     private static final String USER_AGENT =
-            "Newsreel FeedPoller (personal, non-commercial; https://github.com/SaoudiMehdi/newsreel)";
+            "Newsreel FeedPoller (+https://github.com/SaoudiMehdi/newsreel)";
 
     private final List<String> feeds = Arrays.stream(AppConfig.get("news.feeds", DEFAULT_FEEDS).split(","))
             .map(String::trim).filter(s -> !s.isEmpty()).toList();

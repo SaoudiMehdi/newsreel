@@ -44,7 +44,7 @@ public final class CaseCollector {
 
     private static final String QLEVER = "https://qlever.dev/api/wikidata";
     private static final String USER_AGENT =
-            "Newsreel eval CaseCollector (personal, non-commercial; ADR-0038 phase 0)";
+            "Newsreel eval CaseCollector (+https://github.com/SaoudiMehdi/newsreel; ADR-0038 phase 0)";
     private static final List<String> FEEDS = List.of(
             "https://variety.com/feed/",
             "https://deadline.com/feed/",

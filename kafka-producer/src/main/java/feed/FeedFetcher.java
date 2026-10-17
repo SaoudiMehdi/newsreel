@@ -115,8 +115,8 @@ public final class FeedFetcher {
     /**
      * The site's robots.txt rules for this crawler, read at most once a day per site. No
      * robots.txt (a 4xx) allows everything; a robots.txt that can't be read (5xx, network)
-     * keeps the last rules known, or allows the feed if there are none yet, and is retried at
-     * the next poll.
+     * keeps the last rules known, or disallows everything if there are none yet (RFC 9309
+     * 2.3.1.4), and is retried at the next poll.
      */
     private RobotsTxt robotsFor(URI feed) throws InterruptedException {
         String site = feed.getScheme() + "://" + feed.getRawAuthority();
@@ -130,12 +130,12 @@ public final class FeedFetcher {
             } else if (response.statusCode() / 100 == 4) {
                 rules = RobotsTxt.ALLOW_ALL;
             } else {
-                return known != null ? known.rules() : RobotsTxt.ALLOW_ALL;
+                return known != null ? known.rules() : RobotsTxt.DISALLOW_ALL;
             }
             robots.put(site, new Robots(rules, Instant.now()));
             return rules;
         } catch (IOException e) {
-            return known != null ? known.rules() : RobotsTxt.ALLOW_ALL;
+            return known != null ? known.rules() : RobotsTxt.DISALLOW_ALL;
         }
     }
 

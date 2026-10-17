@@ -28,6 +28,7 @@ public class FeedFetcherTest {
     private HttpServer server;
     private final List<String> ifNoneMatch = new ArrayList<>();
     private volatile String robots;   // null: no robots.txt (404)
+    private volatile int robotsStatus;   // when set, robots.txt answers this instead
     private final AtomicInteger robotsReads = new AtomicInteger();
 
     @Before
@@ -73,6 +74,11 @@ public class FeedFetcherTest {
         });
         server.createContext("/robots.txt", exchange -> {
             robotsReads.incrementAndGet();
+            if (robotsStatus != 0) {
+                exchange.sendResponseHeaders(robotsStatus, -1);
+                exchange.close();
+                return;
+            }
             byte[] body = robots == null ? null : robots.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(body == null ? 404 : 200, body == null ? -1 : body.length);
             if (body != null) {
@@ -196,6 +202,19 @@ public class FeedFetcherTest {
         FeedFetcher fetcher = new FeedFetcher("Newsreel/1.0 (test)", Duration.ofSeconds(5));
 
         assertArrayEquals(BODY, fetcher.fetch(url("/feed")).orElseThrow());
+    }
+
+    @Test
+    public void aRobotsTxtThatCantBeReadDisallowsTheFeed() throws Exception {
+        // RFC 9309 2.3.1.4: a 5xx means "disallow all" until it can be read
+        robotsStatus = 503;
+        try {
+            new FeedFetcher("Newsreel/1.0 (test)", Duration.ofSeconds(5)).fetch(url("/feed"));
+            fail("fetched a feed while its site's robots.txt answered 503");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("disallows"));
+        }
+        assertTrue("the feed was never asked", ifNoneMatch.isEmpty());
     }
 
     @Test

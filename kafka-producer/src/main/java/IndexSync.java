@@ -49,7 +49,7 @@ public final class IndexSync {
     private static final int    MAX_REMOVAL_PERCENT = AppConfig.getInt("index.maxRemovalPercent", 5);
     private static final String BROKER         = AppConfig.get("kafka.broker", "localhost:9092");
     private static final String USER_AGENT =
-            "Newsreel IndexSync (personal, non-commercial; https://github.com/SaoudiMehdi/newsreel)";
+            "Newsreel IndexSync (+https://github.com/SaoudiMehdi/newsreel)";
 
     /** What one sync published. */
     record Summary(int published, int removed, int unchanged, int removalsWithheld) {

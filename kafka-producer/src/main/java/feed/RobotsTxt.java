@@ -17,6 +17,9 @@ public final class RobotsTxt {
     /** No robots.txt (a 4xx): everything is allowed. */
     public static final RobotsTxt ALLOW_ALL = new RobotsTxt(List.of());
 
+    /** A robots.txt that can't be read (a 5xx, the network): nothing is allowed (RFC 9309 2.3.1.4). */
+    public static final RobotsTxt DISALLOW_ALL = new RobotsTxt(List.of(new Rule(false, "/", Pattern.compile(Pattern.quote("/")))));
+
     private record Rule(boolean allow, String path, Pattern pattern) {}
 
     private final List<Rule> rules;
