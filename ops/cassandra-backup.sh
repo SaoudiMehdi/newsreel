@@ -6,7 +6,8 @@
 # Runs in the cassandra image, for its cqlsh:
 #   cassandra-backup.sh          wait for BACKUP_TIMEUTC every day, then back up
 #   cassandra-backup.sh now      back up once and exit
-#   cassandra-backup.sh restore <archive>   load an archive back (idempotent upserts)
+#   cassandra-backup.sh restore <archive>   load an archive back (idempotent upserts, each row
+#                                           with the TTL it has left; removals re-applied)
 #
 # Each backup is one newsreel-<UTC time>.tar.gz in BACKUP_DIR, holding one CSV per table;
 # archives older than BACKUP_KEEP_DAYS are deleted. Copy BACKUP_DIR off the host to survive
@@ -20,6 +21,8 @@
 #   backup_last_size_bytes        the newest archive's size
 #   backup_archives               archives kept
 #   backup_process_start_seconds  when daily mode started
+#   offsite_last_success_seconds  the last off-site copy (ops/offsite-copy.sh), 0 if none
+#   offsite_last_failure_seconds  the last failed off-site copy, 0 if none
 set -euo pipefail
 
 HOST=${CASSANDRA_HOST:-cassandra}
@@ -75,12 +78,16 @@ def metrics():
     archives = [s for s in map(stat, glob.glob(os.path.join(DIR, "newsreel-*.tar.gz"))) if s]
     newest = max(archives, key=lambda s: s.st_mtime, default=None)
     failure = stat(os.path.join(DIR, ".last-failure"))
+    offsite = stat(os.path.join(DIR, ".last-offsite"))   # ops/offsite-copy.sh
+    offsite_failure = stat(os.path.join(DIR, ".last-offsite-failure"))
     values = [
         ("backup_last_success_seconds", "Time of the newest backup archive, 0 if none", newest.st_mtime if newest else 0),
         ("backup_last_failure_seconds", "Time of the last failed backup, 0 if none", failure.st_mtime if failure else 0),
         ("backup_last_size_bytes", "Size of the newest backup archive", newest.st_size if newest else 0),
         ("backup_archives", "Backup archives kept", len(archives)),
         ("backup_process_start_seconds", "When the daily backup loop started", STARTED),
+        ("offsite_last_success_seconds", "Time of the last off-site copy, 0 if none", offsite.st_mtime if offsite else 0),
+        ("offsite_last_failure_seconds", "Time of the last failed off-site copy, 0 if none", offsite_failure.st_mtime if offsite_failure else 0),
     ]
     return "".join(f"# HELP {n} {h}\n# TYPE {n} gauge\n{n} {v}\n" for n, h, v in values)
 
@@ -103,14 +110,68 @@ ThreadingHTTPServer(("", PORT), Handler).serve_forever()
 PY
 }
 
+# Writes each archived row back with the TTL it has left (ADR-0077: news expires two years
+# after publication). COPY FROM would write rows with no TTL, so a restored archive would never
+# expire. Rows already past the retention aren't restored, and the exclusions file is applied
+# again (ADR-0075): a restore never brings back a story or a person that was removed.
 restore() {
   local archive=$1 tmp
   tmp=$(mktemp -d)
-  trap "rm -rf '$tmp'" EXIT   # also when a COPY fails
+  trap "rm -rf '$tmp'" EXIT   # also when a step fails
   tar -xzf "$archive" -C "$tmp"
-  for t in "${TABLES[@]}"; do
-    cql "COPY $KS.$t FROM '$tmp/$t.csv' WITH HEADER = TRUE" > /dev/null
-  done
+  python3 - "$tmp" "$KS" "${NEWS_RETENTIONDAYS:-730}" "${EXCLUSIONS_FILE:-}" "${TABLES[@]}" > "$tmp/restore.cql" <<'PY'
+import csv, os, sys
+from datetime import datetime, timedelta, timezone
+
+tmp, ks, days, exclusions_file, tables = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5:]
+now, retention = datetime.now(timezone.utc), timedelta(days=days)
+actors, articles, links = set(), set(), set()
+if exclusions_file and os.path.exists(exclusions_file):
+    with open(exclusions_file, encoding="utf-8-sig", errors="replace") as f:
+        for line in f:
+            words = line.split("#", 1)[0].split()
+            if len(words) == 2 and words[0] == "actor": actors.add(words[1])
+            elif len(words) == 2 and words[0] == "article": articles.add(words[1])
+            elif len(words) == 3 and words[0] == "link": links.add((words[1], words[2]))
+
+def ttl(published):
+    try:
+        at = datetime.fromisoformat(published.replace("Z", "+00:00"))
+    except ValueError:
+        return int(retention.total_seconds())   # unreadable: the whole retention, as NewsMatcher does
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    if at > now:
+        return int(retention.total_seconds())
+    return int((at + retention - now).total_seconds())
+
+def excluded(table, row):
+    news = row.get("id") if table == "news" else row.get("newsid")
+    if news in articles:
+        return True
+    if table == "news_by_actor":
+        return row.get("idactor") in actors or (news, row.get("idactor")) in links
+    return False
+
+def literal(value):
+    return "null" if value == "" else "'" + value.replace("'", "''") + "'"
+
+csv.field_size_limit(10_000_000)
+kept = skipped = 0
+for table in tables:
+    with open(os.path.join(tmp, table + ".csv"), newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            left = ttl(row.get("publishedat", ""))
+            if left <= 0 or excluded(table, row):
+                skipped += 1
+                continue
+            columns = ", ".join(row)
+            values = ", ".join(literal(v) for v in row.values())
+            print(f"INSERT INTO {ks}.{table} ({columns}) VALUES ({values}) USING TTL {left};")
+            kept += 1
+print(f"-- {kept} rows restored, {skipped} expired or removed", file=sys.stderr)
+PY
+  cqlsh "$HOST" --request-timeout=300 -f "$tmp/restore.cql" > /dev/null
   rm -rf "$tmp"
   echo "Restored: $archive"
 }

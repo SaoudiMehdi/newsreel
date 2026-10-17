@@ -49,6 +49,10 @@ x-app: &app
     CASSANDRA_HOST: cassandra
     # ADR-0075: removals, objections and wrong matches. The file may not exist (nothing excluded).
     EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
+    # Sources shown as a headline and a link only (ADR-0075): one setting for the pipeline and
+    # the read API, so what is stored and what is served agree. Add Collider and Screen Rant
+    # (Valnet) here before ads unless they give permission.
+    NEWS_HEADLINEONLYSOURCES: ${NEWS_HEADLINEONLYSOURCES:-etonline.com}
   volumes:
     - ./exclusions:/config/exclusions:ro
 
@@ -252,6 +256,7 @@ services:
       SEARCH_REFRESHINTERVAL: ${SEARCH_REFRESHINTERVAL:-PT15M}
       # ADR-0075: what is never shown; re-read within 30 s of an edit.
       EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
+      NEWS_HEADLINEONLYSOURCES: ${NEWS_HEADLINEONLYSOURCES:-etonline.com}
       # ADR-0077: published replies, one file per person (replies/README.md); re-read within 30 s.
       REPLIES_DIR: /config/replies
     volumes:
@@ -284,9 +289,13 @@ services:
       CASSANDRA_KEYSPACE: newsreel
       BACKUP_TIMEUTC: ${BACKUP_TIMEUTC:-03:00}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      # A restore gives each row the TTL it has left and leaves out what was removed (ADR-0077)
+      NEWS_RETENTIONDAYS: ${NEWS_RETENTIONDAYS:-730}
+      EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
     volumes:
       - ./ops/cassandra-backup.sh:/ops/cassandra-backup.sh:ro
       - ${BACKUP_DIR:-./backups}:/backups
+      - ./exclusions:/config/exclusions:ro
     depends_on:
       schema-init:
         condition: service_completed_successfully

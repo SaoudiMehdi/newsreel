@@ -518,6 +518,13 @@ if ! wait_for "the $in_backup backed-up articles back in news" 120 restored; the
   echo "::error::the restore didn't bring the news back (news has $(count news) rows, the backup $in_backup)"
   exit 1
 fi
+# ADR-0077: a restored row still expires two years after publication
+sample_ttl=$(cql "SELECT TTL(title) FROM $KS.news WHERE id = '$sample'" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ {print $1; exit}')
+if [[ -z "$sample_ttl" || "$sample_ttl" -le 0 ]]; then
+  echo "::error::a restored article has no TTL (got '$sample_ttl'): it would never be deleted"
+  exit 1
+fi
+echo "  restored rows keep their expiry: $sample has $((sample_ttl / 86400)) days left"
 backup="a failed backup $failure_alert, then cleared; $in_backup articles ($in_backup_by_day in the daily feed) backed up, tables emptied, all restored"
 
 {

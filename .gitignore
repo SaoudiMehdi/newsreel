@@ -35,3 +35,6 @@ exclusions/exclusions.txt
 
 # ADR-0077: published replies hold what people sent; they live on the server (the README is tracked)
 replies/*.txt
+
+# The off-site copy's remote and its keys (deploy/rclone/README.md)
+deploy/rclone/rclone.conf

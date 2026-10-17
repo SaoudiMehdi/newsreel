@@ -100,3 +100,21 @@ groups:
         annotations:
           summary: "No news backup has succeeded for more than 26 hours"
           action: "docker compose logs cassandra-backup; check the disk under ./backups (BACKUP_DIR)"
+
+      # The off-site copy (ops/offsite-copy.sh, production): exclusions, replies, .env and the
+      # news archives, so a lost disk loses nothing that can't be fetched again.
+      - alert: OffsiteCopyFailed
+        expr: offsite_last_failure_seconds > offsite_last_success_seconds
+        labels:
+          severity: critical
+        annotations:
+          summary: "The last off-site copy failed: removals, replies and backups exist only on this server"
+          action: "docker compose logs offsite-copy; then retry: docker compose run --rm offsite-copy now"
+
+      - alert: OffsiteCopyStale
+        expr: offsite_last_success_seconds > 0 and time() - offsite_last_success_seconds > 30 * 3600
+        labels:
+          severity: critical
+        annotations:
+          summary: "No off-site copy has succeeded for more than 30 hours"
+          action: "docker compose logs offsite-copy; is the offsite-copy container running?"

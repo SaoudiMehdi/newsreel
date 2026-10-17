@@ -205,3 +205,38 @@ tests:
             exp_annotations:
               summary: "No news backup has succeeded for more than 26 hours"
               action: "docker compose logs cassandra-backup; check the disk under ./backups (BACKUP_DIR)"
+
+  - name: a failed off-site copy fires; a later success clears it
+    interval: 1m
+    input_series:
+      - series: 'offsite_last_success_seconds{job="backup"}'
+        values: "100 100 100 400"
+      - series: 'offsite_last_failure_seconds{job="backup"}'
+        values: "0 200 200 200"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: OffsiteCopyFailed
+        exp_alerts:
+          - exp_labels: { severity: critical, job: backup }
+            exp_annotations:
+              summary: "The last off-site copy failed: removals, replies and backups exist only on this server"
+              action: "docker compose logs offsite-copy; then retry: docker compose run --rm offsite-copy now"
+      - eval_time: 3m
+        alertname: OffsiteCopyFailed
+        exp_alerts: []
+
+  - name: an off-site copy older than 30 hours fires; a server without one stays quiet
+    interval: 1h
+    input_series:
+      - series: 'offsite_last_success_seconds{job="backup", instance="a"}'
+        values: "1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+      - series: 'offsite_last_success_seconds{job="backup", instance="b"}'
+        values: "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 31h
+        alertname: OffsiteCopyStale
+        exp_alerts:
+          - exp_labels: { severity: critical, job: backup, instance: a }
+            exp_annotations:
+              summary: "No off-site copy has succeeded for more than 30 hours"
+              action: "docker compose logs offsite-copy; is the offsite-copy container running?"
