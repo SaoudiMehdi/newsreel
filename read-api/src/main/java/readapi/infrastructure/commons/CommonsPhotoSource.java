@@ -87,7 +87,7 @@ class CommonsPhotoSource implements PhotoSource {
     public Optional<Found> lookup(String commonsFile) {
         String query = "?action=query&format=json&formatversion=2&prop=imageinfo"
                 + "&iiprop=url%7Cmime%7Cextmetadata"
-                + "&iiextmetadatafilter=LicenseShortName%7CLicenseUrl%7CArtist"
+                + "&iiextmetadatafilter=LicenseShortName%7CLicenseUrl%7CArtist%7CAttribution%7CRestrictions"
                 + "&iiurlwidth=" + width
                 + "&titles=" + URLEncoder.encode("File:" + commonsFile, StandardCharsets.UTF_8);
         return fetch(URI.create(api + query), (status, type, body) -> {
@@ -112,11 +112,19 @@ class CommonsPhotoSource implements PhotoSource {
         String licenceUrl = meta.path("LicenseUrl").path("value").asString("");
         String author = plainText(meta.path("Artist").path("value").asString(""));
         if (author.length() > MAX_AUTHOR) author = author.substring(0, MAX_AUTHOR - 1) + "…";
+        // ADR-0077: the credit line the file asks for, and Commons' personality rights warning
+        // ({{Personality rights}} puts "personality" in Restrictions, a "|"-separated list)
+        String attribution = plainText(meta.path("Attribution").path("value").asString(""));
+        if (attribution.length() > MAX_AUTHOR) attribution = attribution.substring(0, MAX_AUTHOR - 1) + "…";
+        boolean personality = java.util.Arrays.asList(
+                meta.path("Restrictions").path("value").asString("").split("\\|")).contains("personality");
         return Optional.of(new Found(new Photo(
                 author.isEmpty() ? null : author,
                 licence,
                 licenceUrl.startsWith("https://") || licenceUrl.startsWith("http://") ? licenceUrl : null,
-                source), thumbnail));
+                source,
+                attribution.isEmpty() ? null : attribution,
+                personality), thumbnail));
     }
 
     /** An https URI on a Wikimedia image host, on the default port, or null. */

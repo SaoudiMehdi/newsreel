@@ -18,6 +18,7 @@ import readapi.domain.service.BornTodayService;
 import readapi.domain.service.NewsFeedService;
 import readapi.domain.service.OnThisDayService;
 import readapi.domain.service.PhotoService;
+import readapi.web.dto.Responses.ActivityResponse;
 import readapi.web.dto.Responses.ActorIdsResponse;
 import readapi.web.dto.Responses.ActorNewsResponse;
 import readapi.web.dto.Responses.ActorResponse;
@@ -186,6 +187,13 @@ class ApiController {
                                 @RequestParam(required = false) String before) {
         requireActorId(id);
         return ActorNewsResponse.of(id, actors.news(id, role(role), intParam("limit", limit, 20, 1, 100), cursor(before)));
+    }
+
+    /** The actor's stories per day over the last {@code days} days, oldest first, today last (ADR-0077). */
+    @GetMapping("/actors/{id}/activity")
+    ActivityResponse activity(@PathVariable String id, @RequestParam(required = false) String days) {
+        requireActorId(id);
+        return ActivityResponse.of(id, actors.activity(id, intParam("days", days, 30, 1, 90)));
     }
 
     @GetMapping("/news/{id}")

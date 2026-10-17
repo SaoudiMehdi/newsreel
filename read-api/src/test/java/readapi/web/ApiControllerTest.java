@@ -86,7 +86,9 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.photo.author").value("Jane Photographer"))
                 .andExpect(jsonPath("$.photo.licence").value("CC BY-SA 4.0"))
                 .andExpect(jsonPath("$.photo.licenceUrl").value("https://creativecommons.org/licenses/by-sa/4.0"))
-                .andExpect(jsonPath("$.photo.source").value("https://commons.wikimedia.org/wiki/File:Anne_Hathaway_2023.jpg"));
+                .andExpect(jsonPath("$.photo.source").value("https://commons.wikimedia.org/wiki/File:Anne_Hathaway_2023.jpg"))
+                .andExpect(jsonPath("$.photo.attribution").value((Object) null))
+                .andExpect(jsonPath("$.photo.personalityRights").value(false));
         mvc.perform(get("/api/actors/Q100000003"))   // a profile without a photo
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.photo").value((Object) null));
@@ -112,6 +114,27 @@ class ApiControllerTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").value(containsString("page")));
         }
+    }
+
+    @Test
+    void activityIsStoriesPerDayOldestFirst() throws Exception {
+        // ADR-0077: 30 days by default, today last
+        mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/activity"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idActor").value(SampleData.HATHAWAY))
+                .andExpect(jsonPath("$.days").value(30))
+                .andExpect(jsonPath("$.from").value("2026-09-05"))
+                .andExpect(jsonPath("$.to").value("2026-10-04"))
+                .andExpect(jsonPath("$.perDay.length()").value(30))
+                .andExpect(jsonPath("$.total").isNumber());
+        mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/activity").param("days", "7"))
+                .andExpect(jsonPath("$.perDay.length()").value(7));
+        for (String bad : new String[]{"0", "91", "x"}) {
+            mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/activity").param("days", bad))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").value(containsString("days")));
+        }
+        mvc.perform(get("/api/actors/abc/activity")).andExpect(status().isBadRequest());
     }
 
     @Test

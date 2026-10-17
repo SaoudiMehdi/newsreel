@@ -3,6 +3,7 @@ package readapi.domain.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import readapi.domain.SampleData;
+import readapi.domain.model.Activity;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
 import readapi.domain.model.PageCursor;
@@ -10,6 +11,7 @@ import readapi.domain.model.Role;
 import readapi.domain.port.InMemoryActorReadStore;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -82,6 +84,37 @@ class ActorServiceTest {
         NewsPage second = service.news("Q1", Role.SUBJECT, 20, first.next());
         assertEquals(List.of("Title 1"), second.news().stream().map(NewsLink::title).toList());
         assertNull(second.next());
+    }
+
+    @Test
+    void activityCountsEveryStoryPerDayAcrossPages() {
+        // 1,200 stories on today's date, more than two read pages, then 3 older ones
+        List<NewsLink> links = new java.util.ArrayList<>();
+        for (int i = 0; i < 1200; i++) {
+            links.add(SampleData.link(String.valueOf(10_000 + i),
+                    Instant.parse("2026-10-04T11:00:00Z").minusSeconds(i).toString(), Role.SUBJECT));
+        }
+        links.add(SampleData.link("3", "2026-10-02T09:00:00Z", Role.SUBJECT));
+        links.add(SampleData.link("2", "2026-09-05T09:00:00Z", Role.MENTIONED));   // the first of 30 days
+        links.add(SampleData.link("1", "2026-09-04T23:59:59Z", Role.SUBJECT));     // one second too old
+        store.news.put("Q1", links);
+
+        Activity a = service.activity("Q1", 30);
+
+        assertEquals(LocalDate.parse("2026-09-05"), a.from());
+        assertEquals(LocalDate.parse("2026-10-04"), a.to());
+        assertEquals(30, a.perDay().size());
+        assertEquals(1200, a.perDay().get(29));
+        assertEquals(1, a.perDay().get(27));
+        assertEquals(1, a.perDay().get(0));
+        assertEquals(1202, a.total());
+    }
+
+    @Test
+    void activityOfAnActorWithoutNewsIsAllZeros() {
+        Activity a = service.activity("Q1", 7);
+
+        assertEquals(List.of(0, 0, 0, 0, 0, 0, 0), a.perDay());
     }
 
     @Test

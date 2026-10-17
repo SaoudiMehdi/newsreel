@@ -9,7 +9,9 @@ import java.net.URI;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** ADR-0065: what's taken from a Commons answer, and which URLs are ever fetched. */
@@ -57,6 +59,22 @@ class CommonsPhotoSourceTest {
                 .orElseThrow().credit();
         assertEquals("Gage Skidmore & Friends!", credit.author());
         assertNull(credit.licenceUrl(), "public-domain marks often have no URL");
+    }
+
+    @Test
+    void theCreditLineAskedForAndPersonalityRightsAreKept() {
+        // ADR-0077: Commons' Attribution and Restrictions fields, as extmetadata gives them
+        String json = answer("image/jpeg", THUMB, "CC BY-SA 3.0", "Jane", "")
+                .replace("\"LicenseShortName\"",
+                        "\"Attribution\":{\"value\":\"Photo: <i>Jane Doe</i> / Studio X\"},"
+                        + "\"Restrictions\":{\"value\":\"personality|trademarked\"},\"LicenseShortName\"");
+        Photo credit = parse(json).orElseThrow().credit();
+        assertEquals("Photo: Jane Doe / Studio X", credit.attribution());
+        assertTrue(credit.personalityRights());
+
+        Photo plain = parse(answer("image/jpeg", THUMB, "CC0", "Jane", "")).orElseThrow().credit();
+        assertNull(plain.attribution());
+        assertFalse(plain.personalityRights());
     }
 
     @Test

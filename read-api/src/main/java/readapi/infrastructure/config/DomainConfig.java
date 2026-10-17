@@ -32,10 +32,13 @@ public class DomainConfig {
 
     private final Supplier<Exclusions> exclusions;
     private final Set<String> headlineOnlySources;
+    private final RepliesFolder replies;
 
     DomainConfig(@Value("${exclusions.file:}") String exclusionsFile,
-                 @Value("${news.headlineOnlySources:etonline.com}") String headlineOnlySources) {
+                 @Value("${news.headlineOnlySources:etonline.com}") String headlineOnlySources,
+                 @Value("${replies.dir:}") String repliesDir) {
         this.exclusions = new ExclusionsFile(exclusionsFile);
+        this.replies = new RepliesFolder(repliesDir);
         this.headlineOnlySources = Arrays.stream(headlineOnlySources.split(","))
                 .map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
     }
@@ -62,7 +65,7 @@ public class DomainConfig {
 
     @Bean
     ActorService actorService(ActorReadStore store, Clock clock) {
-        return new ActorService(shown(store), clock);
+        return new ActorService(shown(store), clock, replies);
     }
 
     @Bean

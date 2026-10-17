@@ -1,5 +1,6 @@
 package readapi.web.dto;
 
+import readapi.domain.model.Activity;
 import readapi.domain.model.Actor;
 import readapi.domain.model.ActorIdPage;
 import readapi.domain.model.ActorProfile;
@@ -201,24 +202,37 @@ public final class Responses {
         }
     }
 
-    /** {@code photo} is null when there's none to show (ADR-0065). */
+    /**
+     * {@code photo} is null when there's none to show (ADR-0065); {@code reply} is null unless
+     * the person has a published reply (ADR-0077).
+     */
     public record ActorResponse(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
-                                Integer age, Integer sitelinks, String imdbId, String tmdbId, PhotoResponse photo) {
+                                Integer age, Integer sitelinks, String imdbId, String tmdbId, PhotoResponse photo,
+                                ReplyResponse reply) {
         public static ActorResponse of(ActorProfile p, Photo photo) {
             return new ActorResponse(p.actor().id(), p.actor().name(), p.actor().description(), p.actor().birthDate(),
                     p.actor().deathDate(),
                     p.age(), p.actor().sitelinks(), p.actor().imdbId(), p.actor().tmdbId(),
-                    photo == null ? null : PhotoResponse.of(p.actor().id(), photo));
+                    photo == null ? null : PhotoResponse.of(p.actor().id(), photo),
+                    p.reply() == null ? null : new ReplyResponse(p.reply().text(), p.reply().date()));
         }
     }
+
+    /** The person's reply, plain text with paragraphs separated by a blank line, and when it was published. */
+    public record ReplyResponse(String text, LocalDate date) {}
 
     /**
      * Where the photo is served, and the credit to show with it: author (may be null), licence,
      * licence URL (may be null) and the file's page on Wikimedia Commons. All plain text.
+     * {@code attribution} is the credit line the file asks for (null if none), shown instead of
+     * the author; {@code personalityRights} is true when the person shown has rights over their
+     * image beyond the licence (ADR-0077).
      */
-    public record PhotoResponse(String url, String author, String licence, String licenceUrl, String source) {
+    public record PhotoResponse(String url, String author, String licence, String licenceUrl, String source,
+                                String attribution, boolean personalityRights) {
         static PhotoResponse of(String actorId, Photo p) {
-            return new PhotoResponse(photoUrlOf(actorId), p.author(), p.licence(), p.licenceUrl(), p.sourceUrl());
+            return new PhotoResponse(photoUrlOf(actorId), p.author(), p.licence(), p.licenceUrl(), p.sourceUrl(),
+                    p.attribution(), p.personalityRights());
         }
     }
 
@@ -227,6 +241,14 @@ public final class Responses {
         public static ActorNewsResponse of(String idActor, NewsPage page) {
             return new ActorNewsResponse(idActor, page.news().size(), NewsItem.of(page.news()),
                     page.next() == null ? null : page.next().token());
+        }
+    }
+
+    /** Stories per UTC day from {@code from} to {@code to} (today), oldest first (ADR-0077). */
+    public record ActivityResponse(String idActor, int days, LocalDate from, LocalDate to, int total,
+                                   List<Integer> perDay) {
+        public static ActivityResponse of(String idActor, Activity a) {
+            return new ActivityResponse(idActor, a.perDay().size(), a.from(), a.to(), a.total(), a.perDay());
         }
     }
 
