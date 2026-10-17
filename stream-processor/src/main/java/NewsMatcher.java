@@ -51,6 +51,8 @@ import java.util.stream.Collectors;
  *   time it was first stored under ({@link #publishedAt}, ADR-0056). Unmatched articles are
  *   not stored: they stay in NewsTopic until retention, so growing the index and resetting
  *   this consumer group re-matches them (ADR-0002).
+ * - Every row expires {@link #RETENTION} (two years) after the article's publication, by its
+ *   TTL; an article already older isn't stored (ADR-0077).
  * - Records go through {@link CommitAfterWriteLoop}, as in ActorConsumer.
  */
 public class NewsMatcher implements Runnable {
@@ -121,12 +123,13 @@ public class NewsMatcher implements Runnable {
             String ks = CassandraConnector.KEYSPACE;
             PreparedStatement storedPublishedAt = session.prepare(
                 "SELECT publishedAt FROM " + ks + ".news WHERE id = ?");
+            // ADR-0077: every row expires RETENTION after the article's publication
             PreparedStatement insertNews = session.prepare(
-                "INSERT INTO " + ks + ".news (id, link, title, summary, source, publishedAt) VALUES (?,?,?,?,?,?)");
+                "INSERT INTO " + ks + ".news (id, link, title, summary, source, publishedAt) VALUES (?,?,?,?,?,?) USING TTL ?");
             PreparedStatement insertNewsByActor = session.prepare(
-                "INSERT INTO " + ks + ".news_by_actor (idActor, publishedAt, newsId, title, link, source, role, summary) VALUES (?,?,?,?,?,?,?,?)");
+                "INSERT INTO " + ks + ".news_by_actor (idActor, publishedAt, newsId, title, link, source, role, summary) VALUES (?,?,?,?,?,?,?,?) USING TTL ?");
             PreparedStatement insertNewsByDay = session.prepare(
-                "INSERT INTO " + ks + ".news_by_day (day, publishedAt, newsId, title, link, source, actors, summary) VALUES (?,?,?,?,?,?,?,?)");
+                "INSERT INTO " + ks + ".news_by_day (day, publishedAt, newsId, title, link, source, actors, summary) VALUES (?,?,?,?,?,?,?,?) USING TTL ?");
 
             loop = new CommitAfterWriteLoop("NewsMatcher", consumer, record -> {
                 Article article = Article.fromJson(record.value());
@@ -151,24 +154,30 @@ public class NewsMatcher implements Runnable {
                 Row stored = session.execute(storedPublishedAt.bind(article.id())).one();
                 String publishedAt = publishedAt(stored == null ? null : stored.getString("publishedAt"),
                                                  article, record.timestamp());
+                int ttl = ttlSeconds(publishedAt, Instant.now());
+                if (ttl == 0) {
+                    Metrics.counter("pipeline.news.articles", "outcome", "expired").increment();
+                    log.debug("Older than the retention, not stored: {}", article.title());
+                    return;
+                }
                 // ADR-0061: lists carry a short standfirst, so a feed card needs no second read.
                 // ADR-0075: it's also all that's kept of the publisher's text, everywhere; none for
                 // a headline-only source.
                 String standfirst = HEADLINE_ONLY.contains(article.source()) ? null : standfirst(article.summary());
                 // news first: once it's written, a replay or a re-published copy finds its time.
                 session.execute(insertNews.bind(article.id(), article.link(), article.title(),
-                                                standfirst, article.source(), publishedAt));
+                                                standfirst, article.source(), publishedAt, ttl));
                 for (Map.Entry<String, Role> actor : actors.entrySet()) {
                     session.execute(insertNewsByActor.bind(actor.getKey(), publishedAt, article.id(),
                                                            article.title(), article.link(), article.source(),
-                                                           actor.getValue().value(), standfirst));
+                                                           actor.getValue().value(), standfirst, ttl));
                 }
                 // The cross-actor feed (ADR-0051): partitioned by the UTC day of publication.
                 String day = publishedAt.matches("\\d{4}-\\d{2}-\\d{2}.*") ? publishedAt.substring(0, 10)
                         : Instant.ofEpochMilli(record.timestamp()).toString().substring(0, 10);
                 session.execute(insertNewsByDay.bind(day, publishedAt, article.id(),
                                                      article.title(), article.link(), article.source(),
-                                                     ActorRefs.encode(actors), standfirst));
+                                                     ActorRefs.encode(actors), standfirst, ttl));
                 log.info("Matched {} actor(s) {} in: {}", actors.size(), actors, article.title());
                 Metrics.counter("pipeline.news.articles", "outcome", "matched").increment();
                 actors.values().forEach(r -> Metrics.counter("pipeline.news.links", "role", r.value()).increment());
@@ -199,6 +208,26 @@ public class NewsMatcher implements Runnable {
         if (stored != null) return stored;
         if (article.publishedAt() != null) return article.publishedAt();
         return Instant.ofEpochMilli(recordTimestamp).truncatedTo(ChronoUnit.SECONDS).toString();
+    }
+
+    /** How long news is kept after publication (ADR-0077): two years by default. */
+    static final Duration RETENTION = Duration.ofDays(AppConfig.getInt("news.retentionDays", 730));
+
+    /**
+     * Seconds left until an article published at {@code publishedAt} is {@link #RETENTION} old,
+     * the TTL of its rows; 0 when it already is, so it isn't stored. A future or unreadable date
+     * gets the whole retention.
+     */
+    static int ttlSeconds(String publishedAt, Instant now) {
+        Instant published;
+        try {
+            published = java.time.OffsetDateTime.parse(publishedAt).toInstant();
+        } catch (RuntimeException e) {
+            return (int) RETENTION.toSeconds();
+        }
+        if (published.isAfter(now)) return (int) RETENTION.toSeconds();
+        long left = Duration.between(now, published.plus(RETENTION)).toSeconds();
+        return left <= 0 ? 0 : (int) left;
     }
 
     /**
