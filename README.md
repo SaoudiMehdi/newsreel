@@ -1,3 +1,6 @@
+| `replies.dir` (`REPLIES_DIR`) | unset | The published replies, one file per person; Compose mounts `replies/` (ADR-0077) |
+| `news.retentionDays` | `730` | News rows expire this long after the article's publication (ADR-0077) |
+| `GET /api/actors/{id}/activity?days=30` | The actor's stories per day over the last 1 to 90 days, today last ([ADR-0077](docs/adr/0077-replies-activity-credits-and-polite-feeds.md)) |
 # Newsreel
 
 [![CI](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml)
@@ -238,6 +241,14 @@ person, a photo to remove: add a line to `exclusions/exclusions.txt` on the serv
 API applies it within 30 seconds, everywhere; the pipeline never brings it back
 ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md), [ADR-0076](docs/adr/0076-removals-at-once-and-in-full.md)). The format and the step-by-step
 procedure are in [`exclusions/README.md`](exclusions/README.md).
+
+### Replies
+
+A person named on the site can ask for their reply to be published (the right of reply).
+Add `replies/Q123.txt` on the server, with their text word for word: the read API shows it
+on their profile within 30 seconds, without a release
+([ADR-0077](docs/adr/0077-replies-activity-credits-and-polite-feeds.md)). The format and the
+legal limits are in [`replies/README.md`](replies/README.md).
 
 ### Health and resources
 

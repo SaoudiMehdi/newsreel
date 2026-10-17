@@ -32,3 +32,6 @@ eval/data/runs/
 
 # ADR-0075: the server's exclusions list (the folder and its README are tracked)
 exclusions/exclusions.txt
+
+# ADR-0077: published replies hold what people sent; they live on the server (the README is tracked)
+replies/*.txt

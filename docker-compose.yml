@@ -252,8 +252,11 @@ services:
       SEARCH_REFRESHINTERVAL: ${SEARCH_REFRESHINTERVAL:-PT15M}
       # ADR-0075: what is never shown; re-read within 30 s of an edit.
       EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
+      # ADR-0077: published replies, one file per person (replies/README.md); re-read within 30 s.
+      REPLIES_DIR: /config/replies
     volumes:
       - ./exclusions:/config/exclusions:ro
+      - ./replies:/config/replies:ro
     ports:
       - "127.0.0.1:8080:8080"
       # The operator port (ADR-0059): dead letters only. Never publish it beyond 127.0.0.1.
