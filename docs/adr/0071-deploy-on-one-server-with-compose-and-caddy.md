@@ -63,9 +63,22 @@ Compose network only.**
   as the Compose file already says. The firewall allows 22, 80 and 443 only.
 - **Releases:** the server builds the images from a tagged commit of each repository
   (images are never published, ADR-0066), then `docker compose up -d`. A release is a tag
-  and a pull on the server.
+  and a pull on the server: check out the same release tag in newsreel and in newsreel-web
+  (`WEB_DIR`), then `up -d --build`.
 - **Backups:** the daily archive under `./backups` (ADR-0049) is copied off the server
-  every day, so a lost disk loses at most a day of news.
+  every day, so a lost disk loses at most a day of news. The `offsite-copy` service
+  (`ops/offsite-copy.sh`, rclone) mirrors `backups/`, `exclusions/`, `replies/` and `.env`
+  to an encrypted remote in the EU (`deploy/rclone/README.md`); production doesn't start
+  without `OFFSITE_REMOTE`. A restore gives each row the time it has left of its two years
+  (ADR-0077) and leaves out what the exclusions file removes (ADR-0075).
+- **Monitoring and alerts** (ADR-0045) run in production without `--profile`, and must
+  notify someone: production doesn't start without `ALERTMANAGER_CONFIG` (the Discord
+  configuration). Prometheus runs on the same server, so an outside uptime check on
+  `https://<domain>/health`, which stays public for that reason, covers the server itself.
+- **Rate limits:** none at launch. Caddy has none built in, and a plugin means a custom
+  build; the access log is watched, and `caddy-ratelimit` is added if abuse appears.
+- **Memory:** the services' caps add up to about 6.4 GB with monitoring, so the 8 GB server
+  gets 2 GB of swap, and `docker stats` is checked in the first week.
 
 ## Consequences
 
@@ -119,4 +132,9 @@ is longer. Caddy already serves the same routing locally (newsreel-web's `dev/Ca
 - Every response carries HSTS; pages carry the CSP; the newsreel-web CSP check passes behind
   the real Caddy.
 - Caddy's log directory holds at most 14 days of files.
-- A restore from an off-server backup is tested once.
+- A restore from an off-server backup is tested once, and a restored row keeps a TTL
+  (`SELECT TTL(title) FROM newsreel.example LIMIT 1` is not null).
+- `docker compose run --rm offsite-copy now` succeeds once, and the remote holds
+  `backups/`, `exclusions/`, `replies/` and `env/`.
+- A test alert reaches the Discord channel; the outside uptime check is set up.
+- Production starts on an empty Cassandra, so every news row has its two-year TTL.

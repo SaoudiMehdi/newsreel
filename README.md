@@ -250,6 +250,13 @@ on their profile within 30 seconds, without a release
 ([ADR-0077](docs/adr/0077-replies-activity-credits-and-polite-feeds.md)). The format and the
 legal limits are in [`replies/README.md`](replies/README.md).
 
+### Off-site copy
+
+In production, `offsite-copy` mirrors the backups, the exclusions, the replies and `.env`
+to an encrypted remote every day ([ADR-0078](docs/adr/0078-council-fixes-before-launch.md)).
+Set it up once with [`deploy/rclone/README.md`](deploy/rclone/README.md); production doesn't
+start without it. A restore keeps each news row's two-year expiry and leaves out removals.
+
 ### Health and resources
 
 The pipeline services, the read API and the backup service have health checks
@@ -273,7 +280,7 @@ after it: `kafka.broker` becomes `KAFKA_BROKER`. The read API follows Spring's r
 | `index.syncTimeUtc` | `04:00` | Daily refresh time; `index.schedule=false` turns it off |
 | `index.maxRemovalPercent` | `5` | A refresh that would remove more of the index than this withholds the removals |
 | `news.feeds`, `news.pollMinutes` | 7 feeds, `15` | Feeds polled, and how often |
-| `news.headlineOnlySources` | `etonline.com` | Sources whose terms allow a headline and a link only: no summary is stored or shown. Set it for both the pipeline and the read API ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md)) |
+| `news.headlineOnlySources` (`NEWS_HEADLINEONLYSOURCES`) | `etonline.com` | Sources whose terms allow a headline and a link only: no summary is stored or shown. Compose sets it once for the pipeline and the read API ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md)) |
 | `exclusions.file` (`EXCLUSIONS_FILE`) | unset | The removals, objections and wrong matches list; Compose mounts `exclusions/` (ADR-0075) |
 | `matcher.minIndexNames` | `10000` | `NewsMatcher` waits until its index holds this many names |
 | `metrics.port` | `9404` | Metrics endpoint of each pipeline service |

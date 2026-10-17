@@ -127,6 +127,7 @@ feed into.
 | [0075](0075-removals-and-publishers-text.md) | Removals that stay removed, and only a standfirst of publishers' text | **Accepted** — extends 0042 and 0061 (not edited); completed by [0076](0076-removals-at-once-and-in-full.md) |
 | [0076](0076-removals-at-once-and-in-full.md) | Removals take effect at once and in full | **Accepted** — completes 0075 (not edited) |
 | [0077](0077-replies-activity-credits-and-polite-feeds.md) | Replies, true activity counts, full photo credits, polite feed reading and two years of news | **Accepted** — extends 0033, 0065 and 0075 (not edited) |
+| [0078](0078-council-fixes-before-launch.md) | Fixes before launch from the second council review | **Accepted** — completes 0071 (updated) and amends 0075 and 0077 (not edited) |
 
 ### Proposals and how they ended
 
