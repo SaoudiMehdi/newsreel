@@ -114,13 +114,18 @@ public class PhotoService {
         CompletableFuture<Lookup> other = running.putIfAbsent(file, mine);
         if (other != null) return other;
         background.execute(() -> {
+            // Out of "running" before completing: a caller woken by the outcome (a busy Commons,
+            // say) who asks again must start a new lookup, not get this finished one back
+            Lookup outcome;
             try {
-                mine.complete(lookupNow(file));
+                outcome = lookupNow(file);
             } catch (Throwable e) {
-                mine.completeExceptionally(e);
-            } finally {
                 running.remove(file, mine);
+                mine.completeExceptionally(e);
+                return;
             }
+            running.remove(file, mine);
+            mine.complete(outcome);
         });
         return mine;
     }
