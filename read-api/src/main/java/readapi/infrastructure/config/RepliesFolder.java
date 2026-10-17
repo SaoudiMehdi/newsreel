@@ -5,6 +5,8 @@ import org.slf4j.LoggerFactory;
 import readapi.domain.model.Reply;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +16,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
@@ -79,8 +82,19 @@ class RepliesFolder implements Function<String, Optional<Reply>> {
             Map<String, Reply> read = new HashMap<>();
             for (Map.Entry<String, Instant> file : seen.entrySet()) {
                 Path path = dir.resolve(file.getKey() + ".txt");
-                Reply reply = Reply.parse(Files.readAllLines(path, StandardCharsets.UTF_8),
-                        LocalDate.ofInstant(file.getValue(), ZoneOffset.UTC));
+                List<String> lines;
+                try {
+                    lines = Files.readAllLines(path, StandardCharsets.UTF_8);
+                } catch (MalformedInputException e) {
+                    // One file saved in another encoding mustn't hold back every other reply:
+                    // read it as Windows-1252, the usual culprit, and say so
+                    log.warn("Reply {} isn't UTF-8: read as Windows-1252; save it as UTF-8", path);
+                    lines = Files.readAllLines(path, Charset.forName("windows-1252"));
+                } catch (IOException e) {
+                    log.error("Reply {} can't be read, left out: {}", path, e.toString());
+                    continue;
+                }
+                Reply reply = Reply.parse(lines, LocalDate.ofInstant(file.getValue(), ZoneOffset.UTC));
                 if (reply != null) read.put(file.getKey(), reply);
             }
             current = Map.copyOf(read);

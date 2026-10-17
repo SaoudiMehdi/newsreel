@@ -47,6 +47,13 @@ class ExclusionsFileTest {
     }
 
     @Test
+    void aFileSavedAsWindows1252StillApplies(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("exclusions.txt");
+        Files.write(file, "# Mme Dupré\nactor Q7\n".getBytes(java.nio.charset.Charset.forName("windows-1252")));
+        assertEquals(Set.of("Q7"), new ExclusionsFile(file.toString(), clock).get().actors());
+    }
+
+    @Test
     void aFileThatGoesAwayKeepsTheLastList(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("exclusions.txt");
         Files.writeString(file, "photo Q3\n");

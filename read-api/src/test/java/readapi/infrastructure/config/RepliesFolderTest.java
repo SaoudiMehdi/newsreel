@@ -67,6 +67,17 @@ class RepliesFolderTest {
     }
 
     @Test
+    void aReplySavedAsWindows1252IsStillShown(@TempDir Path dir) throws Exception {
+        Files.write(dir.resolve("Q5.txt"), "Je réponds.".getBytes(java.nio.charset.Charset.forName("windows-1252")));
+        Files.writeString(dir.resolve("Q6.txt"), "Another reply.");
+
+        RepliesFolder replies = new RepliesFolder(dir.toString(), clock);
+
+        assertEquals("Je réponds.", replies.apply("Q5").orElseThrow().text());
+        assertEquals("Another reply.", replies.apply("Q6").orElseThrow().text(), "the other files still load");
+    }
+
+    @Test
     void anEmptyFileOrABadDateLine() {
         assertNull(Reply.parse(List.of("Date: 2026-10-01", "", "  "), LocalDate.EPOCH));
         Reply r = Reply.parse(List.of("﻿Date: soon", "Text."), LocalDate.parse("2026-10-02"));

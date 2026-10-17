@@ -57,6 +57,19 @@ public class ExclusionListTest {
     }
 
     @Test
+    public void aFileSavedAsWindows1252StillApplies() throws Exception {
+        // "Dupré" in a comment, saved by a Windows editor: the objection below it must still apply
+        Path file = Files.createTempFile("exclusions", ".txt");
+        try {
+            Files.write(file, "# Mme Dupré, 2026-10-17\nactor Q7\n".getBytes(java.nio.charset.Charset.forName("windows-1252")));
+            ExclusionList list = new ExclusionList(file.toString(), () -> Instant.parse("2026-10-17T10:00:00Z"));
+            assertEquals(Set.of("Q7"), list.current().actors());
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
     public void aByteOrderMarkDoesNotHideTheFirstLine() {
         assertEquals(Set.of("Q1"), ExclusionList.Entries.parse(List.of("\uFEFFactor Q1")).actors());
     }

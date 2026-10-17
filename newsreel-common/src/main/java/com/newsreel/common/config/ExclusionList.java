@@ -1,6 +1,9 @@
 package com.newsreel.common.config;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.MalformedInputException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -84,6 +87,20 @@ public final class ExclusionList {
         return current;
     }
 
+    /**
+     * The file's lines as UTF-8, or as Windows-1252 when it was saved in that encoding (a name
+     * such as "Dupré" in a comment, from a Windows editor): an objection must never be held back
+     * because of how the file was saved.
+     */
+    static List<String> readLines(Path path) throws IOException {
+        try {
+            return Files.readAllLines(path, StandardCharsets.UTF_8);
+        } catch (MalformedInputException e) {
+            LOG.log(System.Logger.Level.WARNING, "Exclusions file {0} isn't UTF-8: read as Windows-1252; save it as UTF-8", path);
+            return Files.readAllLines(path, Charset.forName("windows-1252"));
+        }
+    }
+
     private synchronized void reloadIfChanged() {
         try {
             if (!Files.exists(path)) {
@@ -93,7 +110,7 @@ public final class ExclusionList {
             }
             Instant m = Files.getLastModifiedTime(path).toInstant();
             if (m.equals(modified)) return;
-            current = Entries.parse(Files.readAllLines(path));
+            current = Entries.parse(readLines(path));
             modified = m;
             LOG.log(System.Logger.Level.INFO, "Exclusions loaded from {0}: {1} people, {2} articles, {3} links",
                     path, current.actors().size(), current.articles().size(), current.links().size());

@@ -5,6 +5,9 @@ import org.slf4j.LoggerFactory;
 import readapi.domain.model.Exclusions;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.MalformedInputException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -51,6 +54,19 @@ class ExclusionsFile implements Supplier<Exclusions> {
         return current;
     }
 
+    /**
+     * The file's lines as UTF-8, or as Windows-1252 when it was saved in that encoding: an
+     * objection must never be held back because of how the file was saved.
+     */
+    static java.util.List<String> readLines(Path path) throws IOException {
+        try {
+            return Files.readAllLines(path, StandardCharsets.UTF_8);
+        } catch (MalformedInputException e) {
+            log.warn("Exclusions file {} isn't UTF-8: read as Windows-1252; save it as UTF-8", path);
+            return Files.readAllLines(path, Charset.forName("windows-1252"));
+        }
+    }
+
     private synchronized void reloadIfChanged() {
         try {
             if (!Files.exists(path)) {
@@ -59,7 +75,7 @@ class ExclusionsFile implements Supplier<Exclusions> {
             }
             Instant m = Files.getLastModifiedTime(path).toInstant();
             if (m.equals(modified)) return;
-            Exclusions read = Exclusions.parse(Files.readAllLines(path));
+            Exclusions read = Exclusions.parse(readLines(path));
             if (!read.malformed().isEmpty()) {
                 log.error("Exclusions file {}: ignored malformed lines {}", path, read.malformed());
             }
