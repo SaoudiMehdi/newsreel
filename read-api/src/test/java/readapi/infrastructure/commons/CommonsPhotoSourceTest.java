@@ -87,6 +87,16 @@ class CommonsPhotoSourceTest {
     }
 
     @Test
+    void onlyLicencesTheCreditMeetsAreShown() {
+        for (String ok : new String[] {"CC BY-SA 4.0", "CC BY 2.0", "CC BY-SA 3.0 de", "CC0", "Public domain", "PD-US"}) {
+            assertTrue(parse(answer("image/jpeg", THUMB, ok, "A", "")).isPresent(), ok);
+        }
+        for (String no : new String[] {"GFDL", "CC BY-NC 2.0", "CC BY-ND 4.0", "CC BY-NC-SA 3.0", "All rights reserved"}) {
+            assertEquals(Optional.empty(), parse(answer("image/jpeg", THUMB, no, "A", "")), no);
+        }
+    }
+
+    @Test
     void onlyWikimediaImageHostsOverHttpsAreFetched() {
         assertEquals(URI.create(THUMB), CommonsPhotoSource.imageUri(THUMB));
         assertEquals(URI.create("https://upload.wikimedia.org/a.jpg"), CommonsPhotoSource.imageUri("https://upload.wikimedia.org/a.jpg"));

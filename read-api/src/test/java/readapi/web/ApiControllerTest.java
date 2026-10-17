@@ -472,6 +472,7 @@ class ApiControllerTest {
                 // ADR-0070: the article behind the rank, for the "why trending" line.
                 .andExpect(jsonPath("$.actors[0].headline.newsId").value(SampleData.ARTICLE))
                 .andExpect(jsonPath("$.actors[0].headline.title").value("Anne Hathaway joins a new film"))
+                .andExpect(jsonPath("$.actors[0].headline.link").isString())
                 .andExpect(jsonPath("$.actors[0].headline.source").value("deadline.com"))
                 .andExpect(jsonPath("$.actors[0].headline.publishedAt").value("2026-10-04T10:00:00Z"))
                 .andExpect(jsonPath("$.actors[1].headline.newsId").value(SampleData.ARTICLE));

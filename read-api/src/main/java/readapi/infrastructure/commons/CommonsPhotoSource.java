@@ -55,12 +55,15 @@ class CommonsPhotoSource implements PhotoSource {
     static final Duration SLOT_WAIT = Duration.ofSeconds(2);
     /** Wikimedia asks for a descriptive User-Agent (its User-Agent policy). */
     static final String USER_AGENT =
-            "Newsreel read-api (personal, non-commercial; https://github.com/SaoudiMehdi/newsreel)";
+            "Newsreel read-api (+https://github.com/SaoudiMehdi/newsreel)";
     /** Requests to Commons at once: the caches absorb repeats, so few are ever needed. */
     static final int MAX_CONCURRENT = 4;
     static final int MAX_BYTES = 2 * 1024 * 1024;
     static final Set<String> IMAGE_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
     static final Set<String> IMAGE_HOSTS = Set.of("upload.wikimedia.org", "thumb.wikimedia.org");
+    /** CC0, public domain, or CC BY / CC BY-SA of any version and port (the council review, 2026-10-17). */
+    static final java.util.regex.Pattern ALLOWED_LICENCE = java.util.regex.Pattern.compile(
+            "(?i)(CC0.*|public domain.*|PD(-.*)?|PDM.*|CC[ -]BY(-SA)?[ -]\\d(\\.\\d)?.*)");
     private static final int MAX_AUTHOR = 200;
 
     private final HttpClient http;
@@ -109,6 +112,9 @@ class CommonsPhotoSource implements PhotoSource {
         if (thumbnail == null || licence.isEmpty() || !source.startsWith("https://commons.wikimedia.org/")) {
             return Optional.empty();
         }
+        // Only licences whose terms the site's credit meets: anything else (GFDL alone, NC, ND,
+        // an unknown name) shows initials instead
+        if (!ALLOWED_LICENCE.matcher(licence).matches()) return Optional.empty();
         String licenceUrl = meta.path("LicenseUrl").path("value").asString("");
         String author = plainText(meta.path("Artist").path("value").asString(""));
         if (author.length() > MAX_AUTHOR) author = author.substring(0, MAX_AUTHOR - 1) + "…";

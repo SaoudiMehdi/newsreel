@@ -137,10 +137,14 @@ public final class Responses {
                                 double score, Integer previousRank, List<Integer> daily, String photo,
                                 Headline headline) {}
 
-    /** The article behind a trend: enough for one line, linking to the news by its id. */
-    public record Headline(String newsId, String title, String source, Instant publishedAt) {
+    /**
+     * The article behind a trend: enough for one line, with the publisher's link so the reason
+     * can be followed to the story (the council review, 2026-10-17).
+     */
+    public record Headline(String newsId, String title, String link, String source, Instant publishedAt) {
         static Headline of(FeedItem item) {
-            return item == null ? null : new Headline(item.newsId(), item.title(), item.source(), item.publishedAt());
+            return item == null ? null
+                    : new Headline(item.newsId(), item.title(), item.link(), item.source(), item.publishedAt());
         }
     }
 
