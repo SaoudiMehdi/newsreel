@@ -253,7 +253,7 @@ services:
       # The dead letters page reads DeadLetterTopic (ADR-0044).
       DEADLETTERS_BOOTSTRAPSERVERS: kafka:19092
       # How often the in-memory search index is rebuilt from Cassandra (ADR-0050).
-      SEARCH_REFRESHINTERVAL: ${SEARCH_REFRESHINTERVAL:-PT15M}
+      SEARCH_REFRESHINTERVAL: ${SEARCH_REFRESHINTERVAL:-PT5M}
       # ADR-0075: what is never shown; re-read within 30 s of an edit.
       EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
       NEWS_HEADLINEONLYSOURCES: ${NEWS_HEADLINEONLYSOURCES:-etonline.com}

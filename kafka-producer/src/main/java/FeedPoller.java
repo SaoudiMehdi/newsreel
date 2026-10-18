@@ -48,7 +48,7 @@ public final class FeedPoller implements Runnable {
 
     private final List<String> feeds = Arrays.stream(AppConfig.get("news.feeds", DEFAULT_FEEDS).split(","))
             .map(String::trim).filter(s -> !s.isEmpty()).toList();
-    private final Duration interval = Duration.ofMinutes(AppConfig.getInt("news.pollMinutes", 15));
+    private final Duration interval = Duration.ofMinutes(AppConfig.getInt("news.pollMinutes", 5));
     private final FeedFetcher fetcher = new FeedFetcher(USER_AGENT, Duration.ofSeconds(30));
     private final SeenArticles seen = new SeenArticles(20_000);
     private final CountDownLatch stopped = new CountDownLatch(1);

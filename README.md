@@ -93,7 +93,7 @@ recorded in **[`docs/adr/`](docs/adr/README.md)**.
 | Module | Runs as | Responsibility |
 |---|---|---|
 | `newsreel-common` | library | The Kafka wire contract (`Actor`, `Article` and their JSON codec), configuration, metrics |
-| `kafka-producer` | `index-sync` (one-shot), `producer` | `IndexSync` publishes the changes to the actor index, and removes actors who left it. `FeedPoller` publishes new feed articles every 15 minutes |
+| `kafka-producer` | `index-sync` (one-shot), `producer` | `IndexSync` publishes the changes to the actor index, and removes actors who left it. `FeedPoller` publishes new feed articles every 5 minutes |
 | `stream-processor` | `schema-init` (one-shot), `actor-consumer`, `news-matcher` | `ActorConsumer` stores actors and birthdays. `NewsMatcher` matches articles to actors and labels each link `subject` or `mentioned`. `DeadLetterReplayer` re-sends dead letters |
 | `read-api` | `read-api` | Spring Boot 4.1: the JSON API, health, metrics and the operator's dead-letters page |
 | `eval` | never deployed | Offline measurement of labelling precision ([`eval/README.md`](eval/README.md)) |
@@ -279,12 +279,12 @@ after it: `kafka.broker` becomes `KAFKA_BROKER`. The read API follows Spring's r
 | `index.minSitelinks` | `5` | Notability threshold: the minimum number of Wikipedia articles about an actor |
 | `index.syncTimeUtc` | `04:00` | Daily refresh time; `index.schedule=false` turns it off |
 | `index.maxRemovalPercent` | `5` | A refresh that would remove more of the index than this withholds the removals |
-| `news.feeds`, `news.pollMinutes` | 7 feeds, `15` | Feeds polled, and how often |
+| `news.feeds`, `news.pollMinutes` | 7 feeds, `5` | Feeds polled, and how often |
 | `news.headlineOnlySources` (`NEWS_HEADLINEONLYSOURCES`) | `etonline.com` | Sources whose terms allow a headline and a link only: no summary is stored or shown. Compose sets it once for the pipeline and the read API ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md)) |
 | `exclusions.file` (`EXCLUSIONS_FILE`) | unset | The removals, objections and wrong matches list; Compose mounts `exclusions/` (ADR-0075) |
 | `matcher.minIndexNames` | `10000` | `NewsMatcher` waits until its index holds this many names |
 | `metrics.port` | `9404` | Metrics endpoint of each pipeline service |
-| `search.refresh-interval` (`SEARCH_REFRESHINTERVAL`) | `PT15M` | How often the read API rebuilds its search index. Every minute instead while the actors are still loading (the index is empty, or grew by more than 1%) |
+| `search.refresh-interval` (`SEARCH_REFRESHINTERVAL`) | `PT5M` | How often the read API rebuilds its search index. Every minute instead while the actors are still loading (the index is empty, or grew by more than 1%) |
 
 The full files are
 [`kafka-producer/…/config.properties`](kafka-producer/src/main/resources/config.properties),
