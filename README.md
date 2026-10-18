@@ -1,6 +1,3 @@
-| `replies.dir` (`REPLIES_DIR`) | unset | The published replies, one file per person; Compose mounts `replies/` (ADR-0077) |
-| `news.retentionDays` | `730` | News rows expire this long after the article's publication (ADR-0077) |
-| `GET /api/actors/{id}/activity?days=30` | The actor's stories per day over the last 1 to 90 days, today last ([ADR-0077](docs/adr/0077-replies-activity-credits-and-polite-feeds.md)) |
 # Newsreel
 
 [![CI](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml)
@@ -127,6 +124,8 @@ public page ([ADR-0072](docs/adr/0072-remove-the-read-api-pages.md)); its endpoi
 | `GET /api/actors/{id}` | One actor by Wikidata id (e.g. `Q36301`) |
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first |
 | `GET /api/actors/{id}/related?limit=8` | The actors most often named in the same articles over the last 30 days |
+| `GET /api/actors/{id}/activity?days=30` | The actor's stories per day over the last 1 to 90 days, today last ([ADR-0077](docs/adr/0077-replies-activity-credits-and-polite-feeds.md)) |
+| `GET /api/most-read?limit=10` | The actors most read about on English Wikipedia yesterday ([ADR-0080](docs/adr/0080-known-for-awards-and-most-read.md)) |
 | `GET /api/actors/{id}/photo` | The actor's photo from Wikimedia Commons, served by Newsreel; its credit (author, licence, source) is in `/api/actors/{id}` under `photo` ([ADR-0065](docs/adr/0065-actor-photos-from-commons.md)). List entries carry `photo` too: its URL, or `null` ([ADR-0067](docs/adr/0067-read-api-hardening-for-the-front-end.md)) |
 | `GET /api/news/{id}` | One article; its summary is the same 240-character standfirst as in lists, or none for a headline-only source (ADR-0075) |
 | `GET /api/actors/ids?page=0` | Every actor's id, 10,000 per page, most notable first, for the site's sitemap ([ADR-0073](docs/adr/0073-every-actor-id-for-the-sitemap.md)) |
@@ -282,6 +281,8 @@ after it: `kafka.broker` becomes `KAFKA_BROKER`. The read API follows Spring's r
 | `news.feeds`, `news.pollMinutes` | 7 feeds, `5` | Feeds polled, and how often |
 | `news.headlineOnlySources` (`NEWS_HEADLINEONLYSOURCES`) | `etonline.com` | Sources whose terms allow a headline and a link only: no summary is stored or shown. Compose sets it once for the pipeline and the read API ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md)) |
 | `exclusions.file` (`EXCLUSIONS_FILE`) | unset | The removals, objections and wrong matches list; Compose mounts `exclusions/` (ADR-0075) |
+| `replies.dir` (`REPLIES_DIR`) | unset | The published replies, one file per person; Compose mounts `replies/` (ADR-0077) |
+| `news.retentionDays` | `730` | News rows expire this long after the article's publication (ADR-0077) |
 | `matcher.minIndexNames` | `10000` | `NewsMatcher` waits until its index holds this many names |
 | `metrics.port` | `9404` | Metrics endpoint of each pipeline service |
 | `search.refresh-interval` (`SEARCH_REFRESHINTERVAL`) | `PT5M` | How often the read API rebuilds its search index. Every minute instead while the actors are still loading (the index is empty, or grew by more than 1%) |

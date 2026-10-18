@@ -129,6 +129,7 @@ feed into.
 | [0077](0077-replies-activity-credits-and-polite-feeds.md) | Replies, true activity counts, full photo credits, polite feed reading and two years of news | **Accepted** — extends 0033, 0065 and 0075 (not edited) |
 | [0078](0078-council-fixes-before-launch.md) | Fixes before launch from the second council review | **Accepted** — completes 0071 (updated) and amends 0075 and 0077 (not edited) |
 | [0079](0079-the-feed-shows-stories-about-an-actor.md) | The feed shows stories about an actor; a mention stays on the actor's page | **Accepted** — narrows 0051 and 0070 (not edited) |
+| [0080](0080-known-for-awards-and-most-read.md) | What an actor is known for, their awards, and Wikipedia's most read | **Accepted** — extends 0032 and 0051 (not edited) |
 
 ### Proposals and how they ended
 
