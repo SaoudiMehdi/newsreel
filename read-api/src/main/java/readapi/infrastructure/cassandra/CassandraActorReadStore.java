@@ -57,7 +57,7 @@ class CassandraActorReadStore implements ActorReadStore {
                 + "WHERE idActor = ? AND publishedAt < ? LIMIT ?");
         newsSameSecond = session.prepare("SELECT newsId, publishedAt, title, link, source, role, summary FROM news_by_actor "
                 + "WHERE idActor = ? AND publishedAt = ? AND newsId > ? LIMIT ?");
-        actor = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, imdbId, tmdbId, description, image FROM actors WHERE idActor = ?");
+        actor = session.prepare("SELECT idActor, name, birthDate, deathDate, sitelinks, imdbId, tmdbId, description, image, knownFor, awards FROM actors WHERE idActor = ?");
         article = session.prepare("SELECT id, title, summary, link, source, publishedAt FROM news WHERE id = ?");
         newsOn = session.prepare("SELECT newsId, publishedAt, title, link, source, actors, summary FROM news_by_day WHERE day = ? LIMIT ?");
         newsOnBefore = session.prepare("SELECT newsId, publishedAt, title, link, source, actors, summary FROM news_by_day "
@@ -95,7 +95,8 @@ class CassandraActorReadStore implements ActorReadStore {
         return r == null ? Optional.empty() : Optional.of(new Actor(r.getString("idActor"), r.getString("name"),
                 TextValues.date(r.getString("birthDate")), TextValues.date(r.getString("deathDate")),
                 TextValues.integer(r.getString("sitelinks")), r.getString("imdbId"), r.getString("tmdbId"),
-                r.getString("description"), r.getString("image")));
+                r.getString("description"), r.getString("image"), TextValues.works(r.getString("knownFor")),
+                TextValues.awards(r.getString("awards"))));
     }
 
     @Override
@@ -147,12 +148,13 @@ class CassandraActorReadStore implements ActorReadStore {
         // A full scan, paged by the driver; actors.sitelinks is text there, typed here.
         List<Actor> out = new ArrayList<>(100_000);
         for (Row r : session.execute(SimpleStatement.newInstance(
-                "SELECT idActor, name, birthDate, deathDate, sitelinks, description, image FROM actors").setPageSize(5_000))) {
+                "SELECT idActor, name, birthDate, deathDate, sitelinks, description, image, knownFor FROM actors").setPageSize(5_000))) {
             String name = r.getString("name");
             if (name == null) continue;
             out.add(new Actor(r.getString("idActor"), name, TextValues.date(r.getString("birthDate")),
                     TextValues.date(r.getString("deathDate")), TextValues.integer(r.getString("sitelinks")),
-                    null, null, r.getString("description"), r.getString("image")));
+                    null, null, r.getString("description"), r.getString("image"),
+                    TextValues.works(r.getString("knownFor")), null));
         }
         return out;
     }

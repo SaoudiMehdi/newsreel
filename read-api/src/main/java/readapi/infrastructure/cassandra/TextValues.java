@@ -21,6 +21,42 @@ final class TextValues {
 
     private TextValues() {}
 
+    private static final tools.jackson.databind.json.JsonMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
+
+    /** The works a row's {@code knownFor} JSON lists (ADR-0080); empty when missing or unreadable. */
+    static List<readapi.domain.model.Work> works(String json) {
+        List<readapi.domain.model.Work> out = new ArrayList<>();
+        for (tools.jackson.databind.JsonNode n : array(json)) {
+            String id = n.path("id").asString(""), title = n.path("title").asString("");
+            if (!ACTOR_ID.matcher(id).matches() || title.isBlank()) continue;
+            Integer year = n.path("year").isInt() ? n.path("year").asInt() : null;
+            out.add(new readapi.domain.model.Work(id, title, year));
+        }
+        return out;
+    }
+
+    /** The awards a row's {@code awards} JSON lists (ADR-0080); empty when missing or unreadable. */
+    static List<readapi.domain.model.Award> awards(String json) {
+        List<readapi.domain.model.Award> out = new ArrayList<>();
+        for (tools.jackson.databind.JsonNode n : array(json)) {
+            String id = n.path("id").asString(""), label = n.path("label").asString("");
+            if (ACTOR_ID.matcher(id).matches() && !label.isBlank()) out.add(new readapi.domain.model.Award(id, label));
+        }
+        return out;
+    }
+
+    private static List<tools.jackson.databind.JsonNode> array(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            tools.jackson.databind.JsonNode root = JSON.readTree(json);
+            List<tools.jackson.databind.JsonNode> out = new ArrayList<>();
+            if (root.isArray()) root.forEach(out::add);
+            return out;
+        } catch (RuntimeException e) {
+            return List.of();   // a bad value shows nothing rather than failing the page
+        }
+    }
+
     static LocalDate date(String iso) {
         if (iso == null || iso.length() < 10) return null;
         try {

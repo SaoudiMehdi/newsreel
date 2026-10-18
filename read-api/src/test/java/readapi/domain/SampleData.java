@@ -45,7 +45,10 @@ public final class SampleData {
     public static void load(InMemoryActorReadStore store) {
         store.clear();
         Actor anne = new Actor(HATHAWAY, "Anne Hathaway", LocalDate.of(1982, 11, 12), null, 120, "nm0004266", null,
-                "American actress (born 1982)", "Anne Hathaway 2023.jpg");
+                "American actress (born 1982)", "Anne Hathaway 2023.jpg",
+                List.of(new readapi.domain.model.Work("Q13417189", "Interstellar", 2014),
+                        new readapi.domain.model.Work("Q160071", "Brokeback Mountain", null)),
+                List.of(new readapi.domain.model.Award("Q106301", "Academy Award for Best Supporting Actress")));
         store.born.put(NOV_12, List.of(anne,
                 new Actor(NOBODY, "No News", LocalDate.of(1990, 11, 12), null, 10, null, null)));
         store.born.put(OCT_4, List.of(new Actor(OLD_STAR, "Old Star", LocalDate.of(1900, 10, 4),

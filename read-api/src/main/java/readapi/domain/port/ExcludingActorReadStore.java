@@ -151,7 +151,7 @@ public final class ExcludingActorReadStore implements ActorReadStore {
     private static Actor withoutExcludedPhoto(Actor a, Exclusions x) {
         if (a.image() == null || !x.photos().contains(a.id())) return a;
         return new Actor(a.id(), a.name(), a.birthDate(), a.deathDate(), a.sitelinks(), a.imdbId(), a.tmdbId(),
-                a.description(), null);
+                a.description(), null, a.knownFor(), a.awards());
     }
 
     /** None for headline-only sources; else at most {@value #MAX_SUMMARY} characters, cut at a word. */

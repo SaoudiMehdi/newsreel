@@ -53,4 +53,18 @@ class TextValuesTest {
         assertEquals(List.of(), TextValues.actorRefs(null));
         assertEquals(List.of(), TextValues.actorRefs(""));
     }
+
+    @Test
+    void worksAndAwardsAreReadLeniently() {
+        // ADR-0080: a bad value shows nothing rather than failing the page
+        assertEquals(List.of(new readapi.domain.model.Work("Q2", "Interstellar", 2014),
+                        new readapi.domain.model.Work("Q3", "No Year", null)),
+                TextValues.works("[{\"id\":\"Q2\",\"title\":\"Interstellar\",\"year\":2014},"
+                        + "{\"id\":\"Q3\",\"title\":\"No Year\",\"year\":null},{\"id\":\"bad\",\"title\":\"X\"}]"));
+        assertEquals(List.of(new readapi.domain.model.Award("Q9", "Oscar")),
+                TextValues.awards("[{\"id\":\"Q9\",\"label\":\"Oscar\"},{\"id\":\"Q8\",\"label\":\"\"}]"));
+        assertEquals(List.of(), TextValues.works(null));
+        assertEquals(List.of(), TextValues.works("not json"));
+        assertEquals(List.of(), TextValues.awards("{\"id\":\"Q9\"}"));
+    }
 }
