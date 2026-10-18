@@ -12,6 +12,8 @@ public final class ActorFields {
     public static final String TMDB_ID     = "tmdbId";
     public static final String DESCRIPTION = "description";   // Wikidata's English description
     public static final String IMAGE       = "image";         // a Wikimedia Commons file name (P18)
+    public static final String KNOWN_FOR   = "knownFor";      // up to 3 works they're cast in (P161), JSON (ADR-0080)
+    public static final String AWARDS      = "awards";        // up to 3 awards received (P166), JSON (ADR-0080)
 
     private ActorFields() {}
 }

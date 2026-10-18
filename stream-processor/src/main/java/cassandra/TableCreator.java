@@ -28,11 +28,14 @@ public class TableCreator {
                 "CREATE TABLE IF NOT EXISTS " + CassandraConnector.KEYSPACE + ".actors " +
                 "(idActor text, name text, birthDate text, " +
                 "imdbId text, deathDate text, sitelinks text, tmdbId text, description text, image text, " +
+                "knownFor text, awards text, " +
                 "PRIMARY KEY (idActor))");
             // idActor is the Wikidata id and imdbId optional (ADR-0046). Tables created earlier
             // lack some of these columns, and CREATE IF NOT EXISTS doesn't add them, so add
             // any that are missing.
             addMissingColumns(connector, "actors", "imdbId", "deathDate", "sitelinks", "tmdbId", "description", "image");
+            // ADR-0080: works and awards from Wikidata, as JSON text
+            addMissingColumns(connector, "actors", "knownFor", "awards");
 
             // ADR-0032: "born today, most notable first" as one single-partition read.
             // sitelinks is an int here (not text, ADR-0008's default) so it sorts numerically.

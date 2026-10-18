@@ -92,7 +92,7 @@ public class ActorConsumer implements Runnable {
             String ks = CassandraConnector.KEYSPACE;
             PreparedStatement upsertActor = session.prepare(
                 "INSERT INTO " + ks + ".actors (idActor, name, birthDate, " +
-                "imdbId, deathDate, sitelinks, tmdbId, description, image) VALUES (?,?,?,?,?,?,?,?,?)");
+                "imdbId, deathDate, sitelinks, tmdbId, description, image, knownFor, awards) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
             PreparedStatement previousActor = session.prepare(
                 "SELECT birthDate, sitelinks FROM " + ks + ".actors WHERE idActor = ?");
             PreparedStatement insertBirthday = session.prepare(
@@ -182,6 +182,8 @@ public class ActorConsumer implements Runnable {
         upsert = setIfPresent(upsert, 6, actor.getTmdbId());
         upsert = setIfPresent(upsert, 7, actor.getDescription());
         upsert = setIfPresent(upsert, 8, actor.getImage());
+        upsert = setIfPresent(upsert, 9, actor.getKnownFor());
+        upsert = setIfPresent(upsert, 10, actor.getAwards());
         return upsert;
     }
 

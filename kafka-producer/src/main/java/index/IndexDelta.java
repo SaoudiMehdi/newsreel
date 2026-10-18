@@ -61,7 +61,8 @@ public final class IndexDelta {
     }
 
     /**
-     * 64-bit FNV-1a over the fields the index sets. Two actors with the same fingerprint
+     * 64-bit FNV-1a over the fields the index sets. Works and awards (ADR-0080) count: a new film
+     * or award republishes the actor. Two actors with the same fingerprint
      * are treated as unchanged; an accidental collision on a real change has odds of about
      * 1 in 10^19 per change.
      */
@@ -70,7 +71,8 @@ public final class IndexDelta {
                 Objects.toString(a.getId(), ""), Objects.toString(a.getName(), ""),
                 Objects.toString(a.getBirthDate(), ""), Objects.toString(a.getDeathDate(), ""),
                 Objects.toString(a.getImdbId(), ""), Objects.toString(a.getSitelinks(), ""),
-                Objects.toString(a.getTmdbId(), ""));
+                Objects.toString(a.getTmdbId(), ""), Objects.toString(a.getKnownFor(), ""),
+                Objects.toString(a.getAwards(), ""));
         long hash = 0xcbf29ce484222325L;
         for (byte b : key.getBytes(StandardCharsets.UTF_8)) {
             hash ^= (b & 0xff);

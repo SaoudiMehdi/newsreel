@@ -24,6 +24,9 @@ public class Actor {
     private String tmdbId;
     private String description;
     private String image;
+    /** JSON arrays (ADR-0080): [{"id","title","year"}] and [{"id","label"}], or null. */
+    private String knownFor;
+    private String awards;
 
     public Actor(String id, String name, String birthDate) {
         this.id = id;
@@ -82,6 +85,25 @@ public class Actor {
         return image;
     }
 
+    /** Up to 3 works they're cast in, as a JSON array of {id, title, year}, or null (ADR-0080). */
+    public String getKnownFor() {
+        return knownFor;
+    }
+
+    /** Up to 3 awards they received, as a JSON array of {id, label}, or null (ADR-0080). */
+    public String getAwards() {
+        return awards;
+    }
+
+    /** Sets the works and awards from Wikidata; returns this (ADR-0080). */
+    public Actor withCredits(String knownFor, String awards) {
+        // Normalised as org.json writes them, so a record read back from ActorTopic has the same
+        // text, and the same fingerprint (IndexDelta)
+        this.knownFor = knownFor == null ? null : new org.json.JSONArray(knownFor).toString();
+        this.awards = awards == null ? null : new org.json.JSONArray(awards).toString();
+        return this;
+    }
+
     /** Sets the optional description and image; returns this, for use after {@link #fromIndex}. */
     public Actor withDetails(String description, String image) {
         this.description = description;
@@ -94,7 +116,8 @@ public class Actor {
         return "Actor{id='" + id + "', name='" + name + "', birthDate='" + birthDate
                 + "', imdbId='" + imdbId + "', deathDate='" + deathDate
                 + "', sitelinks=" + sitelinks + ", tmdbId='" + tmdbId
-                + "', description='" + description + "', image='" + image + "'}";
+                + "', description='" + description + "', image='" + image + "', knownFor=" + knownFor
+                + ", awards=" + awards + "}";
     }
 
     /** Serialises to the ActorTopic wire format. Null fields are omitted (org.json semantics). */
@@ -109,6 +132,8 @@ public class Actor {
         actorJson.put(ActorFields.TMDB_ID, tmdbId);
         actorJson.put(ActorFields.DESCRIPTION, description);
         actorJson.put(ActorFields.IMAGE, image);
+        if (knownFor != null) actorJson.put(ActorFields.KNOWN_FOR, new org.json.JSONArray(knownFor));
+        if (awards != null) actorJson.put(ActorFields.AWARDS, new org.json.JSONArray(awards));
         return actorJson.toString();
     }
 
@@ -129,6 +154,10 @@ public class Actor {
         actor.tmdbId = optional(actorJson, ActorFields.TMDB_ID);
         actor.description = optional(actorJson, ActorFields.DESCRIPTION);
         actor.image = optional(actorJson, ActorFields.IMAGE);
+        org.json.JSONArray works = actorJson.optJSONArray(ActorFields.KNOWN_FOR);
+        actor.knownFor = works == null ? null : works.toString();
+        org.json.JSONArray won = actorJson.optJSONArray(ActorFields.AWARDS);
+        actor.awards = won == null ? null : won.toString();
         return actor;
     }
 

@@ -3,10 +3,12 @@ import com.newsreel.common.config.ExclusionList;
 import com.newsreel.common.contract.Topics;
 import com.newsreel.common.model.Actor;
 import index.ActorIndexParser;
+import index.CreditsParser;
 import index.ActorTopicSnapshot;
 import index.IndexDelta;
 import index.SparqlClient;
 import index.WikidataActorQuery;
+import index.WikidataCreditsQuery;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.Producer;
@@ -128,6 +130,24 @@ public final class IndexSync {
         if (index.actors().isEmpty()) {
             throw new IllegalStateException("Query returned no actors; refusing to treat that as an index");
         }
+        // ADR-0080: what each actor is known for, and their awards. Both or nothing: a failed
+        // query fails the sync, so an actor is never published without the credits it had.
+        long creditsStart = System.nanoTime();
+        Map<String, String> knownFor;
+        try (InputStream body = client.selectStream(WikidataCreditsQuery.knownFor(MIN_SITELINKS))) {
+            knownFor = CreditsParser.knownFor(body);
+        }
+        Map<String, String> awards;
+        try (InputStream body = client.selectStream(WikidataCreditsQuery.awards(MIN_SITELINKS))) {
+            awards = CreditsParser.awards(body);
+        }
+        for (Actor actor : index.actors()) {
+            actor.withCredits(knownFor.get(actor.getId()), awards.get(actor.getId()));
+        }
+        log.info("Credits in {} s: works for {} actors, awards for {}",
+                (System.nanoTime() - creditsStart) / 1_000_000_000,
+                index.actors().stream().filter(a -> a.getKnownFor() != null).count(),
+                index.actors().stream().filter(a -> a.getAwards() != null).count());
         return index;
     }
 

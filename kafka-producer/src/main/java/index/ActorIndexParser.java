@@ -116,7 +116,7 @@ public final class ActorIndexParser {
     }
 
     /** One binding row, positioned on its START_OBJECT: variable → its "value". */
-    private static Map<String, String> readRow(JsonParser p) throws IOException {
+    static Map<String, String> readRow(JsonParser p) throws IOException {
         Map<String, String> row = new HashMap<>();
         while (p.nextToken() == JsonToken.FIELD_NAME) {
             String variable = p.currentName();
@@ -137,7 +137,7 @@ public final class ActorIndexParser {
         return row;
     }
 
-    private static Long readDeclaredTotal(JsonParser p) throws IOException {
+    static Long readDeclaredTotal(JsonParser p) throws IOException {
         Long total = null;
         while (p.nextToken() == JsonToken.FIELD_NAME) {
             String key = p.currentName();
