@@ -162,6 +162,18 @@ class NewsFeedServiceTest {
     }
 
     @Test
+    void theFeedPagesBackNinetyDaysAtMost() {
+        // ADR-0080: readers page back three months; the archive stays out of reach in bulk
+        article("2026-10-08T10:00:00Z", "Q1:subject");
+        PageCursor tooOld = new PageCursor(Instant.parse("2026-07-01T00:00:00Z"), null);
+
+        FeedPage page = feed.latest(tooOld, 5);
+
+        assertEquals(List.of(), page.items());
+        assertNull(page.next());
+    }
+
+    @Test
     void aStoryThatOnlyMentionsActorsIsLeftOutAndThePageFilledUp() {
         // ADR-0079: the feed shows stories about an actor; a mention stays on the actor's page
         article("2026-10-08T10:00:00Z", "Q1:subject");

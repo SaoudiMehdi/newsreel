@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import readapi.domain.SampleData;
 import readapi.domain.port.InMemoryActorReadStore;
 import readapi.domain.port.InMemoryDeadLetterReader;
+import readapi.domain.port.InMemoryPageviewSource;
 import readapi.domain.port.InMemoryPhotoSource;
 import readapi.domain.service.ActorSearchService;
 import readapi.infrastructure.config.DomainConfig;
@@ -51,6 +52,11 @@ class ApiControllerTest {
         }
 
         @Bean
+        InMemoryPageviewSource pageviewSource() {
+            return new InMemoryPageviewSource();
+        }
+
+        @Bean
         InMemoryPhotoSource photoSource() {
             return new InMemoryPhotoSource().with("Anne Hathaway 2023.jpg");
         }
@@ -71,6 +77,8 @@ class ApiControllerTest {
     ActorSearchService search;
     @Autowired
     InMemoryPhotoSource photoSource;
+    @Autowired
+    InMemoryPageviewSource pageviews;
 
     @BeforeEach
     void data() {
@@ -88,6 +96,11 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.photo.licenceUrl").value("https://creativecommons.org/licenses/by-sa/4.0"))
                 .andExpect(jsonPath("$.photo.source").value("https://commons.wikimedia.org/wiki/File:Anne_Hathaway_2023.jpg"))
                 .andExpect(jsonPath("$.photo.attribution").value((Object) null))
+                // ADR-0080: what they're known for, and their awards, best known first
+                .andExpect(jsonPath("$.knownFor[0].title").value("Interstellar"))
+                .andExpect(jsonPath("$.knownFor[0].year").value(2014))
+                .andExpect(jsonPath("$.knownFor[1].year").value((Object) null))
+                .andExpect(jsonPath("$.awards[0].label").value("Academy Award for Best Supporting Actress"))
                 .andExpect(jsonPath("$.photo.personalityRights").value(false));
         mvc.perform(get("/api/actors/Q100000003"))   // a profile without a photo
                 .andExpect(status().isOk())
@@ -135,6 +148,23 @@ class ApiControllerTest {
                     .andExpect(jsonPath("$.error").value(containsString("days")));
         }
         mvc.perform(get("/api/actors/abc/activity")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void mostReadOnWikipediaNamesListedActors() throws Exception {
+        // ADR-0080: yesterday's most-read articles about actors in the index
+        pageviews.top.put(java.time.LocalDate.parse("2026-10-03"), java.util.List.of(
+                new readapi.domain.port.PageviewSource.TopArticle("Anne_Hathaway", 250_000),
+                new readapi.domain.port.PageviewSource.TopArticle("Someone_Else", 100_000)));
+        pageviews.ids.put("Anne_Hathaway", SampleData.HATHAWAY);
+        pageviews.ids.put("Someone_Else", "Q999999");
+        mvc.perform(get("/api/most-read"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.day").value("2026-10-03"))
+                .andExpect(jsonPath("$.actors.length()").value(1))
+                .andExpect(jsonPath("$.actors[0].name").value("Anne Hathaway"))
+                .andExpect(jsonPath("$.actors[0].views").value(250000));
+        mvc.perform(get("/api/most-read").param("limit", "21")).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -190,7 +220,8 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.byDay[0].actors[?(@.idActor == '" + SampleData.HATHAWAY + "')].photo").value(annePhoto))
                 .andExpect(jsonPath("$.byDay[0].actors[?(@.idActor == '" + SampleData.NOBODY + "')].photo").value((Object) null));
         mvc.perform(get("/api/search").param("q", "Anne"))
-                .andExpect(jsonPath("$.actors[0].photo").value(annePhoto));
+                .andExpect(jsonPath("$.actors[0].photo").value(annePhoto))
+                .andExpect(jsonPath("$.actors[0].knownFor[0].title").value("Interstellar"));
         mvc.perform(get("/api/trending"))
                 .andExpect(jsonPath("$.actors[?(@.idActor == '" + SampleData.HATHAWAY + "')].photo").value(annePhoto))
                 .andExpect(jsonPath("$.actors[?(@.idActor == '" + SampleData.NOBODY + "')].photo").value((Object) null));

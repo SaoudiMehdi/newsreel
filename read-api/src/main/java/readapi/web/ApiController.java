@@ -15,6 +15,7 @@ import readapi.domain.model.Role;
 import readapi.domain.service.ActorSearchService;
 import readapi.domain.service.ActorService;
 import readapi.domain.service.BornTodayService;
+import readapi.domain.service.MostReadService;
 import readapi.domain.service.NewsFeedService;
 import readapi.domain.service.OnThisDayService;
 import readapi.domain.service.PhotoService;
@@ -27,6 +28,7 @@ import readapi.web.dto.Responses.BirthdaysResponse;
 import readapi.web.dto.Responses.BornTodayResponse;
 import readapi.web.dto.Responses.ErrorResponse;
 import readapi.web.dto.Responses.FeedResponse;
+import readapi.web.dto.Responses.MostReadResponse;
 import readapi.web.dto.Responses.RelatedResponse;
 import readapi.web.dto.Responses.OnThisDayResponse;
 import readapi.web.dto.Responses.SearchResponse;
@@ -64,15 +66,17 @@ class ApiController {
     private final NewsFeedService feed;
     private final OnThisDayService onThisDay;
     private final PhotoService photos;
+    private final MostReadService mostRead;
 
     ApiController(BornTodayService bornToday, ActorService actors, ActorSearchService search, NewsFeedService feed,
-                  OnThisDayService onThisDay, PhotoService photos) {
+                  OnThisDayService onThisDay, PhotoService photos, MostReadService mostRead) {
         this.bornToday = bornToday;
         this.actors = actors;
         this.search = search;
         this.feed = feed;
         this.onThisDay = onThisDay;
         this.photos = photos;
+        this.mostRead = mostRead;
     }
 
     @GetMapping("/born-today")
@@ -127,6 +131,12 @@ class ApiController {
                               @RequestParam(required = false) String limit) {
         int d = intParam("days", days, 7, 1, 14);
         return TrendingResponse.of(d, feed.trending(d, intParam("limit", limit, 10, 1, 30)), search::byId);
+    }
+
+    /** The actors most read about on English Wikipedia yesterday (ADR-0080), next to the news. */
+    @GetMapping("/most-read")
+    MostReadResponse mostRead(@RequestParam(required = false) String limit) {
+        return MostReadResponse.of(mostRead.mostRead(intParam("limit", limit, 10, 1, 20)), search::byId);
     }
 
     @GetMapping("/status")

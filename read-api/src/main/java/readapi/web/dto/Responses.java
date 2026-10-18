@@ -1,6 +1,8 @@
 package readapi.web.dto;
 
 import readapi.domain.model.Activity;
+import readapi.domain.model.Award;
+import readapi.domain.model.Work;
 import readapi.domain.model.Actor;
 import readapi.domain.model.ActorIdPage;
 import readapi.domain.model.ActorProfile;
@@ -11,6 +13,7 @@ import readapi.domain.model.DeadLetterPage;
 import readapi.domain.model.DiedOn;
 import readapi.domain.model.FeedItem;
 import readapi.domain.model.FeedPage;
+import readapi.domain.model.MostRead;
 import readapi.domain.model.NewsLink;
 import readapi.domain.model.NewsPage;
 import readapi.domain.model.Photo;
@@ -83,10 +86,12 @@ public final class Responses {
         }
     }
 
+    /** {@code knownFor}: up to three works, best known first, possibly empty (ADR-0080). */
     public record ActorHit(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
-                           Integer sitelinks, String photo) {
+                           Integer sitelinks, String photo, List<Work> knownFor) {
         static ActorHit of(Actor a) {
-            return new ActorHit(a.id(), a.name(), a.description(), a.birthDate(), a.deathDate(), a.sitelinks(), photoUrl(a));
+            return new ActorHit(a.id(), a.name(), a.description(), a.birthDate(), a.deathDate(), a.sitelinks(), photoUrl(a),
+                    a.knownFor());
         }
     }
 
@@ -196,6 +201,21 @@ public final class Responses {
         }
     }
 
+    /**
+     * The actors most read about on English Wikipedia on {@code day} (ADR-0080), most read first;
+     * {@code views} is that day's page views. Wikimedia's pageviews data is CC0.
+     */
+    public record MostReadResponse(LocalDate day, List<MostReadActor> actors) {
+        public static MostReadResponse of(MostRead m, Function<String, Actor> names) {
+            return new MostReadResponse(m.day(), m.actors().stream()
+                    .map(e -> new MostReadActor(e.actorId(), nameOf(names, e.actorId()), descriptionOf(names, e.actorId()),
+                            photoUrl(names.apply(e.actorId())), e.views()))
+                    .toList());
+        }
+    }
+
+    public record MostReadActor(String idActor, String name, String description, String photo, long views) {}
+
     /** What the About page shows: the size and age of the search index, and today's date (UTC). */
     public record StatusResponse(int actorsIndexed, Instant actorsIndexedAt, LocalDate today) {}
 
@@ -212,13 +232,14 @@ public final class Responses {
      */
     public record ActorResponse(String idActor, String name, String description, LocalDate birthDate, LocalDate deathDate,
                                 Integer age, Integer sitelinks, String imdbId, String tmdbId, PhotoResponse photo,
-                                ReplyResponse reply) {
+                                ReplyResponse reply, List<Work> knownFor, List<Award> awards) {
         public static ActorResponse of(ActorProfile p, Photo photo) {
             return new ActorResponse(p.actor().id(), p.actor().name(), p.actor().description(), p.actor().birthDate(),
                     p.actor().deathDate(),
                     p.age(), p.actor().sitelinks(), p.actor().imdbId(), p.actor().tmdbId(),
                     photo == null ? null : PhotoResponse.of(p.actor().id(), photo),
-                    p.reply() == null ? null : new ReplyResponse(p.reply().text(), p.reply().date()));
+                    p.reply() == null ? null : new ReplyResponse(p.reply().text(), p.reply().date()),
+                    p.actor().knownFor(), p.actor().awards());
         }
     }
 

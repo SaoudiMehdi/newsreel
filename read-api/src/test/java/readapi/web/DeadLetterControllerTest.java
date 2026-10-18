@@ -61,6 +61,11 @@ class DeadLetterControllerTest {
         InMemoryPhotoSource photoSource() {
             return new InMemoryPhotoSource().with("Anne Hathaway 2023.jpg");
         }
+
+        @Bean
+        readapi.domain.port.InMemoryPageviewSource pageviewSource() {
+            return new readapi.domain.port.InMemoryPageviewSource();
+        }
     }
 
     @Autowired

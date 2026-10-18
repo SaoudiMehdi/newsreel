@@ -14,6 +14,8 @@ import readapi.domain.port.DeadLetterReader;
 import readapi.domain.port.InMemoryActorReadStore;
 import readapi.domain.port.InMemoryDeadLetterReader;
 import readapi.domain.port.InMemoryPhotoSource;
+import readapi.domain.port.InMemoryPageviewSource;
+import readapi.domain.port.PageviewSource;
 import readapi.domain.port.PhotoSource;
 
 import java.time.Instant;
@@ -125,6 +127,17 @@ public final class DevServer {
                 store.actors.put(a.id(), a);
             }
             return store;
+        }
+
+        /** Wikipedia's most read yesterday (ADR-0080): the star, and an article about no actor. */
+        @Bean
+        PageviewSource pageviewSource() {
+            InMemoryPageviewSource source = new InMemoryPageviewSource();
+            LocalDate yesterday = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+            source.top.put(yesterday, List.of(new PageviewSource.TopArticle("Some_Event", 900_000),
+                    new PageviewSource.TopArticle("Sample_Star", 250_000)));
+            source.ids.put("Sample_Star", "Q0000215");
+            return source;
         }
 
         /** The star has a photo (a 1x1 PNG), with a typical Commons credit. */

@@ -7,11 +7,13 @@ import readapi.domain.model.Exclusions;
 import readapi.domain.port.ActorReadStore;
 import readapi.domain.port.DeadLetterReader;
 import readapi.domain.port.ExcludingActorReadStore;
+import readapi.domain.port.PageviewSource;
 import readapi.domain.port.PhotoSource;
 import readapi.domain.service.ActorSearchService;
 import readapi.domain.service.ActorService;
 import readapi.domain.service.BornTodayService;
 import readapi.domain.service.DeadLetterService;
+import readapi.domain.service.MostReadService;
 import readapi.domain.service.NewsFeedService;
 import readapi.domain.service.OnThisDayService;
 import readapi.domain.service.PhotoService;
@@ -87,6 +89,12 @@ public class DomainConfig {
     @Bean
     OnThisDayService onThisDayService(ActorSearchService index, Clock clock) {
         return new OnThisDayService(index, clock);
+    }
+
+    /** Wikipedia's most-read actors (ADR-0080): only people in the index, and not excluded. */
+    @Bean
+    MostReadService mostReadService(PageviewSource source, Clock clock, ActorSearchService search) {
+        return new MostReadService(source, clock, id -> search.byId(id) != null);
     }
 
     @Bean

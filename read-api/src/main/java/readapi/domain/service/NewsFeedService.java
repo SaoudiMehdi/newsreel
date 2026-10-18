@@ -95,8 +95,12 @@ public class NewsFeedService {
     /**
      * Up to {@code limit} articles after the {@code before} cursor (or from now), newest first,
      * walking back one day at a time. {@code next} is the cursor after the last one (ADR-0056).
+     * The public feed pages back {@value #HISTORY_DAYS} days at most (ADR-0080): enough for
+     * readers, without serving the whole two-year archive to anyone copying it in bulk.
      */
     public FeedPage latest(PageCursor before, int limit) {
+        Instant oldest = Instant.now(clock).minus(Duration.ofDays(HISTORY_DAYS));
+        if (before != null && !before.publishedAt().isAfter(oldest)) return new FeedPage(List.of(), null);
         LocalDate day = (before != null ? before.publishedAt() : Instant.now(clock)).atZone(ZoneOffset.UTC).toLocalDate();
         List<FeedItem> items = new ArrayList<>(limit);
         for (int i = 0; i < MAX_DAYS_BACK && items.size() < limit; i++, day = day.minusDays(1)) {
@@ -116,6 +120,9 @@ public class NewsFeedService {
         FeedItem last = items.size() == limit ? items.get(limit - 1) : null;
         return new FeedPage(items, last == null ? null : PageCursor.after(last.publishedAt(), last.newsId()));
     }
+
+    /** How far back the public feed pages (ADR-0080). */
+    static final int HISTORY_DAYS = 90;
 
     /** Most reads of one day's partition to fill a page after stories are left out. */
     static final int MAX_READS_PER_DAY = 10;
