@@ -73,9 +73,15 @@ public class DomainConfig {
         return new ActorSearchService(shown(store), clock, this::visible);
     }
 
+    /**
+     * The feed, trending and related actors show only people still in the index (ADR-0079): someone
+     * who left it (ADR-0074) keeps their stored news, but isn't named, ranked or used to show a
+     * story. Until the index is first built, nobody is held back.
+     */
     @Bean
-    NewsFeedService newsFeedService(ActorReadStore store, Clock clock) {
-        return new NewsFeedService(shown(store), clock, this::visible);
+    NewsFeedService newsFeedService(ActorReadStore store, Clock clock, ActorSearchService search) {
+        return new NewsFeedService(shown(store), clock,
+                id -> visible(id) && (search.refreshedAt() == null || search.byId(id) != null));
     }
 
     @Bean

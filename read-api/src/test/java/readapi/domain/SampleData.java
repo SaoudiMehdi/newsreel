@@ -62,7 +62,7 @@ public final class SampleData {
         // news_by_day (ADR-0051): one article today, about Anne, also mentioning someone not indexed.
         store.feed.put(LocalDate.of(2026, 10, 4), List.of(new FeedItem(ARTICLE, Instant.parse("2026-10-04T10:00:00Z"),
                 "Anne Hathaway joins a new film", "https://example.com/a", "deadline.com",
-                List.of(new FeedItem.ActorRef(HATHAWAY, Role.SUBJECT), new FeedItem.ActorRef("Q777", Role.MENTIONED)),
+                List.of(new FeedItem.ActorRef(HATHAWAY, Role.SUBJECT), new FeedItem.ActorRef(NOBODY, Role.MENTIONED)),
                 "The actress joins the cast of a new drama.")));
     }
 }

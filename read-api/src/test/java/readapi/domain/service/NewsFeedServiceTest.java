@@ -52,7 +52,7 @@ class NewsFeedServiceTest {
         // Days are stored newest first, as Cassandra returns them.
         article("2026-10-08T10:00:00Z", "Q1:subject");
         article("2026-10-08T09:00:00Z", "Q2:subject");
-        article("2026-10-06T23:00:00Z", "Q1:mentioned");
+        article("2026-10-06T23:00:00Z", "Q1:subject");
         article("2026-10-06T08:00:00Z", "Q3:subject");
 
         FeedPage first = feed.latest(null, 3);
@@ -149,7 +149,7 @@ class NewsFeedServiceTest {
     }
 
     @Test
-    void eachTrendCarriesTheNewestHeadlineAboutThemElseTheNewestMentioningThem() {
+    void eachTrendCarriesTheNewestHeadlineAboutThem() {
         // ADR-0070: the "why trending" line.
         articleWithId("2026-10-06T10:00:00Z", "old-about", "Q1:subject");
         articleWithId("2026-10-08T09:00:00Z", "new-about", "Q1:subject", "Q2:mentioned");
@@ -158,11 +158,40 @@ class NewsFeedServiceTest {
         articleWithId("2026-09-20T10:00:00Z", "outside", "Q2:subject");   // before the 7 days
         List<Trend> top = feed.trending(7, 10);
         assertEquals("new-about", headlineOf(top, "Q1"), "about them beats a newer mention");
-        assertEquals("new-about", headlineOf(top, "Q2"), "only mentioned: the newest mention in the period");
+        assertNull(headlineOf(top, "Q2"), "only mentioned in the period: a mention explains nothing (ADR-0079)");
+    }
+
+    @Test
+    void aStoryThatOnlyMentionsActorsIsLeftOutAndThePageFilledUp() {
+        // ADR-0079: the feed shows stories about an actor; a mention stays on the actor's page
+        article("2026-10-08T10:00:00Z", "Q1:subject");
+        article("2026-10-08T09:30:00Z", "Q2:mentioned");
+        article("2026-10-08T09:00:00Z", "Q2:mentioned", "Q3:mentioned");
+        article("2026-10-08T08:00:00Z", "Q3:subject", "Q2:mentioned");
+        article("2026-10-08T07:00:00Z", "Q4:subject");
+
+        FeedPage first = feed.latest(null, 2);
+
+        assertEquals(List.of("2026-10-08T10:00:00Z", "2026-10-08T08:00:00Z"), times(first));
+        assertEquals(List.of("2026-10-08T07:00:00Z"), times(feed.latest(first.next(), 2)));
+    }
+
+    @Test
+    void anActorNoLongerListedNeitherShowsAStoryNorIsNamedInIt() {
+        // ADR-0079: someone who left the index (ADR-0074) keeps their stored news, unseen
+        NewsFeedService listed = new NewsFeedService(store, NOW, id -> !id.equals("Q9"));
+        article("2026-10-08T10:00:00Z", "Q9:subject");
+        article("2026-10-08T09:00:00Z", "Q1:subject", "Q9:mentioned");
+
+        FeedPage page = listed.latest(null, 5);
+
+        assertEquals(List.of("2026-10-08T09:00:00Z"), times(page));
+        assertEquals(List.of("Q1"), page.items().get(0).actors().stream().map(FeedItem.ActorRef::id).toList());
     }
 
     private static String headlineOf(List<Trend> trends, String actorId) {
-        return trends.stream().filter(t -> t.actorId().equals(actorId)).findFirst().orElseThrow().headline().newsId();
+        FeedItem headline = trends.stream().filter(t -> t.actorId().equals(actorId)).findFirst().orElseThrow().headline();
+        return headline == null ? null : headline.newsId();
     }
 
     @Test

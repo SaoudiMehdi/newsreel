@@ -193,8 +193,8 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.actors[0].photo").value(annePhoto));
         mvc.perform(get("/api/trending"))
                 .andExpect(jsonPath("$.actors[?(@.idActor == '" + SampleData.HATHAWAY + "')].photo").value(annePhoto))
-                .andExpect(jsonPath("$.actors[?(@.idActor == 'Q777')].photo").value((Object) null));
-        mvc.perform(get("/api/actors/Q777/related"))
+                .andExpect(jsonPath("$.actors[?(@.idActor == '" + SampleData.NOBODY + "')].photo").value((Object) null));
+        mvc.perform(get("/api/actors/" + SampleData.NOBODY + "/related"))
                 .andExpect(jsonPath("$.actors[0].photo").value(annePhoto));
         // ADR-0070: and the actors named in each article of the feed.
         mvc.perform(get("/api/news"))
@@ -446,9 +446,9 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.news[0].actors[0].idActor").value(SampleData.HATHAWAY))
                 .andExpect(jsonPath("$.news[0].actors[0].name").value("Anne Hathaway"))
                 .andExpect(jsonPath("$.news[0].actors[0].role").value("subject"))
-                // An actor the index doesn't know keeps its id, with no name.
-                .andExpect(jsonPath("$.news[0].actors[1].idActor").value("Q777"))
-                .andExpect(jsonPath("$.news[0].actors[1].name").isEmpty())
+                .andExpect(jsonPath("$.news[0].actors[1].idActor").value(SampleData.NOBODY))
+                .andExpect(jsonPath("$.news[0].actors[1].name").value("No News"))
+                .andExpect(jsonPath("$.news[0].actors[1].role").value("mentioned"))
                 .andExpect(jsonPath("$.next").isEmpty());
         mvc.perform(get("/api/news").param("before", "2026-10-04T10:00:00Z")).andExpect(jsonPath("$.count").value(0));
     }
@@ -475,20 +475,21 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.actors[0].headline.link").isString())
                 .andExpect(jsonPath("$.actors[0].headline.source").value("deadline.com"))
                 .andExpect(jsonPath("$.actors[0].headline.publishedAt").value("2026-10-04T10:00:00Z"))
-                .andExpect(jsonPath("$.actors[1].headline.newsId").value(SampleData.ARTICLE));
+                // ADR-0079: only mentioned in the period: no headline, the description explains instead
+                .andExpect(jsonPath("$.actors[1].headline").value((Object) null));
     }
 
     @Test
     void relatedActorsComeFromTheSameArticles() throws Exception {
-        // The sample article names Anne Hathaway and Q777, an actor not in the index.
+        // The sample article names Anne Hathaway, and mentions "No News".
         mvc.perform(get("/api/actors/" + SampleData.HATHAWAY + "/related"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.idActor").value(SampleData.HATHAWAY))
                 .andExpect(jsonPath("$.days").value(30))
-                .andExpect(jsonPath("$.actors[0].idActor").value("Q777"))
-                .andExpect(jsonPath("$.actors[0].name").value((Object) null))
+                .andExpect(jsonPath("$.actors[0].idActor").value(SampleData.NOBODY))
+                .andExpect(jsonPath("$.actors[0].name").value("No News"))
                 .andExpect(jsonPath("$.actors[0].together").value(1));
-        mvc.perform(get("/api/actors/Q777/related"))
+        mvc.perform(get("/api/actors/" + SampleData.NOBODY + "/related"))
                 .andExpect(jsonPath("$.actors[0].name").value("Anne Hathaway"))
                 .andExpect(jsonPath("$.actors[0].description").value("American actress (born 1982)"));
         mvc.perform(get("/api/actors/abc/related")).andExpect(status().isBadRequest());

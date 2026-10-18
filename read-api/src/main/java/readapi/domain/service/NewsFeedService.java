@@ -31,7 +31,7 @@ public class NewsFeedService {
     /** Articles read per day for trending: far above the dozens a day the feeds give. */
     static final int TRENDING_PER_DAY = 2000;
     /** Trending changes slowly; computing it reads one partition per day, so it's cached. */
-    static final Duration TRENDING_CACHE = Duration.ofMinutes(10);
+    static final Duration TRENDING_CACHE = Duration.ofMinutes(5);
     /** How fast an article stops counting for trending: its weight halves every two days. */
     static final Duration HALF_LIFE = Duration.ofHours(48);
     /** Days before the trending window that measure an actor's usual amount of news. */
@@ -50,21 +50,21 @@ public class NewsFeedService {
 
     /**
      * One actor's articles in a trending window: counts, decayed weight, per day, usual weight,
-     * and the newest article about them and naming them at all.
+     * and the newest article about them.
      */
     private static final class Recent {
         int about, mentions;
         double weight, usual;
         final int[] daily;
-        FeedItem newestAbout, newest;
+        FeedItem newestAbout;
 
         void saw(FeedItem item, Role role) {
             if (role == Role.SUBJECT && isNewer(item, newestAbout)) newestAbout = item;
-            if (isNewer(item, newest)) newest = item;
         }
 
+        /** Only a story about them: one that merely mentions them would explain nothing (ADR-0079). */
         FeedItem headline() {
-            return newestAbout != null ? newestAbout : newest;
+            return newestAbout;
         }
 
         private static boolean isNewer(FeedItem item, FeedItem than) {
@@ -100,10 +100,36 @@ public class NewsFeedService {
         LocalDate day = (before != null ? before.publishedAt() : Instant.now(clock)).atZone(ZoneOffset.UTC).toLocalDate();
         List<FeedItem> items = new ArrayList<>(limit);
         for (int i = 0; i < MAX_DAYS_BACK && items.size() < limit; i++, day = day.minusDays(1)) {
-            items.addAll(store.newsOn(day, limit - items.size(), i == 0 ? before : null));
+            // A day is read on from its last raw row while stories left out leave the page short
+            PageCursor cursor = i == 0 ? before : null;
+            for (int reads = 0; reads < MAX_READS_PER_DAY && items.size() < limit; reads++) {
+                List<FeedItem> raw = store.newsOn(day, limit, cursor);
+                for (FeedItem item : raw) {
+                    FeedItem shown = aboutAnActor(item);
+                    if (shown != null && items.size() < limit) items.add(shown);
+                }
+                if (raw.size() < limit) break;   // the day has no more
+                FeedItem lastRaw = raw.get(raw.size() - 1);
+                cursor = PageCursor.after(lastRaw.publishedAt(), lastRaw.newsId());
+            }
         }
         FeedItem last = items.size() == limit ? items.get(limit - 1) : null;
         return new FeedPage(items, last == null ? null : PageCursor.after(last.publishedAt(), last.newsId()));
+    }
+
+    /** Most reads of one day's partition to fill a page after stories are left out. */
+    static final int MAX_READS_PER_DAY = 10;
+
+    /**
+     * The story as the feed shows it (ADR-0079): only the actors still listed, and only if one
+     * of them is its subject. A story that merely mentions an actor stays on that actor's page.
+     */
+    private FeedItem aboutAnActor(FeedItem item) {
+        List<FeedItem.ActorRef> refs = item.actors().stream().filter(ref -> visible.test(ref.id())).toList();
+        if (refs.stream().noneMatch(ref -> ref.role() == Role.SUBJECT)) return null;
+        return refs.size() == item.actors().size() ? item
+                : new FeedItem(item.newsId(), item.publishedAt(), item.title(), item.link(), item.source(), refs,
+                        item.summary());
     }
 
     /**

@@ -15,7 +15,7 @@ import java.time.Instant;
 
 /**
  * Rebuilds the in-memory search index (ADR-0050): once the application is ready, then every
- * {@code search.refresh-interval} (default 15 minutes; SEARCH_REFRESHINTERVAL). New and
+ * {@code search.refresh-interval} (default 5 minutes; SEARCH_REFRESHINTERVAL). New and
  * removed actors appear within minutes. A rebuild re-reads ~83k names: seconds.
  *
  * While the actors are still loading (a fresh install, whose index starts empty), it
@@ -44,7 +44,7 @@ class SearchIndexRefresher {
     private final Duration interval;
 
     SearchIndexRefresher(ActorSearchService search, TaskScheduler scheduler,
-            @Value("${search.refresh-interval:PT15M}") Duration interval) {
+            @Value("${search.refresh-interval:PT5M}") Duration interval) {
         this.search = search;
         this.scheduler = scheduler;
         this.interval = interval;
