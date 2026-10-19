@@ -91,7 +91,7 @@ jobs:
       - name: Build images
         id: build
         continue-on-error: true
-        uses: docker/bake-action@018cb6412ab401ebaa809aa5f85966b74628600f # v7.4.0
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false   # an artifact per run would eat the storage quota
         with:
@@ -102,7 +102,7 @@ jobs:
             *.cache-to=type=gha,scope=newsreel,mode=max
       - name: Build images (second attempt)
         if: steps.build.outcome == 'failure'
-        uses: docker/bake-action@018cb6412ab401ebaa809aa5f85966b74628600f # v7.4.0
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false
         with:
