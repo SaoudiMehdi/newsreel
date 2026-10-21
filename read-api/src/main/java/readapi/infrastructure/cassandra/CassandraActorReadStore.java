@@ -143,12 +143,19 @@ class CassandraActorReadStore implements ActorReadStore {
         return out;
     }
 
+    /** Rows per page of the full scan, and how long one page may take (ADR-0080). */
+    static final int SCAN_PAGE = 2_000;
+    static final java.time.Duration SCAN_TIMEOUT = java.time.Duration.ofSeconds(10);
+
     @Override
     public List<Actor> allActors() {
-        // A full scan, paged by the driver; actors.sitelinks is text there, typed here.
+        // A full scan, paged by the driver; actors.sitelinks is text there, typed here. It runs in
+        // the background, so each page may take longer than a request: with knownFor (ADR-0080),
+        // pages of 5,000 rows no longer came back within the 2 s request timeout.
         List<Actor> out = new ArrayList<>(100_000);
         for (Row r : session.execute(SimpleStatement.newInstance(
-                "SELECT idActor, name, birthDate, deathDate, sitelinks, description, image, knownFor FROM actors").setPageSize(5_000))) {
+                "SELECT idActor, name, birthDate, deathDate, sitelinks, description, image, knownFor FROM actors")
+                .setPageSize(SCAN_PAGE).setTimeout(SCAN_TIMEOUT))) {
             String name = r.getString("name");
             if (name == null) continue;
             out.add(new Actor(r.getString("idActor"), name, TextValues.date(r.getString("birthDate")),
