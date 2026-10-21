@@ -32,7 +32,9 @@ and the free "where to watch" services don't.
   most read about on English Wikipedia yesterday (or the day before, until Wikimedia
   publishes): one call to the pageviews `top` endpoint, then about 20 calls to the English
   Wikipedia API to turn titles into Wikidata items, with redirects followed. Only actors in
-  the index and not excluded; cached an hour; a failure shows nothing. The site shows it on
+  the index and not excluded, decided when read. Built in the background at startup and then
+  hourly (`MostReadRefresher`), never during a request: a build takes several seconds, longer
+  than the site waits. A failed build keeps the last list. The site shows it on
   `/trending` beside the news, never instead of it, with "Source: Wikimedia page views".
 - **The public feed pages back 90 days at most.** `/api/news?before=` older than that is an
   empty last page: enough for readers, and the two-year archive (ADR-0077) isn't served in
@@ -52,7 +54,8 @@ and the free "where to watch" services don't.
 - **The first sync after deploy republishes every actor** once, since their fingerprint now
   includes the credits.
 - **Three QLever queries a day** instead of one: a QLever outage fails the whole sync.
-- **The read API calls Wikimedia** about 21 times an hour at most, from the cache's refresh.
+- **The read API calls Wikimedia** about 21 times an hour, from the scheduled refresh (every
+  10 minutes while it fails).
 
 ### Neutral
 

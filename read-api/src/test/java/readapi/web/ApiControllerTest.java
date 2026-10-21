@@ -79,6 +79,8 @@ class ApiControllerTest {
     InMemoryPhotoSource photoSource;
     @Autowired
     InMemoryPageviewSource pageviews;
+    @Autowired
+    readapi.domain.service.MostReadService mostRead;
 
     @BeforeEach
     void data() {
@@ -158,6 +160,9 @@ class ApiControllerTest {
                 new readapi.domain.port.PageviewSource.TopArticle("Someone_Else", 100_000)));
         pageviews.ids.put("Anne_Hathaway", SampleData.HATHAWAY);
         pageviews.ids.put("Someone_Else", "Q999999");
+        mvc.perform(get("/api/most-read"))
+                .andExpect(jsonPath("$.actors.length()").value(0));   // before the first refresh
+        mostRead.refresh();   // the scheduler's job (MostReadRefresher)
         mvc.perform(get("/api/most-read"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.day").value("2026-10-03"))
