@@ -19,6 +19,7 @@ import readapi.domain.model.NewsPage;
 import readapi.domain.model.Photo;
 import readapi.domain.model.Related;
 import readapi.domain.model.SearchResult;
+import readapi.domain.model.SensitiveTopic;
 import readapi.domain.model.Trend;
 
 import java.time.Instant;
@@ -38,12 +39,16 @@ public final class Responses {
 
     private Responses() {}
 
-    /** {@code summary}: a standfirst of at most 240 characters, or null (ADR-0061). */
+    /**
+     * {@code summary}: a standfirst of at most 240 characters, or null (ADR-0061).
+     * {@code sensitive}: about crime, health or private life, so shown without a face (ADR-0081).
+     */
     public record NewsItem(String newsId, String title, String summary, String link, String source, Instant publishedAt,
-                           String role) {
+                           String role, boolean sensitive) {
         static NewsItem of(NewsLink l) {
             return new NewsItem(l.newsId(), l.title(), l.summary(), l.link(), l.source(), l.publishedAt(),
-                    l.role() == null ? null : l.role().name().toLowerCase(Locale.ROOT));
+                    l.role() == null ? null : l.role().name().toLowerCase(Locale.ROOT),
+                    SensitiveTopic.in(l.title(), l.summary()));
         }
 
         static List<NewsItem> of(List<NewsLink> links) {
@@ -112,22 +117,30 @@ public final class Responses {
      */
     public record NamedActor(String idActor, String name, String role, String photo) {}
 
+    /**
+     * {@code sensitive}: about crime, health or private life (ADR-0081). Its actors then come
+     * without a photo, so no page can put a face next to it.
+     */
     public record FeedEntry(String newsId, String title, String summary, String link, String source, Instant publishedAt,
-                            List<NamedActor> actors) {}
+                            List<NamedActor> actors, boolean sensitive) {}
 
     /** The latest news across all actors (ADR-0051); {@code next} is the next page's {@code before}. */
     public record FeedResponse(int count, List<FeedEntry> news, String next) {
         public static FeedResponse of(FeedPage page, Function<String, Actor> names) {
             List<FeedEntry> news = page.items().stream()
-                    .map(i -> new FeedEntry(i.newsId(), i.title(), i.summary(), i.link(), i.source(), i.publishedAt(),
-                            i.actors().stream().map(r -> namedActor(r, names.apply(r.id()))).toList()))
+                    .map(i -> {
+                        boolean sensitive = SensitiveTopic.in(i.title(), i.summary());
+                        return new FeedEntry(i.newsId(), i.title(), i.summary(), i.link(), i.source(), i.publishedAt(),
+                                i.actors().stream().map(r -> namedActor(r, names.apply(r.id()), sensitive)).toList(),
+                                sensitive);
+                    })
                     .toList();
             return new FeedResponse(news.size(), news, page.next() == null ? null : page.next().token());
         }
 
-        private static NamedActor namedActor(FeedItem.ActorRef ref, Actor actor) {
+        private static NamedActor namedActor(FeedItem.ActorRef ref, Actor actor, boolean sensitive) {
             return new NamedActor(ref.id(), actor == null ? null : actor.name(),
-                    ref.role().name().toLowerCase(Locale.ROOT), photoUrl(actor));
+                    ref.role().name().toLowerCase(Locale.ROOT), sensitive ? null : photoUrl(actor));
         }
     }
 

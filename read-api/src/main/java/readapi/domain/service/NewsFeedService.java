@@ -5,6 +5,7 @@ import readapi.domain.model.FeedPage;
 import readapi.domain.model.PageCursor;
 import readapi.domain.model.Related;
 import readapi.domain.model.Role;
+import readapi.domain.model.SensitiveTopic;
 import readapi.domain.model.Trend;
 import readapi.domain.port.ActorReadStore;
 
@@ -59,10 +60,15 @@ public class NewsFeedService {
         FeedItem newestAbout;
 
         void saw(FeedItem item, Role role) {
-            if (role == Role.SUBJECT && isNewer(item, newestAbout)) newestAbout = item;
+            if (role == Role.SUBJECT && isNewer(item, newestAbout) && !SensitiveTopic.in(item.title(), item.summary())) {
+                newestAbout = item;
+            }
         }
 
-        /** Only a story about them: one that merely mentions them would explain nothing (ADR-0079). */
+        /**
+         * Only a story about them: one that merely mentions them would explain nothing (ADR-0079).
+         * Never a sensitive one: it still counts, but isn't put forward as the reason (ADR-0081).
+         */
         FeedItem headline() {
             return newestAbout;
         }

@@ -162,6 +162,18 @@ class NewsFeedServiceTest {
     }
 
     @Test
+    void aSensitiveStoryCountsButIsNeverTheReason() {
+        // ADR-0081: an arrest or an illness never becomes the line beside a ranked face
+        articleWithId("2026-10-07T10:00:00Z", "premiere", "Q1:subject");
+        store.feed.computeIfAbsent(LocalDate.parse("2026-10-08"), d -> new ArrayList<>())
+                .add(new FeedItem("arrest", Instant.parse("2026-10-08T10:00:00Z"), "Star arrested after crash",
+                        "https://example.com/a", "variety.com", List.of(new FeedItem.ActorRef("Q1", Role.SUBJECT))));
+        Trend q1 = feed.trending(7, 10).get(0);
+        assertEquals(2, q1.about(), "it still counts");
+        assertEquals("premiere", q1.headline().newsId(), "the older, plain story explains the rank");
+    }
+
+    @Test
     void theFeedPagesBackNinetyDaysAtMost() {
         // ADR-0080: readers page back three months; the archive stays out of reach in bulk
         article("2026-10-08T10:00:00Z", "Q1:subject");
