@@ -130,6 +130,7 @@ feed into.
 | [0078](0078-council-fixes-before-launch.md) | Fixes before launch from the second council review | **Accepted** — completes 0071 (updated) and amends 0075 and 0077 (not edited) |
 | [0079](0079-the-feed-shows-stories-about-an-actor.md) | The feed shows stories about an actor; a mention stays on the actor's page | **Accepted** — narrows 0051 and 0070 (not edited) |
 | [0080](0080-known-for-awards-and-most-read.md) | What an actor is known for, their awards, and Wikipedia's most read | **Accepted** — extends 0032 and 0051 (not edited) |
+| [0081](0081-legal-review-fixes.md) | Fixes from the pre-launch legal review: sensitive stories, publishers, the bot | **Accepted** — narrows 0070 and 0075 (not edited) |
 
 ### Proposals and how they ended
 
