@@ -1,5 +1,6 @@
 package readapi.infrastructure.wikimedia;
 
+import readapi.infrastructure.config.UserAgent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
@@ -35,7 +36,7 @@ class WikimediaPageviewSource implements PageviewSource {
 
     private static final Logger log = LoggerFactory.getLogger(WikimediaPageviewSource.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String USER_AGENT = "Newsreel read-api (+https://github.com/SaoudiMehdi/newsreel)";
+    private static final String USER_AGENT = UserAgent.of("read-api");
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy/MM/dd");
     /** Titles per Wikipedia API request: its limit for normal clients. */

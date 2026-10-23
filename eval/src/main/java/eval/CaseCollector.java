@@ -1,5 +1,6 @@
 package eval;
 
+import com.newsreel.common.config.UserAgent;
 import com.newsreel.common.model.Actor;
 import com.newsreel.common.model.Article;
 import feed.FeedFetcher;
@@ -44,15 +45,14 @@ public final class CaseCollector {
 
     private static final String QLEVER = "https://qlever.dev/api/wikidata";
     private static final String USER_AGENT =
-            "Newsreel eval CaseCollector (+https://github.com/SaoudiMehdi/newsreel; ADR-0038 phase 0)";
+            UserAgent.of("eval CaseCollector");
     private static final List<String> FEEDS = List.of(
             "https://variety.com/feed/",
             "https://deadline.com/feed/",
             "https://www.hollywoodreporter.com/feed/",
             "https://www.indiewire.com/feed/",
             "https://collider.com/feed/",
-            "https://screenrant.com/feed/",
-            "https://www.etonline.com/news/rss");
+            "https://screenrant.com/feed/");
     private static final int MAX_CANDIDATES = 8;
 
     private CaseCollector() {}

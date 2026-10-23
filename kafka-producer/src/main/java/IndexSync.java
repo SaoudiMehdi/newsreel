@@ -1,3 +1,4 @@
+import com.newsreel.common.config.UserAgent;
 import com.newsreel.common.config.AppConfig;
 import com.newsreel.common.config.ExclusionList;
 import com.newsreel.common.contract.Topics;
@@ -50,8 +51,7 @@ public final class IndexSync {
     private static final int    TIMEOUT_SECONDS = AppConfig.getInt("index.timeoutSeconds", 120);
     private static final int    MAX_REMOVAL_PERCENT = AppConfig.getInt("index.maxRemovalPercent", 5);
     private static final String BROKER         = AppConfig.get("kafka.broker", "localhost:9092");
-    private static final String USER_AGENT =
-            "Newsreel IndexSync (+https://github.com/SaoudiMehdi/newsreel)";
+    private static final String USER_AGENT = UserAgent.of("IndexSync");
 
     /** What one sync published. */
     record Summary(int published, int removed, int unchanged, int removalsWithheld) {

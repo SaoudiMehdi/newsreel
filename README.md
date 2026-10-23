@@ -236,7 +236,8 @@ docker compose run --rm cassandra-backup restore /backups/newsreel-<time>.tar.gz
 ### Removals, objections and wrong matches
 
 A person who objects to being listed, an article taken down, a story matched to the wrong
-person, a photo to remove: add a line to `exclusions/exclusions.txt` on the server. The read
+person, a photo to remove, a publisher who opts out: add a line to
+`exclusions/exclusions.txt` on the server. The read
 API applies it within 30 seconds, everywhere; the pipeline never brings it back
 ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md), [ADR-0076](docs/adr/0076-removals-at-once-and-in-full.md)). The format and the step-by-step
 procedure are in [`exclusions/README.md`](exclusions/README.md).
@@ -278,8 +279,9 @@ after it: `kafka.broker` becomes `KAFKA_BROKER`. The read API follows Spring's r
 | `index.minSitelinks` | `5` | Notability threshold: the minimum number of Wikipedia articles about an actor |
 | `index.syncTimeUtc` | `04:00` | Daily refresh time; `index.schedule=false` turns it off |
 | `index.maxRemovalPercent` | `5` | A refresh that would remove more of the index than this withholds the removals |
-| `news.feeds`, `news.pollMinutes` | 7 feeds, `5` | Feeds polled, and how often |
-| `news.headlineOnlySources` (`NEWS_HEADLINEONLYSOURCES`) | `etonline.com` | Sources whose terms allow a headline and a link only: no summary is stored or shown. Compose sets it once for the pipeline and the read API ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md)) |
+| `news.feeds`, `news.pollMinutes` | 6 feeds, `5` | Feeds polled, and how often. ET Online was dropped: its RSS terms forbid this use ([ADR-0081](docs/adr/0081-legal-review-fixes.md)) |
+| `news.headlineOnlySources` (`NEWS_HEADLINEONLYSOURCES`) | PMC's four: `variety.com`, `deadline.com`, `hollywoodreporter.com`, `indiewire.com` | Sources shown as a headline and a link only: no summary is stored or shown, until the publisher agrees in writing. Compose sets it once for the pipeline and the read API ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md), ADR-0081) |
+| `BOT_INFO_URL` | unset | The page that explains Newsreel's bot (the website's `/bot`), sent in every User-Agent. Set it before launch: Wikimedia asks for a contact (ADR-0081) |
 | `exclusions.file` (`EXCLUSIONS_FILE`) | unset | The removals, objections and wrong matches list; Compose mounts `exclusions/` (ADR-0075) |
 | `replies.dir` (`REPLIES_DIR`) | unset | The published replies, one file per person; Compose mounts `replies/` (ADR-0077) |
 | `news.retentionDays` | `730` | News rows expire this long after the article's publication (ADR-0077) |

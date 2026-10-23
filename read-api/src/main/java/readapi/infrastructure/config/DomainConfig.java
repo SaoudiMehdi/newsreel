@@ -37,7 +37,7 @@ public class DomainConfig {
     private final RepliesFolder replies;
 
     DomainConfig(@Value("${exclusions.file:}") String exclusionsFile,
-                 @Value("${news.headlineOnlySources:etonline.com}") String headlineOnlySources,
+                 @Value("${news.headlineOnlySources:variety.com,deadline.com,hollywoodreporter.com,indiewire.com}") String headlineOnlySources,
                  @Value("${replies.dir:}") String repliesDir) {
         this.exclusions = new ExclusionsFile(exclusionsFile);
         this.replies = new RepliesFolder(repliesDir);

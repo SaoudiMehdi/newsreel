@@ -1,5 +1,6 @@
 package readapi.infrastructure.commons;
 
+import readapi.infrastructure.config.UserAgent;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -54,8 +55,7 @@ class CommonsPhotoSource implements PhotoSource {
     /** How long a request waits for a free slot before answering "busy": bursts queue briefly. */
     static final Duration SLOT_WAIT = Duration.ofSeconds(2);
     /** Wikimedia asks for a descriptive User-Agent (its User-Agent policy). */
-    static final String USER_AGENT =
-            "Newsreel read-api (+https://github.com/SaoudiMehdi/newsreel)";
+    static final String USER_AGENT = UserAgent.of("read-api");
     /** Requests to Commons at once: the caches absorb repeats, so few are ever needed. */
     static final int MAX_CONCURRENT = 4;
     static final int MAX_BYTES = 2 * 1024 * 1024;

@@ -18,8 +18,9 @@ import java.util.regex.Pattern;
 /**
  * The operator's exclusions file (ADR-0075), as the pipeline reads it: people who objected
  * are never indexed or matched, articles taken down are never stored, and a wrong match is
- * never linked again. The read API reads the same file (with {@code photo} lines too, which
- * only it needs) through its own parser; the format is in ADR-0075 and the README.
+ * never linked again. The read API reads the same file (with {@code photo} and {@code source}
+ * lines too, which only it needs) through its own parser; the format is in ADR-0075 and the
+ * README.
  *
  * {@code exclusions.file} (EXCLUSIONS_FILE) names it; unset, or missing, excludes nothing. A
  * long-running service calls {@link #current()}: the file is looked at again at most every

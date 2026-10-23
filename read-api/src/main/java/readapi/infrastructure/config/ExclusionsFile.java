@@ -81,8 +81,9 @@ class ExclusionsFile implements Supplier<Exclusions> {
             }
             current = read;
             modified = m;
-            log.info("Exclusions loaded from {}: {} actors, {} articles, {} links, {} photos", path,
-                    read.actors().size(), read.articles().size(), read.links().size(), read.photos().size());
+            log.info("Exclusions loaded from {}: {} actors, {} articles, {} links, {} photos, {} sources", path,
+                    read.actors().size(), read.articles().size(), read.links().size(), read.photos().size(),
+                    read.sources().size());
         } catch (IOException e) {
             log.error("Exclusions file {} can't be read, keeping the last list: {}", path, e.toString());
         }

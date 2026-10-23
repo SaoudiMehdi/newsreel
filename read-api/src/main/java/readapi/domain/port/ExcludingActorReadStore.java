@@ -25,7 +25,8 @@ import java.util.function.Supplier;
  * <ul>
  *   <li><b>exclusions:</b> an excluded actor is never found, listed or named in an article;
  *       an excluded article is never shown; a wrong match is unlinked; an excluded photo is
- *       dropped, so the actor shows their initials;</li>
+ *       dropped, so the actor shows their initials; a publisher who opted out has nothing
+ *       shown (ADR-0081);</li>
  *   <li><b>publishers' text:</b> a summary is at most a short standfirst
  *       ({@value #MAX_SUMMARY} characters), whatever older rows hold, and none at all for the
  *       sources whose terms allow headlines and links only.</li>
@@ -77,14 +78,15 @@ public final class ExcludingActorReadStore implements ActorReadStore {
         Exclusions x = exclusions.get();
         if (x.actors().contains(actorId)) return List.of();
         return filled(limit, before, (n, cursor) -> store.news(actorId, n, cursor),
-                l -> x.shows(l.newsId(), actorId) ? shown(l) : null,
+                l -> x.shows(l.newsId(), actorId) && !x.hidesSource(l.source()) ? shown(l) : null,
                 l -> l.publishedAt() == null ? null : PageCursor.after(l.publishedAt(), l.newsId()));
     }
 
     @Override
     public Optional<Article> findArticle(String id) {
-        if (exclusions.get().articles().contains(id)) return Optional.empty();
-        return store.findArticle(id).map(a ->
+        Exclusions x = exclusions.get();
+        if (x.articles().contains(id)) return Optional.empty();
+        return store.findArticle(id).filter(a -> !x.hidesSource(a.source())).map(a ->
                 new Article(a.id(), a.title(), summary(a.summary(), a.source()), a.link(), a.source(), a.publishedAt()));
     }
 
@@ -92,7 +94,7 @@ public final class ExcludingActorReadStore implements ActorReadStore {
     public List<FeedItem> newsOn(LocalDate day, int limit, PageCursor before) {
         Exclusions x = exclusions.get();
         return filled(limit, before, (n, cursor) -> store.newsOn(day, n, cursor), item -> {
-            if (x.articles().contains(item.newsId())) return null;
+            if (x.articles().contains(item.newsId()) || x.hidesSource(item.source())) return null;
             List<FeedItem.ActorRef> refs = item.actors().stream().filter(ref -> x.shows(item.newsId(), ref.id())).toList();
             // An article left with nobody to show it for is no longer about our actors
             if (refs.isEmpty()) return null;
@@ -140,7 +142,8 @@ public final class ExcludingActorReadStore implements ActorReadStore {
     }
 
     private List<NewsLink> links(String actorId, List<NewsLink> links, Exclusions x) {
-        return links.stream().filter(l -> x.shows(l.newsId(), actorId)).map(this::shown).toList();
+        return links.stream().filter(l -> x.shows(l.newsId(), actorId) && !x.hidesSource(l.source()))
+                .map(this::shown).toList();
     }
 
     private NewsLink shown(NewsLink l) {

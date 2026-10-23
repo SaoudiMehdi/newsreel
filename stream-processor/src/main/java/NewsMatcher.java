@@ -68,7 +68,7 @@ public class NewsMatcher implements Runnable {
     // ADR-0075: what the operator excluded, and the sources whose terms allow a headline and a link only
     private static final ExclusionList EXCLUSIONS = ExclusionList.fromConfig();
     private static final Set<String> HEADLINE_ONLY = Arrays.stream(
-            AppConfig.get("news.headlineOnlySources", "etonline.com").split(","))
+            AppConfig.get("news.headlineOnlySources", "variety.com,deadline.com,hollywoodreporter.com,indiewire.com").split(","))
             .map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.toUnmodifiableSet());
 
     private volatile boolean running = true;

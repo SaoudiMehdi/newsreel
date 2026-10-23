@@ -1,3 +1,4 @@
+import com.newsreel.common.config.UserAgent;
 import com.newsreel.common.config.AppConfig;
 import com.newsreel.common.contract.Topics;
 import com.newsreel.common.model.Article;
@@ -41,10 +42,8 @@ public final class FeedPoller implements Runnable {
             "https://www.hollywoodreporter.com/feed/",
             "https://www.indiewire.com/feed/",
             "https://collider.com/feed/",
-            "https://screenrant.com/feed/",
-            "https://www.etonline.com/news/rss");
-    private static final String USER_AGENT =
-            "Newsreel FeedPoller (+https://github.com/SaoudiMehdi/newsreel)";
+            "https://screenrant.com/feed/");
+    private static final String USER_AGENT = UserAgent.of("FeedPoller");
 
     private final List<String> feeds = Arrays.stream(AppConfig.get("news.feeds", DEFAULT_FEEDS).split(","))
             .map(String::trim).filter(s -> !s.isEmpty()).toList();

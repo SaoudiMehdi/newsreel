@@ -94,6 +94,23 @@ class ExcludingActorReadStoreTest {
     }
 
     @Test
+    void aPublisherWhoOptedOutHasNothingShown() {
+        // ADR-0081: "source <host>" hides every stored story of that publisher at once
+        inner.feed.put(DAY, List.of(
+                new FeedItem(A, T, "theirs", "https://x/a", "variety.com", List.of(new ActorRef("Q2", Role.SUBJECT))),
+                new FeedItem(B, T, "another's", "https://x/b", "collider.com", List.of(new ActorRef("Q2", Role.SUBJECT)))));
+        inner.news.put("Q2", List.of(new NewsLink(A, T, "theirs", "https://x/a", "variety.com", Role.SUBJECT)));
+        inner.articles.put(A, new Article(A, "theirs", null, "https://x/a", "variety.com", T));
+        exclude("source Variety.com", "source not-a-host");
+
+        assertEquals(List.of(B), store.newsOn(DAY, 10, null).stream().map(FeedItem::newsId).toList());
+        assertTrue(store.news("Q2", 10, null).isEmpty());
+        assertTrue(store.latestNews(List.of("Q2"), 3).get("Q2").isEmpty());
+        assertTrue(store.findArticle(A).isEmpty());
+        assertEquals(List.of("source not-a-host"), exclusions.malformed());
+    }
+
+    @Test
     void aPageThatLosesRowsIsFilledFromWhatFollows() {
         // Four stories on one day, the newest taken down: a page of 2 must still hold 2, and the
         // next page must start after the last one shown, so nothing is skipped.

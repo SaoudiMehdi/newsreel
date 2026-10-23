@@ -8,6 +8,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import readapi.domain.SampleData;
 import readapi.domain.port.InMemoryActorReadStore;
@@ -37,6 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @WebMvcTest
 @Import(DomainConfig.class)
+// The sample news is from variety.com, headline-only by default (ADR-0081): let its summaries through
+@TestPropertySource(properties = "news.headlineOnlySources=etonline.com")
 class ApiControllerTest {
 
     @TestConfiguration
