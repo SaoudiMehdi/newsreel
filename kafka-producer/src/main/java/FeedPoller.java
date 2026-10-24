@@ -42,7 +42,13 @@ public final class FeedPoller implements Runnable {
             "https://www.hollywoodreporter.com/feed/",
             "https://www.indiewire.com/feed/",
             "https://collider.com/feed/",
-            "https://screenrant.com/feed/");
+            "https://screenrant.com/feed/",
+            "https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml");
+    /**
+     * Publishers who ask for a credit other than their feed's host (ADR-0083): the BBC requires
+     * "BBC News" or "bbc.co.uk/news" wherever its feed content appears.
+     */
+    private static final Map<String, String> NAMES = Map.of("feeds.bbci.co.uk", "bbc.co.uk/news");
     private static final String USER_AGENT = UserAgent.of("FeedPoller");
 
     private final List<String> feeds = Arrays.stream(AppConfig.get("news.feeds", DEFAULT_FEEDS).split(","))
@@ -70,8 +76,14 @@ public final class FeedPoller implements Runnable {
         this.dryRun = dryRun;
         // Created at 0 per feed so a feed's first failure is an increase Prometheus can see.
         for (String url : feeds) {
-            Metrics.counter("pipeline.feed.failures", "feed", URI.create(url).getHost().replaceFirst("^www\\.", ""));
+            Metrics.counter("pipeline.feed.failures", "feed", sourceName(url));
         }
+    }
+
+    /** The name a feed's stories are shown under: its host without "www.", or the credit it asks for. */
+    static String sourceName(String url) {
+        String host = URI.create(url).getHost().replaceFirst("^www\\.", "");
+        return NAMES.getOrDefault(host, host);
     }
 
     public void shutdown() {
@@ -96,7 +108,7 @@ public final class FeedPoller implements Runnable {
         String topic = Topics.news();
         int published = 0;
         for (String url : feeds) {
-            String source = URI.create(url).getHost().replaceFirst("^www\\.", "");
+            String source = sourceName(url);
             try {
                 Optional<byte[]> body = fetcher.fetch(url);
                 if (body.isEmpty()) {

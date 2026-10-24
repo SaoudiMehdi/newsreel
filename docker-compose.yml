@@ -51,9 +51,9 @@ x-app: &app
     EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
     # Sources shown as a headline and a link only (ADR-0075): one setting for the pipeline and
     # the read API, so what is stored and what is served agree. PMC's four titles until PMC
-    # agrees in writing (ADR-0081). Add Collider and Screen Rant (Valnet) here before ads
-    # unless they give permission.
-    NEWS_HEADLINEONLYSOURCES: ${NEWS_HEADLINEONLYSOURCES:-variety.com,deadline.com,hollywoodreporter.com,indiewire.com}
+    # agrees in writing (ADR-0081); Collider and Screen Rant (Valnet), whose terms forbid
+    # modifying their feed, until Valnet agrees (ADR-0083). The BBC encourages use of its feeds.
+    NEWS_HEADLINEONLYSOURCES: ${NEWS_HEADLINEONLYSOURCES:-variety.com,deadline.com,hollywoodreporter.com,indiewire.com,collider.com,screenrant.com}
     # The page that explains Newsreel's bot, sent in its User-Agent (ADR-0081): the website's /bot
     BOT_INFO_URL: ${BOT_INFO_URL:-}
   volumes:
@@ -259,7 +259,7 @@ services:
       SEARCH_REFRESHINTERVAL: ${SEARCH_REFRESHINTERVAL:-PT5M}
       # ADR-0075: what is never shown; re-read within 30 s of an edit.
       EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
-      NEWS_HEADLINEONLYSOURCES: ${NEWS_HEADLINEONLYSOURCES:-variety.com,deadline.com,hollywoodreporter.com,indiewire.com}
+      NEWS_HEADLINEONLYSOURCES: ${NEWS_HEADLINEONLYSOURCES:-variety.com,deadline.com,hollywoodreporter.com,indiewire.com,collider.com,screenrant.com}
       BOT_INFO_URL: ${BOT_INFO_URL:-}
       # ADR-0077: published replies, one file per person (replies/README.md); re-read within 30 s.
       REPLIES_DIR: /config/replies
