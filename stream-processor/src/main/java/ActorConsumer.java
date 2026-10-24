@@ -3,6 +3,7 @@ import cassandra.CassandraConnector;
 import com.newsreel.common.config.AppConfig;
 import com.newsreel.common.config.ExclusionList;
 import com.newsreel.common.contract.Topics;
+import com.newsreel.common.lifecycle.FailFast;
 import com.newsreel.common.metrics.MetricsServer;
 import com.newsreel.common.model.Actor;
 import com.datastax.oss.driver.api.core.CqlSession;
@@ -205,6 +206,7 @@ public class ActorConsumer implements Runnable {
     }
 
     public static void main(String[] args) {
+        FailFast.install(); // a dead thread exits the JVM, so Docker restarts it (ADR-0082)
         MetricsServer.start("actor-consumer");
         ActorConsumer actorConsumer = new ActorConsumer();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {

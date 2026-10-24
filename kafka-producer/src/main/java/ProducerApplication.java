@@ -1,3 +1,4 @@
+import com.newsreel.common.lifecycle.FailFast;
 import com.newsreel.common.metrics.MetricsServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,6 +15,7 @@ public class ProducerApplication {
     private static final Logger log = LoggerFactory.getLogger(ProducerApplication.class);
 
     public static void main(String[] args) {
+        FailFast.install(); // a dead thread exits the JVM, so Docker restarts it (ADR-0082)
         MetricsServer.start("producer"); // feed and daily-refresh metrics on :9404/metrics (ADR-0045)
         FeedPoller poller = new FeedPoller(false, false);
         IndexScheduler scheduler = IndexScheduler.enabled() ? IndexScheduler.fromConfig() : null;
