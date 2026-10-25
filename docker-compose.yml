@@ -42,6 +42,10 @@ x-metrics-healthcheck: &metrics-healthcheck
 x-app: &app
   logging: *logging
   mem_limit: 512m
+  # No privilege escalation and no Linux capabilities: the JVMs run as "app" and need none
+  # (the security audit, 2026-10-25). Not on Cassandra and Kafka: their entrypoints switch user.
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
   build:
     context: .
   environment: &app-env
@@ -243,6 +247,8 @@ services:
     image: newsreel/read-api:dev
     logging: *logging
     mem_limit: 512m
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     # Actuator health on the public port: 200 when up, 503 when Cassandra is unreachable.
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]

@@ -29,6 +29,9 @@
              ships them. -->
         <tomcat.version>11.0.26</tomcat.version>
         <jackson-bom.version>3.1.7</jackson-bom.version>
+        <!-- Jackson 2, which the Cassandra driver still uses: 2.21.5 -> 2.22.3, for published
+             advisories (GHSA-cxp5-3px4-pw24 and others; the security audit, 2026-10-25). -->
+        <jackson-2-bom.version>2.22.3</jackson-2-bom.version>
     </properties>
 
     <dependencies>
