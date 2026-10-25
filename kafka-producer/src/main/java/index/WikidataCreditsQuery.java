@@ -10,8 +10,14 @@ package index;
  *   <li><b>Known for:</b> films and series that list the actor as cast member (P161) and have
  *       at least {@value #MIN_WORK_SITELINKS} Wikipedia sitelinks, with their English title and
  *       the year of their earliest publication date (P577).</li>
+ *   <li><b>What ranks them</b> (ADR-0084): works cited in the actor's awards and nominations
+ *       ("for work", P1686), then those named as their notable works (P800), come first in
+ *       known-for; awards given for a work come first in awards. Popularity alone put a cameo in
+ *       a famous film, or an honour such as Time 100, first.</li>
  *   <li><b>Awards:</b> awards they received (P166) with at least {@value #MIN_AWARD_SITELINKS}
- *       sitelinks and an English label.</li>
+ *       sitelinks and an English label, that Wikidata classes as an award (Q618779): not a
+ *       festival or a sports title. Never an "award for worst" (Q97597352) such as a Razzie: it
+ *       is given for a work, and so would come first (ADR-0084).</li>
  * </ul>
  *
  * Each actor's entries come as one string: entries separated by U+001F, fields by U+001E,
@@ -29,6 +35,9 @@ public final class WikidataCreditsQuery {
     private static final String PREFIXES = """
             PREFIX wd: <http://www.wikidata.org/entity/>
             PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+            PREFIX p: <http://www.wikidata.org/prop/>
+            PREFIX ps: <http://www.wikidata.org/prop/statement/>
+            PREFIX pq: <http://www.wikidata.org/prop/qualifier/>
             PREFIX wikibase: <http://wikiba.se/ontology#>
             PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
             PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
@@ -74,6 +83,8 @@ public final class WikidataCreditsQuery {
                       ?p wdt:P166 ?award .
                       ?award wikibase:sitelinks ?al . FILTER(xsd:integer(?al) >= MIN_AWARD)
                       ?award rdfs:label ?label . FILTER(LANG(?label) = "en")
+                      FILTER EXISTS { ?award wdt:P31/wdt:P279* wd:Q618779 }
+                      FILTER NOT EXISTS { ?award (wdt:P31|wdt:P279)/wdt:P279* wd:Q97597352 }
                     }
                   }
                   BIND(CONCAT(STR(?award), "\\u001E", ?label, "\\u001E", STR(?al)) AS ?entry)
@@ -82,6 +93,49 @@ public final class WikidataCreditsQuery {
                 """.replace("ACTORS", ACTORS)
                 .replace("MIN_SITELINKS", check(minSitelinks))
                 .replace("MIN_AWARD", Integer.toString(MIN_AWARD_SITELINKS));
+    }
+
+    /** Works cited in the actor's awards and nominations ("for work", P1686): see {@link #items}. */
+    public static String citedWorks(int minSitelinks) {
+        return items(minSitelinks, """
+                      { ?p p:P1411 ?nominated . ?nominated pq:P1686 ?item }
+                      UNION { ?p p:P166 ?received . ?received pq:P1686 ?item }
+                """);
+    }
+
+    /** Works Wikidata names as the actor's notable works (P800): see {@link #items}. */
+    public static String notableWorks(int minSitelinks) {
+        return items(minSitelinks, """
+                      ?p wdt:P800 ?item .
+                """);
+    }
+
+    /** Awards the actor received for a work (P166 with P1686): see {@link #items}. */
+    public static String awardsForWork(int minSitelinks) {
+        return items(minSitelinks, """
+                      ?p p:P166 ?received . ?received ps:P166 ?item ; pq:P1686 ?work .
+                """);
+    }
+
+    /**
+     * One row per actor: {@code ?p}, and {@code ?entries} of the {@code ?item}s the pattern finds,
+     * separated by U+001F (ADR-0084). Queries of their own, each under a few seconds: folded
+     * into {@link #knownFor} they took QLever past its time limit.
+     */
+    private static String items(int minSitelinks, String pattern) {
+        return PREFIXES + """
+                SELECT ?p (GROUP_CONCAT(STR(?item); SEPARATOR="\\u001F") AS ?entries) WHERE {
+                  {
+                    SELECT DISTINCT ?p ?item WHERE {
+                ACTORS
+                PATTERN
+                    }
+                  }
+                }
+                GROUP BY ?p
+                """.replace("ACTORS", ACTORS)
+                .replace("PATTERN", pattern)
+                .replace("MIN_SITELINKS", check(minSitelinks));
     }
 
     private static String check(int minSitelinks) {

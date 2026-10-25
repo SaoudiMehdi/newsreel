@@ -30,6 +30,23 @@ public class NameIndexTest {
     }
 
     @Test
+    public void aNameInsideALongerNameIsNotMatched() {
+        // "Francis Ford" (a silent-era actor) inside "Francis Ford Coppola" (ADR-0084)
+        NameIndex index = index("Q1", "Francis Ford", "Q2", "Francis Ford Coppola", "Q3", "Oscar Isaac");
+
+        assertEquals(Set.of("Q2", "Q3"),
+                index.match("Francis Ford Coppola Reunites With Oscar Isaac for Dracula"));
+        assertEquals(Set.of("Q1"), index.match("A Francis Ford western, restored"));
+    }
+
+    @Test
+    public void namesSideBySideAreBothMatched() {
+        NameIndex index = index("Q1", "Emma Stone", "Q2", "Ryan Gosling");
+
+        assertEquals(Set.of("Q1", "Q2"), index.match("Emma Stone Ryan Gosling reunion"));
+    }
+
+    @Test
     public void possessiveWithCurlyApostropheMatches() {
         NameIndex index = index("Q1", "Florence Pugh");
 

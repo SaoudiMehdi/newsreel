@@ -133,13 +133,17 @@ public final class IndexSync {
         // ADR-0080: what each actor is known for, and their awards. Both or nothing: a failed
         // query fails the sync, so an actor is never published without the credits it had.
         long creditsStart = System.nanoTime();
+        // ADR-0084: what ranks them, so a cameo or an honour doesn't come first
+        Map<String, Set<String>> cited = items(client, WikidataCreditsQuery.citedWorks(MIN_SITELINKS));
+        Map<String, Set<String>> notable = items(client, WikidataCreditsQuery.notableWorks(MIN_SITELINKS));
+        Map<String, Set<String>> forWork = items(client, WikidataCreditsQuery.awardsForWork(MIN_SITELINKS));
         Map<String, String> knownFor;
         try (InputStream body = client.selectStream(WikidataCreditsQuery.knownFor(MIN_SITELINKS))) {
-            knownFor = CreditsParser.knownFor(body);
+            knownFor = CreditsParser.knownFor(body, cited, notable);
         }
         Map<String, String> awards;
         try (InputStream body = client.selectStream(WikidataCreditsQuery.awards(MIN_SITELINKS))) {
-            awards = CreditsParser.awards(body);
+            awards = CreditsParser.awards(body, forWork);
         }
         for (Actor actor : index.actors()) {
             actor.withCredits(knownFor.get(actor.getId()), awards.get(actor.getId()));
@@ -149,6 +153,13 @@ public final class IndexSync {
                 index.actors().stream().filter(a -> a.getKnownFor() != null).count(),
                 index.actors().stream().filter(a -> a.getAwards() != null).count());
         return index;
+    }
+
+    /** Runs one of the credits' ranking queries: actor id → item ids (ADR-0084). */
+    private static Map<String, Set<String>> items(SparqlClient client, String query) throws Exception {
+        try (InputStream body = client.selectStream(query)) {
+            return CreditsParser.itemsPerActor(body);
+        }
     }
 
     /** The index already in ActorTopic: a fingerprint per actor id (empty on a fresh install). */

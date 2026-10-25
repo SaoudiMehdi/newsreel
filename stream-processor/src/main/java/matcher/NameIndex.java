@@ -79,15 +79,31 @@ public final class NameIndex {
         return sitelinksById.getOrDefault(idActor, 0);
     }
 
-    /** @return the ids of every indexed actor whose full name appears in the text */
+    /**
+     * @return the ids of every indexed actor whose full name appears in the text. Read left to
+     * right, the longest name at each position wins and its words aren't read again: "Francis
+     * Ford Coppola" is one person, not also "Francis Ford" (ADR-0084).
+     */
     public Set<String> match(String text) {
         List<String> tokens = Tokens.ofText(text);
         Set<String> found = new LinkedHashSet<>();
-        for (int start = 0; start < tokens.size(); start++) {
+        int start = 0;
+        while (start < tokens.size()) {
             int maxEnd = Math.min(tokens.size(), start + MAX_NAME_TOKENS);
+            Set<String> longest = null;
+            int longestEnd = start;
             for (int end = start + 2; end <= maxEnd; end++) {
                 Set<String> ids = idsByName.get(Tokens.key(tokens.subList(start, end)));
-                if (ids != null) found.addAll(ids);
+                if (ids != null) {
+                    longest = ids;
+                    longestEnd = end;
+                }
+            }
+            if (longest != null) {
+                found.addAll(longest);
+                start = longestEnd;
+            } else {
+                start++;
             }
         }
         return found;
