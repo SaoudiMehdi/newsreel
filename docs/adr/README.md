@@ -133,6 +133,7 @@ feed into.
 | [0081](0081-legal-review-fixes.md) | Fixes from the pre-launch legal review: sensitive stories, publishers, the bot | **Accepted** — narrows 0070 and 0075 (not edited) |
 | [0082](0082-services-exit-when-a-thread-dies.md) | A service exits when one of its threads dies | **Accepted** |
 | [0083](0083-bbc-news-feed-and-valnet-headline-only.md) | BBC News as a source, and Collider and Screen Rant headline-only | **Accepted** — narrows 0081 (not edited) |
+| [0085](0085-security-hardening-before-launch.md) | Security hardening before launch | **Accepted** — narrows 0071 (not edited) |
 
 ### Proposals and how they ended
 
