@@ -323,7 +323,7 @@ services:
   # The Prometheus images come from quay.io, where the Prometheus project also publishes them:
   # Docker Hub's anonymous pull limit failed CI runs.
   prometheus:
-    image: quay.io/prometheus/prometheus:v3.15.0
+    image: quay.io/prometheus/prometheus:v3.15.1
     logging: *logging
     mem_limit: 256m  # ~40 MB in the end-to-end run: memory grows with series, not retention
     profiles: ["monitoring"]
