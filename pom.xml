@@ -35,9 +35,9 @@
         <!-- The same version Spring Boot gives read-api, so the project has one driver line -->
         <cassandra-driver.version>4.19.4</cassandra-driver.version>
         <!-- 2.18.11: fixes Dependabot alerts #66-#75 (first fully patched release: 2.18.10) -->
-        <jackson.version>2.22.3</jackson.version>
+        <jackson.version>2.22.4</jackson.version>
         <!-- Metrics (ADR-0045). Same line as Spring Boot 4.1 (read-api) -->
-        <micrometer.version>1.17.1</micrometer.version>
+        <micrometer.version>1.17.2</micrometer.version>
         <orgjson.version>20260814</orgjson.version>
         <slf4j.version>2.0.20</slf4j.version>
         <logback.version>1.6.5</logback.version>
@@ -121,7 +121,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.6.0</version>
+                    <version>3.6.1</version>
                 </plugin>
                 <!-- Enables `mvn exec:java -Dexec.mainClass="..."` per the README's run instructions -->
                 <plugin>
