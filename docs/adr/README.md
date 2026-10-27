@@ -135,6 +135,8 @@ feed into.
 | [0083](0083-bbc-news-feed-and-valnet-headline-only.md) | BBC News as a source, and Collider and Screen Rant headline-only | **Accepted** — narrows 0081 (not edited) |
 | [0084](0084-known-for-awards-and-longest-name.md) | What ranks "known for" and awards, and the longest name wins | **Accepted** — refines 0080 (not edited) |
 | [0085](0085-security-hardening-before-launch.md) | Security hardening before launch | **Accepted** — narrows 0071 (not edited) |
+| [0086](0086-production-restart-and-bot-contact.md) | Kafka and Cassandra restart, and production requires the bot's contact | **Accepted** — completes 0071 and 0081 (not edited) |
+| [0087](0087-what-pmc-and-valnet-terms-allow.md) | What PMC's and Valnet's terms allow, read from their own pages | **Accepted** — narrows 0081 and 0083 (not edited) |
 
 ### Proposals and how they ended
 
