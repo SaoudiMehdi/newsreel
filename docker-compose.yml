@@ -54,9 +54,9 @@ x-app: &app
     # ADR-0075: removals, objections and wrong matches. The file may not exist (nothing excluded).
     EXCLUSIONS_FILE: /config/exclusions/exclusions.txt
     # Sources shown as a headline and a link only (ADR-0075): one setting for the pipeline and
-    # the read API, so what is stored and what is served agree. PMC's four titles until PMC
-    # agrees in writing (ADR-0081); Collider and Screen Rant (Valnet), whose terms forbid
-    # modifying their feed, until Valnet agrees (ADR-0083). The BBC encourages use of its feeds.
+    # the read API, so what is stored and what is served agree. PMC's four titles and Valnet's
+    # two: their terms allow their feeds' headlines, unmodified, credited and linked (PMC
+    # section 19, Valnet §5 and §7; ADR-0087). The BBC encourages use of its feeds (ADR-0083).
     NEWS_HEADLINEONLYSOURCES: ${NEWS_HEADLINEONLYSOURCES:-variety.com,deadline.com,hollywoodreporter.com,indiewire.com,collider.com,screenrant.com}
     # The page that explains Newsreel's bot, sent in its User-Agent (ADR-0081): the website's /bot
     BOT_INFO_URL: ${BOT_INFO_URL:-}
@@ -69,6 +69,9 @@ services:
     image: apache/kafka:4.3.1
     logging: *logging
     mem_limit: 1g        # heap 512m (KAFKA_HEAP_OPTS) plus page cache headroom
+    # Back after a reboot or a crash, like every other service: without it the pipeline
+    # restarted against a missing broker and stayed down (ADR-0086)
+    restart: unless-stopped
     ports:
       - "127.0.0.1:9092:9092"
     environment:
@@ -138,6 +141,7 @@ services:
     image: cassandra:5.0
     logging: *logging
     mem_limit: 1536m  # heap 512M (MAX_HEAP_SIZE) plus off-heap memtables and caches
+    restart: unless-stopped  # back after a reboot or a crash (ADR-0086)
     ports:
       - "127.0.0.1:9042:9042"
     environment:
