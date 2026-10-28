@@ -50,6 +50,7 @@ public final class IndexSync {
     private static final int    MIN_SITELINKS  = AppConfig.getInt("index.minSitelinks", 5);
     private static final int    TIMEOUT_SECONDS = AppConfig.getInt("index.timeoutSeconds", 120);
     private static final int    MAX_REMOVAL_PERCENT = AppConfig.getInt("index.maxRemovalPercent", 5);
+    private static final int    ONE_SHOT_ATTEMPTS = AppConfig.getInt("index.oneShotAttempts", 5);
     private static final String BROKER         = AppConfig.get("kafka.broker", "localhost:9092");
     private static final String USER_AGENT = UserAgent.of("IndexSync");
 
@@ -70,7 +71,7 @@ public final class IndexSync {
             if (flags.contains("--dry-run")) {
                 report(fetch());
             } else {
-                log.info("IndexSync done: {}", sync(flags.contains("--full")));
+                log.info("IndexSync done: {}", syncWithRetries(flags.contains("--full")));
             }
         } catch (Exception e) {
             log.error("IndexSync failed; nothing was published from this run: {}", e.toString());
@@ -113,6 +114,25 @@ public final class IndexSync {
 
     static Summary sync() throws Exception {
         return sync(false);
+    }
+
+    /**
+     * The one-shot retries a busy QLever, which answers a slow query with a 429 or a cut-off
+     * response under load (first launch, 2026-10-28): 2, 4, 8, then 16 minutes apart. Each
+     * failed attempt published nothing, so a retry starts clean.
+     */
+    private static Summary syncWithRetries(boolean full) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return sync(full);
+            } catch (Exception e) {
+                if (attempt >= ONE_SHOT_ATTEMPTS) throw e;
+                long minutes = 1L << attempt;
+                log.warn("IndexSync attempt {} of {} failed, nothing published; retrying in {} min: {}",
+                        attempt, ONE_SHOT_ATTEMPTS, minutes, e.toString());
+                Thread.sleep(Duration.ofMinutes(minutes));
+            }
+        }
     }
 
     private static ActorIndexParser.Result fetch() throws Exception {

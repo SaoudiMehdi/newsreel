@@ -187,10 +187,12 @@ services:
     healthcheck: *metrics-healthcheck
 
   # Matches every NewsTopic article against the actor index read from ActorTopic (ADR-0033).
-  # Starts after index-sync has published the index: on a fresh install ActorTopic is empty
-  # until then, and articles matched against an empty index would be skipped for good.
-  # Articles the feed poller publishes meanwhile wait in NewsTopic. If index-sync fails
-  # (QLever unreachable), re-run it: docker compose up -d index-sync news-matcher
+  # On a fresh install ActorTopic is empty until index-sync has published the index, so the
+  # matcher waits until it holds matcher.minIndexNames (10,000) names before matching
+  # anything; articles the feed poller publishes meanwhile wait in NewsTopic (2 days). It
+  # doesn't wait for index-sync to finish: a busy QLever failed the first launch, and that
+  # stopped the whole `up`, Caddy included (2026-10-28). If index-sync gives up after its
+  # retries, re-run it: docker compose up -d index-sync
   news-matcher:
     <<: *app
     build:
@@ -200,8 +202,6 @@ services:
     command: ["NewsMatcher"]
     depends_on:
       <<: *consumer-deps
-      index-sync:
-        condition: service_completed_successfully
     restart: unless-stopped
     healthcheck: *metrics-healthcheck
 
