@@ -112,6 +112,9 @@ public final class FeedPoller implements Runnable {
             try {
                 Optional<byte[]> body = fetcher.fetch(url);
                 if (body.isEmpty()) {
+                    // A 304 is a successful read: the feed answered, with nothing new. Not
+                    // counting it made a quiet feed look stale (IndieWire overnight, 2026-10-29).
+                    feedLastSuccess(source).set(System.currentTimeMillis() / 1000);
                     log.debug("{}: not modified", source);
                     continue;
                 }
