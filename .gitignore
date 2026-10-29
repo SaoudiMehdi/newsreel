@@ -17,6 +17,8 @@ secrets.properties
 .claude/
 # Alertmanager notification secrets (ADR-0045)
 monitoring/alertmanager/secrets/
+# The news check's HTTPS token
+deploy/newscheck/secrets/
 
 # IDE settings stay local
 .idea/
