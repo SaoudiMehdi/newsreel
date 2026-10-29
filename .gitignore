@@ -19,6 +19,8 @@ secrets.properties
 monitoring/alertmanager/secrets/
 # The news check's HTTPS token
 deploy/newscheck/secrets/
+# The dashboard rows, rebuilt on the server every 30 minutes
+stats-out/
 
 # IDE settings stay local
 .idea/
