@@ -93,7 +93,6 @@ recorded in **[`docs/adr/`](docs/adr/README.md)**.
 | `kafka-producer` | `index-sync` (one-shot), `producer` | `IndexSync` publishes the changes to the actor index, and removes actors who left it. `FeedPoller` publishes new feed articles every 5 minutes |
 | `stream-processor` | `schema-init` (one-shot), `actor-consumer`, `news-matcher` | `ActorConsumer` stores actors and birthdays. `NewsMatcher` matches articles to actors and labels each link `subject` or `mentioned`. `DeadLetterReplayer` re-sends dead letters |
 | `read-api` | `read-api` | Spring Boot 4.1: the JSON API, health, metrics and the operator's dead-letters page |
-| `eval` | never deployed | Offline measurement of labelling precision ([`eval/README.md`](eval/README.md)) |
 
 **How matching works.** Each run of 2–6 consecutive words in an article's title and summary
 is looked up in an in-memory name index, so the cost grows with the article, not with the
@@ -357,7 +356,6 @@ Decisions that are expensive to reverse get an ADR; ADRs are never edited, only 
 | [`docs/architecture.md`](docs/architecture.md) | Context, containers, components, runtime sequences, data model, delivery semantics, failure modes, scaling |
 | [`docs/adr/`](docs/adr/README.md) | Architecture decision records, and which are in force |
 | [`docs/news-role-comparison.md`](docs/news-role-comparison.md) | Rule-based vs LLM-based relevance labelling, measured on the same articles |
-| [`eval/README.md`](eval/README.md) | How labelling precision is measured, and the published labels |
 | [`SECURITY.md`](SECURITY.md) | How to report a vulnerability, and the security model |
 
 ## License

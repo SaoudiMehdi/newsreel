@@ -29,10 +29,6 @@ stats-out/
 # Cassandra backups (ADR-0049)
 backups/
 
-# Evaluation cases with publishers' headlines and summaries, and model responses quoting
-# them: kept local, not redistributed. Labels and links are published (eval/README.md).
-eval/data/cases/live.jsonl
-eval/data/runs/
 
 # ADR-0075: the server's exclusions list (the folder and its README are tracked)
 exclusions/exclusions.txt

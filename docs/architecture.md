@@ -640,5 +640,5 @@ The ADRs hold the full history. In short:
 Proposals not pursued are kept in the index as superseded or proposed, with the reason:
 Structured Streaming (0018), an asynchronous LLM agent (0025), TMDB as the source (0027)
 and per-actor news search (0028). Avro with a schema registry (0019) remains proposed at
-low priority. An LLM labelling step (0038) also remains proposed: its evaluation harness
-is ready (`eval/`) but hasn't been run.
+low priority. An LLM labelling step (0038) was rejected, and its evaluation harness removed: the
+publishers' terms forbid running AI on their content (0091).

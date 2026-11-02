@@ -14,7 +14,6 @@ COPY newsreel-common/pom.xml newsreel-common/
 COPY kafka-producer/pom.xml kafka-producer/
 COPY stream-processor/pom.xml stream-processor/
 COPY read-api/pom.xml read-api/
-COPY eval/pom.xml eval/
 RUN mvn -B -q dependency:go-offline -DexcludeGroupIds=com.newsreel
 COPY . .
 # Tests run in `mvn clean install` on the host and in CI; the image build only packages the
