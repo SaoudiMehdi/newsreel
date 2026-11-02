@@ -10,6 +10,7 @@ import readapi.domain.model.Article;
 import readapi.domain.model.BornToday;
 import readapi.domain.model.DeadLetter;
 import readapi.domain.model.DeadLetterPage;
+import readapi.domain.model.DiedIn;
 import readapi.domain.model.DiedOn;
 import readapi.domain.model.FeedItem;
 import readapi.domain.model.FeedPage;
@@ -83,12 +84,24 @@ public final class Responses {
     /** Actors who died on {@code date} (ADR-0052); {@code yearsAgo} counts to this year's date. */
     public record OnThisDayResponse(String date, int diedThatDay, int count, List<DiedActor> actors) {
         public static OnThisDayResponse of(DiedOn d) {
-            List<DiedActor> actors = d.actors().stream()
-                    .map(e -> new DiedActor(e.actor().id(), e.actor().name(), e.actor().description(), e.actor().birthDate(),
-                            e.actor().deathDate(), e.ageAtDeath(), e.yearsAgo(), e.actor().sitelinks(), photoUrl(e.actor())))
-                    .toList();
+            List<DiedActor> actors = diedActors(d.actors());
             return new OnThisDayResponse(d.day().format(MONTH_DAY), d.diedThatDay(), actors.size(), actors);
         }
+    }
+
+    /** "Remembered in" (ADR-0088): the actors who died in {@code year}, most notable first. */
+    public record DiedInResponse(int year, int diedThatYear, int count, List<DiedActor> actors) {
+        public static DiedInResponse of(DiedIn d) {
+            List<DiedActor> actors = diedActors(d.actors());
+            return new DiedInResponse(d.year(), d.diedThatYear(), actors.size(), actors);
+        }
+    }
+
+    private static List<DiedActor> diedActors(List<DiedOn.Entry> entries) {
+        return entries.stream()
+                .map(e -> new DiedActor(e.actor().id(), e.actor().name(), e.actor().description(), e.actor().birthDate(),
+                        e.actor().deathDate(), e.ageAtDeath(), e.yearsAgo(), e.actor().sitelinks(), photoUrl(e.actor())))
+                .toList();
     }
 
     /** {@code knownFor}: up to three works, best known first, possibly empty (ADR-0080). */

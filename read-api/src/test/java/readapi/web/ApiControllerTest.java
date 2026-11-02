@@ -467,6 +467,20 @@ class ApiControllerTest {
     }
 
     @Test
+    void diedInAYear() throws Exception {
+        mvc.perform(get("/api/died-in").param("year", "1950"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.year").value(1950))
+                .andExpect(jsonPath("$.diedThatYear").value(1))
+                .andExpect(jsonPath("$.actors[0].idActor").value(SampleData.OLD_STAR))
+                .andExpect(jsonPath("$.actors[0].deathDate").value("1950-10-03"));
+        mvc.perform(get("/api/died-in")).andExpect(status().isOk()).andExpect(jsonPath("$.year").value(2026));
+        mvc.perform(get("/api/died-in").param("year", "abc")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/died-in").param("year", "1799")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/died-in").param("limit", "1001")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void statusReportsTheSearchIndex() throws Exception {
         mvc.perform(get("/api/status"))
                 .andExpect(status().isOk())

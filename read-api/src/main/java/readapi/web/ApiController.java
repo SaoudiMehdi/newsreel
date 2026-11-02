@@ -25,6 +25,7 @@ import readapi.web.dto.Responses.ActorNewsResponse;
 import readapi.web.dto.Responses.ActorResponse;
 import readapi.web.dto.Responses.ArticleResponse;
 import readapi.web.dto.Responses.BirthdaysResponse;
+import readapi.web.dto.Responses.DiedInResponse;
 import readapi.web.dto.Responses.BornTodayResponse;
 import readapi.web.dto.Responses.ErrorResponse;
 import readapi.web.dto.Responses.FeedResponse;
@@ -105,6 +106,14 @@ class ApiController {
                                 @RequestParam(required = false) String limit) {
         MonthDay day = date == null ? null : monthDay(date);
         return OnThisDayResponse.of(onThisDay.diedOn(day, intParam("limit", limit, 50, 1, 500)));
+    }
+
+    /** "Remembered in" (ADR-0088): actors who died in {@code year} (default this year), most notable first. */
+    @GetMapping("/died-in")
+    DiedInResponse diedIn(@RequestParam(required = false) String year,
+                          @RequestParam(required = false) String limit) {
+        Integer y = year == null ? null : intParam("year", year, 0, 1800, 2200);
+        return DiedInResponse.of(onThisDay.diedIn(y, intParam("limit", limit, 500, 1, 1000)));
     }
 
     /** Actors by name (ADR-0050): each word of {@code q} starts a word of the name, most notable first. */

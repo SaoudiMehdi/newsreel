@@ -157,6 +157,16 @@ public class ActorSearchService {
     }
 
     /**
+     * The indexed actors who died in {@code year}, most notable first ("Remembered in",
+     * ADR-0088): a scan of the index in memory, its actors already in rank order.
+     */
+    public List<Actor> diedIn(int year) {
+        return java.util.Arrays.stream(index.actors)
+                .filter(a -> a.deathDate() != null && a.deathDate().getYear() == year && visible.test(a.id()))
+                .toList();
+    }
+
+    /**
      * Page {@code page} (from 0) of every indexed actor's id, {@code size} per page, most
      * notable first (ADR-0073); a page past the end is empty. One index snapshot answers it,
      * so the page and its counts agree. Empty, with a null {@code asOf}, before the first build.

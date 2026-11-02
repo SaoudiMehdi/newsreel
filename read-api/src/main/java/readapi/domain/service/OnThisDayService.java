@@ -1,6 +1,7 @@
 package readapi.domain.service;
 
 import readapi.domain.model.Actor;
+import readapi.domain.model.DiedIn;
 import readapi.domain.model.DiedOn;
 
 import java.time.Clock;
@@ -36,5 +37,21 @@ public class OnThisDayService {
                 .map(a -> new DiedOn.Entry(a, a.ageOn(today), today.getYear() - a.deathDate().getYear()))
                 .toList();
         return new DiedOn(wanted, today, died.size(), entries);
+    }
+
+    /**
+     * The actors who died in a year, most notable first ("Remembered in", ADR-0088).
+     *
+     * @param year  the year, or null for this year (UTC)
+     * @param limit most actors returned
+     */
+    public DiedIn diedIn(Integer year, int limit) {
+        LocalDate today = LocalDate.now(clock);
+        int wanted = year != null ? year : today.getYear();
+        List<Actor> died = index.diedIn(wanted);
+        List<DiedOn.Entry> entries = died.stream().limit(limit)
+                .map(a -> new DiedOn.Entry(a, a.ageOn(today), today.getYear() - a.deathDate().getYear()))
+                .toList();
+        return new DiedIn(wanted, today, died.size(), entries);
     }
 }

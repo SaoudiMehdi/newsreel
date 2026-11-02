@@ -137,6 +137,7 @@ feed into.
 | [0085](0085-security-hardening-before-launch.md) | Security hardening before launch | **Accepted** — narrows 0071 (not edited) |
 | [0086](0086-production-restart-and-bot-contact.md) | Kafka and Cassandra restart, and production requires the bot's contact | **Accepted** — completes 0071 and 0081 (not edited) |
 | [0087](0087-what-pmc-and-valnet-terms-allow.md) | What PMC's and Valnet's terms allow, read from their own pages | **Accepted** — narrows 0081 and 0083 (not edited) |
+| [0088](0088-remembered-in-a-year.md) | "Remembered in" a year, from the same in-memory index | **Accepted** |
 
 ### Proposals and how they ended
 

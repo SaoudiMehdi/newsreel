@@ -60,6 +60,18 @@ class OnThisDayServiceTest {
     }
 
     @Test
+    void aYearMostNotableFirstAndThisYearByDefault() {
+        actor("Q7", "Died This Year", LocalDate.of(1940, 1, 1), LocalDate.of(2026, 3, 1), 30);
+        actor("Q8", "Died This Year Too", LocalDate.of(1950, 1, 1), LocalDate.of(2026, 9, 9), 90);
+        index.refresh();
+        assertEquals(List.of("Q8", "Q7"), service.diedIn(null, 50).actors().stream().map(e -> e.actor().id()).toList());
+        assertEquals(2026, service.diedIn(null, 50).year());
+        assertEquals(List.of("Q2"), service.diedIn(2016, 50).actors().stream().map(e -> e.actor().id()).toList());
+        assertEquals(2, service.diedIn(2026, 1).diedThatYear(), "the count is before the limit");
+        assertTrue(service.diedIn(1800, 50).actors().isEmpty());
+    }
+
+    @Test
     void anotherDayAndTheLimit() {
         assertEquals(List.of("Q4"), ids(service.diedOn(MonthDay.of(10, 5), 50)));
         DiedOn limited = service.diedOn(null, 1);
