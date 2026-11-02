@@ -338,7 +338,7 @@ services:
     restart: unless-stopped
 
   alertmanager:
-    image: quay.io/prometheus/alertmanager:v0.34.1
+    image: quay.io/prometheus/alertmanager:v0.34.2
     logging: *logging
     mem_limit: 128m
     profiles: ["monitoring"]
@@ -353,7 +353,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:13.2.4
+    image: grafana/grafana:13.3.0
     logging: *logging
     mem_limit: 512m  # ~274 MB idle in the end-to-end run; dashboards and queries add more
     profiles: ["monitoring"]
