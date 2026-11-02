@@ -32,8 +32,13 @@ class NewsFeedServiceTest {
         articleWithId(at, "id-" + at, refs);
     }
 
-    /** The same, with its own id: several articles can share a time. */
+    /** The same, with its own id: several articles can share a time. Each from its own publisher. */
     private void articleWithId(String at, String id, String... refs) {
+        articleFrom("pub-" + id + ".com", "T " + at, at, id, refs);
+    }
+
+    /** An article from {@code source} with its headline: the guards of ADR-0090 look at both. */
+    private void articleFrom(String source, String title, String at, String id, String... refs) {
         Instant t = Instant.parse(at);
         List<FeedItem.ActorRef> actors = new ArrayList<>();
         for (String r : refs) {
@@ -41,7 +46,7 @@ class NewsFeedServiceTest {
             actors.add(new FeedItem.ActorRef(p[0], p[1].equals("subject") ? Role.SUBJECT : Role.MENTIONED));
         }
         store.feed.computeIfAbsent(t.atZone(ZoneOffset.UTC).toLocalDate(), d -> new ArrayList<>())
-                .add(new FeedItem(id, t, "T " + at, "https://example.com/" + at, "variety.com", actors));
+                .add(new FeedItem(id, t, title, "https://example.com/" + id, source, actors));
     }
 
     private static List<String> times(FeedPage page) {
@@ -189,15 +194,40 @@ class NewsFeedServiceTest {
     }
 
     @Test
-    void aSensitiveStoryCountsButIsNeverTheReason() {
-        // ADR-0081: an arrest or an illness never becomes the line beside a ranked face
+    void aSensitiveStoryNeitherCountsNorIsTheReason() {
+        // ADR-0081, ADR-0090: an arrest or a trial never puts a person forward, nor explains the rank
         articleWithId("2026-10-07T10:00:00Z", "premiere", "Q1:subject");
-        store.feed.computeIfAbsent(LocalDate.parse("2026-10-08"), d -> new ArrayList<>())
-                .add(new FeedItem("arrest", Instant.parse("2026-10-08T10:00:00Z"), "Star arrested after crash",
-                        "https://example.com/a", "variety.com", List.of(new FeedItem.ActorRef("Q1", Role.SUBJECT))));
-        Trend q1 = feed.trending(7, 10).get(0);
-        assertEquals(2, q1.about(), "it still counts");
-        assertEquals("premiere", q1.headline().newsId(), "the older, plain story explains the rank");
+        articleFrom("variety.com", "Star arrested after crash", "2026-10-08T10:00:00Z", "arrest", "Q1:subject");
+        articleFrom("bbc.co.uk", "Documentary poisoned the well against Star, court hears", "2026-10-08T11:00:00Z",
+                "court", "Q2:subject");
+        List<Trend> top = feed.trending(7, 10);
+        assertEquals(List.of("Q1"), top.stream().map(Trend::actorId).toList(), "only sensitive news: not ranked");
+        assertEquals(1, top.get(0).about(), "the arrest doesn't count");
+        assertEquals("premiere", top.get(0).headline().newsId(), "the plain story explains the rank");
+    }
+
+    @Test
+    void atMostTwoStoriesPerPublisherCountForOneActor() {
+        // ADR-0090: one site writing lists about an actor can't carry them up on its own
+        for (int h = 5; h <= 9; h++) {
+            articleFrom("lists.com", "List " + h, "2026-10-08T0" + h + ":00:00Z", "l" + h, "Q1:subject");
+        }
+        articleFrom("a.com", "Premiere", "2026-10-07T10:00:00Z", "a", "Q2:subject");
+        articleFrom("b.com", "Casting", "2026-10-07T10:00:00Z", "b", "Q2:subject");
+        articleFrom("c.com", "Interview", "2026-10-07T10:00:00Z", "c", "Q2:subject");
+        List<Trend> top = feed.trending(7, 10);
+        Trend q1 = top.stream().filter(t -> t.actorId().equals("Q1")).findFirst().orElseThrow();
+        assertEquals(2, q1.about(), "five stories from one site count as its two newest");
+        assertEquals("l9", q1.headline().newsId(), "the newest counted story explains the rank");
+        assertEquals("Q2", top.get(0).actorId(), "three sites beat one, a day older or not");
+    }
+
+    @Test
+    void aStoryAPublisherPostedTwiceCountsOnce() {
+        articleFrom("variety.com", "Star Joins New Film", "2026-10-08T10:00:00Z", "v1", "Q1:subject");
+        articleFrom("variety.com", "Star  joins new film ", "2026-10-08T10:05:00Z", "v2", "Q1:subject");
+        articleFrom("deadline.com", "Star Joins New Film", "2026-10-08T10:10:00Z", "d1", "Q1:subject");
+        assertEquals(2, feed.trending(7, 10).get(0).about(), "the same headline from another site still counts");
     }
 
     @Test

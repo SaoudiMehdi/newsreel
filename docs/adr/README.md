@@ -139,6 +139,7 @@ feed into.
 | [0087](0087-what-pmc-and-valnet-terms-allow.md) | What PMC's and Valnet's terms allow, read from their own pages | **Accepted** — narrows 0081 and 0083 (not edited) |
 | [0088](0088-remembered-in-a-year.md) | "Remembered in" a year, from the same in-memory index | **Accepted** |
 | [0089](0089-the-newsreel-10-archive.md) | The Newsreel 10's archive, recomputed per week, not stored | **Accepted** |
+| [0090](0090-the-newsreel-10-guards.md) | The Newsreel 10's guards: per publisher, repeats, sensitive stories | **Accepted** — amends 0081 and 0055 (not edited) |
 
 ### Proposals and how they ended
 

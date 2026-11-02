@@ -18,8 +18,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -38,6 +41,11 @@ public class NewsFeedService {
     static final Duration HALF_LIFE = Duration.ofHours(48);
     /** Days before the trending window that measure an actor's usual amount of news. */
     static final int BASELINE_DAYS = 28;
+    /**
+     * Most stories from one publisher that count for one actor in a window (ADR-0090): a site
+     * that writes many lists about one actor can't carry them up the ranking on its own.
+     */
+    static final int PER_PUBLISHER = 2;
     /** Days of news the related actors are counted over (ADR-0063). */
     public static final int RELATED_DAYS = 30;
 
@@ -230,23 +238,37 @@ public class NewsFeedService {
      * and decay measured from {@code at}.
      */
     private static Map<String, Recent> score(List<List<FeedItem>> byDay, int offset, int days, Instant at) {
-        Map<String, Recent> recent = new HashMap<>();
+        // Each actor's stories per publisher first: only the heaviest PER_PUBLISHER of each count
+        record Hit(FeedItem item, Role role, int day, double weight) {}
+        Map<String, Map<String, List<Hit>>> hits = new HashMap<>();
         for (int i = offset; i < offset + days; i++) {
-            for (FeedItem item : byDay.get(i)) {
+            for (FeedItem item : counted(byDay.get(i))) {
                 double hours = Math.max(0, Duration.between(item.publishedAt(), at).toMinutes() / 60.0);
                 double decay = Math.pow(0.5, hours / HALF_LIFE.toHours());
                 for (FeedItem.ActorRef ref : item.actors()) {
-                    Recent r = recent.computeIfAbsent(ref.id(), id -> new Recent(days));
-                    if (ref.role() == Role.SUBJECT) r.about++; else r.mentions++;
-                    r.weight += weight(ref.role()) * decay;
-                    r.daily[days - 1 - (i - offset)]++;   // oldest first
-                    r.saw(item, ref.role());
+                    hits.computeIfAbsent(ref.id(), id -> new HashMap<>())
+                            .computeIfAbsent(String.valueOf(item.source()), s -> new ArrayList<>())
+                            .add(new Hit(item, ref.role(), days - 1 - (i - offset), weight(ref.role()) * decay));
                 }
             }
         }
+        Map<String, Recent> recent = new HashMap<>();
+        hits.forEach((id, bySource) -> {
+            Recent r = new Recent(days);
+            for (List<Hit> fromOne : bySource.values()) {
+                fromOne.stream().sorted(Comparator.comparingDouble(Hit::weight).reversed()).limit(PER_PUBLISHER)
+                        .forEach(h -> {
+                            if (h.role() == Role.SUBJECT) r.about++; else r.mentions++;
+                            r.weight += h.weight();
+                            r.daily[h.day()]++;   // oldest first
+                            r.saw(h.item(), h.role());
+                        });
+            }
+            recent.put(id, r);
+        });
         Map<String, Double> usual = new HashMap<>();   // only for the actors in the window
         for (int i = offset + days; i < offset + days + BASELINE_DAYS && !recent.isEmpty(); i++) {
-            for (FeedItem item : byDay.get(i)) {
+            for (FeedItem item : counted(byDay.get(i))) {
                 for (FeedItem.ActorRef ref : item.actors()) {
                     if (recent.containsKey(ref.id())) usual.merge(ref.id(), (double) weight(ref.role()), Double::sum);
                 }
@@ -254,6 +276,20 @@ public class NewsFeedService {
         }
         recent.forEach((id, r) -> r.usual = usual.getOrDefault(id, 0.0));
         return recent;
+    }
+
+    /**
+     * The stories of a day that count towards a rank (ADR-0090): none on a sensitive topic, which
+     * must never be what puts a person forward (ADR-0081), and a story a publisher posted twice
+     * (the same headline that day) once.
+     */
+    private static List<FeedItem> counted(List<FeedItem> day) {
+        Set<String> seen = new HashSet<>();
+        return day.stream()
+                .filter(item -> !SensitiveTopic.in(item.title(), item.summary()))
+                .filter(item -> seen.add(item.source() + "\n"
+                        + String.valueOf(item.title()).strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT)))
+                .toList();
     }
 
     /** Scores into trends, highest first, then most articles about them, then by id. */
