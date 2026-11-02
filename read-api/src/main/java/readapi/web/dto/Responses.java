@@ -180,6 +180,13 @@ public final class Responses {
     }
 
     /** The actors most in the news over the last {@code days} days, by score (ADR-0051). */
+    /** A past week's Newsreel 10 (ADR-0089): `previousRank` is the rank the week before. */
+    public record WeekResponse(String week, LocalDate from, LocalDate to, List<TrendingActor> actors) {
+        public static WeekResponse of(String week, LocalDate monday, List<Trend> trends, Function<String, Actor> names) {
+            return new WeekResponse(week, monday, monday.plusDays(6), TrendingResponse.of(7, trends, names).actors());
+        }
+    }
+
     public record TrendingResponse(int days, List<TrendingActor> actors) {
         public static TrendingResponse of(int days, List<Trend> trends, Function<String, Actor> names) {
             List<TrendingActor> actors = new java.util.ArrayList<>();

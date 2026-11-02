@@ -26,6 +26,7 @@ import readapi.web.dto.Responses.ActorResponse;
 import readapi.web.dto.Responses.ArticleResponse;
 import readapi.web.dto.Responses.BirthdaysResponse;
 import readapi.web.dto.Responses.DiedInResponse;
+import readapi.web.dto.Responses.WeekResponse;
 import readapi.web.dto.Responses.BornTodayResponse;
 import readapi.web.dto.Responses.ErrorResponse;
 import readapi.web.dto.Responses.FeedResponse;
@@ -36,11 +37,15 @@ import readapi.web.dto.Responses.SearchResponse;
 import readapi.web.dto.Responses.StatusResponse;
 import readapi.web.dto.Responses.TrendingResponse;
 
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.MonthDay;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.IsoFields;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -55,6 +60,7 @@ class ApiController {
     private static final Pattern MONTH_DAY = Pattern.compile("(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])");
     private static final Pattern ACTOR_ID = Pattern.compile("Q\\d{1,12}"); // a Wikidata item id (ADR-0046)
     private static final Pattern NEWS_ID = Pattern.compile("[0-9a-f]{64}");
+    private static final Pattern ISO_WEEK = Pattern.compile("(\\d{4})-W(\\d{2})"); // The Newsreel 10's archive (ADR-0089)
     private static final int MAX_QUERY_LENGTH = 60;
     static final int IDS_PER_PAGE = 10_000;
     private static final Instant EARLIEST = Instant.parse("1970-01-01T00:00:00Z"), LATEST = Instant.parse("9999-12-31T23:59:59Z");
@@ -140,6 +146,33 @@ class ApiController {
                               @RequestParam(required = false) String limit) {
         int d = intParam("days", days, 7, 1, 14);
         return TrendingResponse.of(d, feed.trending(d, intParam("limit", limit, 10, 1, 30)), search::byId);
+    }
+
+    /**
+     * A past week's Newsreel 10 (ADR-0089), {@code week} as ISO "2026-W44": 404 for a week not
+     * over yet or older than the archive.
+     */
+    @GetMapping("/trending/week")
+    WeekResponse trendingWeek(@RequestParam(required = false) String week,
+                              @RequestParam(required = false) String limit) {
+        LocalDate monday = isoWeek(week);
+        var trends = feed.week(monday, intParam("limit", limit, 10, 1, 30));
+        if (trends == null) throw new ApiException(HttpStatus.NOT_FOUND, "No ranking for week " + week);
+        return WeekResponse.of(week, monday, trends, search::byId);
+    }
+
+    /** "2026-W44" to its Monday; a 400 for anything else, or a week the year doesn't have. */
+    private static LocalDate isoWeek(String week) {
+        Matcher m = week == null ? null : ISO_WEEK.matcher(week);
+        if (m != null && m.matches()) {
+            int year = Integer.parseInt(m.group(1));
+            int w = Integer.parseInt(m.group(2));
+            LocalDate jan4 = LocalDate.of(year, 1, 4);   // always in week 1
+            if (w >= 1 && w <= jan4.range(IsoFields.WEEK_OF_WEEK_BASED_YEAR).getMaximum()) {
+                return jan4.with(IsoFields.WEEK_OF_WEEK_BASED_YEAR, w).with(DayOfWeek.MONDAY);
+            }
+        }
+        throw badRequest("week must be an ISO week such as 2026-W44");
     }
 
     /** The actors most read about on English Wikipedia yesterday (ADR-0080), next to the news. */

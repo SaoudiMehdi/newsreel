@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** ADR-0051: the feed across days, paged by publishedAt, and the trending score. */
 class NewsFeedServiceTest {
@@ -83,6 +84,32 @@ class NewsFeedServiceTest {
         article("2026-09-20T08:00:00Z", "Q1:subject");   // 18 days back: still found
         article("2026-09-01T08:00:00Z", "Q2:subject");   // 37 days back: beyond MAX_DAYS_BACK
         assertEquals(List.of("2026-09-20T08:00:00Z"), times(feed.latest(null, 10)));
+    }
+
+    @Test
+    void aPastWeekIsRankedAsItClosedWithLastWeeksRanks() {
+        // Today is Thursday 8 October (week 41). Week 40: 28 September to 4 October.
+        article("2026-10-04T10:00:00Z", "Q1:subject");
+        article("2026-10-03T10:00:00Z", "Q2:subject");
+        article("2026-10-02T10:00:00Z", "Q2:subject");
+        article("2026-10-05T10:00:00Z", "Q9:subject");   // week 41: not counted
+        article("2026-09-25T10:00:00Z", "Q1:subject");   // week 39
+        LocalDate w40 = LocalDate.of(2026, 9, 28);
+
+        List<Trend> week = feed.week(w40, 10);
+        assertEquals(List.of("Q2", "Q1"), week.stream().map(Trend::actorId).toList());
+        assertEquals(List.of(0, 0, 0, 0, 1, 1, 0), week.get(0).daily(), "Monday to Sunday");
+        assertNull(week.get(0).previousRank(), "not ranked the week before");
+        assertEquals(1, week.get(1).previousRank(), "first in week 39");
+        assertEquals(1, feed.week(w40, 1).size());
+    }
+
+    @Test
+    void onlyMondaysOfWeeksThatAreOverAndInTheArchive() {
+        assertNull(feed.week(LocalDate.of(2026, 10, 5), 10), "this week is not over");
+        assertNull(feed.week(LocalDate.of(2026, 9, 29), 10), "a Tuesday");
+        assertNull(feed.week(LocalDate.of(2024, 9, 30), 10), "older than the archive");
+        assertTrue(feed.week(LocalDate.of(2026, 9, 21), 10).isEmpty(), "a week without news");
     }
 
     @Test

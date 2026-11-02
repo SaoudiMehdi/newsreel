@@ -507,6 +507,23 @@ class ApiControllerTest {
     }
 
     @Test
+    void aPastWeeksRanking() throws Exception {
+        // Today is Sunday 4 October 2026 (week 40): week 39 is over, week 40 isn't.
+        mvc.perform(get("/api/trending/week").param("week", "2026-W39"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.week").value("2026-W39"))
+                .andExpect(jsonPath("$.from").value("2026-09-21"))
+                .andExpect(jsonPath("$.to").value("2026-09-27"))
+                .andExpect(jsonPath("$.actors").isArray());
+        mvc.perform(get("/api/trending/week").param("week", "2026-W40")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/trending/week").param("week", "2026-W54")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/trending/week").param("week", "2026-44")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/trending/week")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/trending/week").param("week", "2026-W39").param("limit", "31"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void trendingRanksTheWeek() throws Exception {
         mvc.perform(get("/api/trending"))
                 .andExpect(status().isOk())

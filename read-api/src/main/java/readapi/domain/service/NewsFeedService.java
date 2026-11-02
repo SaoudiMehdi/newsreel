@@ -10,6 +10,7 @@ import readapi.domain.model.Trend;
 import readapi.domain.port.ActorReadStore;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -45,6 +46,12 @@ public class NewsFeedService {
     private final Predicate<String> visible;
     /** Every actor ranked, per window length: a request's limit only cuts the list (ADR-0067). */
     private final SingleFlightCache<Integer, List<Trend>> trendingCache = new SingleFlightCache<>(TRENDING_CACHE);
+    /** A past week's ranking hardly changes: only removals, applied when it's read. */
+    static final Duration WEEK_CACHE = Duration.ofHours(6);
+    /** How far back a week's ranking can be asked for: the two-year archive. */
+    static final int WEEKS_BACK = 104;
+    /** Every actor ranked, per past week (its Monday): The Newsreel 10's archive (ADR-0089). */
+    private final SingleFlightCache<LocalDate, List<Trend>> weekCache = new SingleFlightCache<>(WEEK_CACHE);
     /** Who is named with whom, for every actor at once. */
     private final SingleFlightCache<Boolean, Map<String, Map<String, Integer>>> relatedCache =
             new SingleFlightCache<>(TRENDING_CACHE);
@@ -156,6 +163,43 @@ public class NewsFeedService {
         Instant now = Instant.now(clock);
         return trendingCache.get(days, now, () -> rankAll(days, now)).stream()
                 .filter(t -> visible.test(t.actorId())).limit(limit).toList();
+    }
+
+    /**
+     * The Newsreel 10 of a past week (ADR-0089): the 7 days from {@code monday}, scored as the
+     * week closed (Sunday's last instant), each actor with their rank the week before. Null for a
+     * day that isn't a Monday, a week not over yet, or one older than the archive. Recomputed
+     * from {@code news_by_day}, so an actor removed since is left out of past weeks too.
+     */
+    public List<Trend> week(LocalDate monday, int limit) {
+        LocalDate today = LocalDate.now(clock);
+        if (monday.getDayOfWeek() != DayOfWeek.MONDAY || monday.plusDays(7).isAfter(today)
+                || monday.isBefore(today.minusWeeks(WEEKS_BACK))) return null;
+        Instant now = Instant.now(clock);
+        List<Trend> shown = visibleWeek(monday, now);
+        Map<String, Integer> previousRank = new HashMap<>();
+        List<Trend> before = visibleWeek(monday.minusWeeks(1), now);
+        for (int i = 0; i < before.size(); i++) previousRank.put(before.get(i).actorId(), i + 1);
+        return shown.stream().limit(limit)
+                .map(t -> new Trend(t.actorId(), t.about(), t.mentions(), t.score(), t.daily(),
+                        previousRank.get(t.actorId()), t.headline()))
+                .toList();
+    }
+
+    private List<Trend> visibleWeek(LocalDate monday, Instant now) {
+        return weekCache.get(monday, now, () -> rankWeek(monday)).stream()
+                .filter(t -> visible.test(t.actorId())).toList();
+    }
+
+    /** Every actor in the week from {@code monday}, ranked as it closed. */
+    private List<Trend> rankWeek(LocalDate monday) {
+        Instant closed = monday.plusDays(7).atStartOfDay(ZoneOffset.UTC).toInstant().minusMillis(1);
+        List<List<FeedItem>> byDay = new ArrayList<>();
+        LocalDate day = monday.plusDays(6);
+        for (int i = 0; i < 7 + BASELINE_DAYS; i++, day = day.minusDays(1)) {
+            byDay.add(store.newsOn(day, TRENDING_PER_DAY, null));
+        }
+        return ranked(score(byDay, 0, 7, closed), 7);
     }
 
     /** Every actor in the window, ranked, each with their rank a day earlier. */
