@@ -38,3 +38,8 @@ replies/*.txt
 
 # The off-site copy's remote and its keys (deploy/rclone/README.md)
 deploy/rclone/rclone.conf
+
+# The news check's log and any labels: never in the repository (ADR-0091)
+exclusions/moderation-log.jsonl
+exclusions/labels.jsonl
+exclusions/*.lock
