@@ -46,3 +46,6 @@ exclusions/*.lock
 
 # The rented-server networks' ranges, generated weekly on the host (deploy/datacenter)
 datacenter/*.caddy
+
+# The visit notifications' own Discord webhook (deploy/notify)
+deploy/notify/secrets/
