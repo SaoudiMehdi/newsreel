@@ -43,3 +43,6 @@ deploy/rclone/rclone.conf
 exclusions/moderation-log.jsonl
 exclusions/labels.jsonl
 exclusions/*.lock
+
+# The rented-server networks' ranges, generated weekly on the host (deploy/datacenter)
+datacenter/*.caddy
