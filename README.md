@@ -256,6 +256,16 @@ to an encrypted remote every day ([ADR-0078](docs/adr/0078-council-fixes-before-
 Set it up once with [`deploy/rclone/README.md`](deploy/rclone/README.md); production doesn't
 start without it. A restore keeps each news row's two-year expiry and leaves out removals.
 
+### Voice
+
+`voice` ([`voice/`](voice/server.py)) speaks the website post studio's voice-overs in English
+with Kokoro-82M, on this server: `POST /speak` with `{"text", "voice", "speed"}` answers a
+WAV. Only the website reaches it, as `VOICE_URL`, on an internal network with no way out; it
+has no published port and no Caddy route. The text is the owner's own sentence, never a
+publisher's headline, and is never logged
+([ADR-0092](docs/adr/0092-voice-service-for-the-post-studio.md)). Always on in production;
+locally with `docker compose --profile voice up -d voice`.
+
 ### Health and resources
 
 The pipeline services, the read API and the backup service have health checks
