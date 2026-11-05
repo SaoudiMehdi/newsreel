@@ -316,6 +316,31 @@ services:
     restart: unless-stopped
     healthcheck: *metrics-healthcheck
 
+  # English voice-overs for the post studio's videos (ADR-0092): Kokoro-82M on the CPU, behind
+  # POST /speak. Locally only with `docker compose --profile voice up -d voice`; production
+  # runs it always (docker-compose.prod.yml) and gives the website VOICE_URL. Its network is
+  # internal: no published port, no route out, so the text never leaves the server and the
+  # model can't call home. Try it from another container on that network:
+  #   docker run --rm --network newsreel_voice curlimages/curl -s -o - -d '{"text":"Hello"}' \
+  #     http://voice:8000/speak > hello.wav
+  voice:
+    build: ./voice
+    image: newsreel/voice:dev
+    logging: *logging
+    profiles: ["voice"]
+    # ~240 MB idle, ~450 MB at most while speaking 400 characters (2026-11-06, two CPUs)
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 64
+    read_only: true
+    # phonemizer copies espeak-ng's library to a temporary directory and loads it from there,
+    # so /tmp must allow exec. Small, and gone at each restart.
+    tmpfs: ["/tmp:exec,size=16m"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [voice]
+    restart: unless-stopped
+
   # --- Monitoring (ADR-0045): only with `docker compose --profile monitoring up -d` ----------
   # Prometheus scrapes every service, evaluates monitoring/prometheus/alerts.yml and sends
   # alerts to Alertmanager; Grafana shows the provisioned "Pipeline overview" dashboard.
@@ -380,6 +405,11 @@ services:
     depends_on:
       - prometheus
     restart: unless-stopped
+
+networks:
+  # The voice service and, in production, the website: internal, so nothing on it reaches out
+  voice:
+    internal: true
 
 volumes:
   kafka-data:
