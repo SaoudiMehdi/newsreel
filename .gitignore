@@ -49,3 +49,7 @@ datacenter/*.caddy
 
 # The visit notifications' own Discord webhook (deploy/notify)
 deploy/notify/secrets/
+
+# The auto-poster's settings (Instagram and Discord tokens) and state, on the server only (ADR-0093)
+/autopost/
+autopost.json
