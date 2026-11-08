@@ -376,11 +376,12 @@ services:
     restart: unless-stopped
 
   # The auto-poster (newsreel-web tools/autopost): Chromium makes each reel in the studio,
-  # the owner approves it on Discord, then it is published on Instagram. daemon.mjs runs a
-  # cycle every few hours in the configured window. Settings and state in ./autopost (mode
-  # 600, written by deploy/autopost/newsreel-autopost-setup): tokens never in .env or git.
-  # Its own outbound network for discord.com, graph.instagram.com and rupload.facebook.com;
-  # it reaches nothing else of the stack but the studio.
+  # the owner approves it through a one-time link sent on Discord (its approval page, port
+  # 8090, is routed by Caddy in production only: docker-compose.prod.yml), then it is published
+  # on Instagram. daemon.mjs runs a cycle every few hours in the configured window. Settings and
+  # state in ./autopost (mode 600, written by deploy/autopost/newsreel-autopost-setup): tokens
+  # never in .env or git. Its own outbound network for discord.com, graph.instagram.com and
+  # rupload.facebook.com; it reaches nothing else of the stack but the studio.
   autopost:
     profiles: ["autopost"]
     build:
