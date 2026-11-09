@@ -143,6 +143,7 @@ feed into.
 | [0091](0091-no-ai-on-publishers-content.md) | No AI on the publishers' content | **Accepted** — rejects 0038 |
 | [0092](0092-voice-service-for-the-post-studio.md) | Speak the post studio's voice-overs on the server, with Kokoro | **Accepted** |
 | [0093](0093-instagram-auto-poster-with-discord-approval.md) | Post the studio's actor reels to Instagram from the server, after the owner's approval on Discord | **Accepted** |
+| [0094](0094-cloudflare-cdn-in-front-of-the-origin.md) | Put Cloudflare's CDN in front of the server | **Proposed** — prepared, not applied (runbook: docs/runbooks/cloudflare-cutover.md); amends 0071 and 0085 (not edited) |
 
 ### Proposals and how they ended
 
