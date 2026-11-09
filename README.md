@@ -256,6 +256,50 @@ to an encrypted remote every day ([ADR-0078](docs/adr/0078-council-fixes-before-
 Set it up once with [`deploy/rclone/README.md`](deploy/rclone/README.md); production doesn't
 start without it. A restore keeps each news row's two-year expiry and leaves out removals.
 
+### Voice
+
+`voice` ([`voice/`](voice/server.py)) speaks the website post studio's voice-overs in English
+with Kokoro-82M, on this server: `POST /speak` with `{"text", "voice", "speed"}` answers a
+WAV. Only the studio instance reaches it, as `VOICE_URL`, on an internal network with no way out; it
+has no published port and no Caddy route. The text is the owner's own sentence, never a
+publisher's headline, and is never logged
+([ADR-0092](docs/adr/0092-voice-service-for-the-post-studio.md)). Always on in production;
+locally with `docker compose --profile voice up -d voice`.
+
+### Instagram auto-poster
+
+Every few hours, `autopost` (newsreel-web [`tools/autopost`](../newsreel-web/tools/autopost/README.md))
+makes the next actor reel in `studio`, a second copy of the website with its post studio on
+(`STUDIO=1`; the public `web` answers 404 for `/studio`), sends a preview to the owner's
+Discord channel through the server's existing webhook (send-only, no bot) with a one-time
+approval link, and publishes the reel on Instagram once the owner taps Publish on that page
+(Skip, or no answer in 100 minutes: skipped; "Use my sentence" makes it again with the owner's
+words and sends a new link). The queue is the week's top 10, then the actors born today; no one
+twice in 7 days, never someone who has died, never a publisher's headline. Neither service has
+a published port; Caddy routes only `/_approve/*` to `autopost`, on the `approve` network it
+shares with nothing else, and its access log writes `/_approve/REDACTED` for the token. Dry
+run (nothing sent to Instagram) until the owner turns it off
+([ADR-0093](docs/adr/0093-instagram-auto-poster-with-discord-approval.md)). A Discord bot can
+approve instead (`"approval": "bot"`, the newsreel-web README).
+
+The owner's one-time steps:
+
+1. Instagram: switch the account to a professional account; on developers.facebook.com create
+   an app with **Instagram API with Instagram login**, add the account as an Instagram tester
+   and accept the invitation in the app; generate its long-lived token with
+   `instagram_business_basic` and `instagram_business_content_publish`, and note its user id.
+2. Discord: nothing new. The messages go through `deploy/notify/secrets/visits_webhook_url`
+   (else the alerts' `monitoring/alertmanager/secrets/discord_webhook_url`), mounted read-only.
+3. On the server, install the two helpers (`tr -d '' < deploy/autopost/<name> | sudo tee
+   /usr/local/bin/<name>`, then `chmod 755`), and run `ssh -t newsreel sudo
+   newsreel-autopost-setup`: "Approval: link or bot?" (Enter: link), then each value without
+   showing it; it writes `autopost/autopost.json` (mode 600), dry run on, and lets the
+   container's user (uid 1001) read the webhook's file (an ACL; the `acl` package).
+4. `sudo newsreel-autopost run-now`, open the link on Discord, check `sudo newsreel-autopost logs`.
+5. Run the setup again and answer `no` to dry run. `newsreel-autopost status`, `pause` and
+   `resume` from then on. Start with a post every 6 hours or more: a new account posting
+   many times a day can lose reach.
+
 ### Health and resources
 
 The pipeline services, the read API and the backup service have health checks

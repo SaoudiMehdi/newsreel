@@ -141,6 +141,8 @@ feed into.
 | [0089](0089-the-newsreel-10-archive.md) | The Newsreel 10's archive, recomputed per week, not stored | **Accepted** |
 | [0090](0090-the-newsreel-10-guards.md) | The Newsreel 10's guards: per publisher, repeats, sensitive stories | **Accepted** — amends 0081 and 0055 (not edited) |
 | [0091](0091-no-ai-on-publishers-content.md) | No AI on the publishers' content | **Accepted** — rejects 0038 |
+| [0092](0092-voice-service-for-the-post-studio.md) | Speak the post studio's voice-overs on the server, with Kokoro | **Accepted** |
+| [0093](0093-instagram-auto-poster-with-discord-approval.md) | Post the studio's actor reels to Instagram from the server, after the owner's approval on Discord | **Accepted** |
 
 ### Proposals and how they ended
 
