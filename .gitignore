@@ -46,6 +46,9 @@ exclusions/*.lock
 
 # The rented-server networks' ranges, generated weekly on the host (deploy/datacenter)
 datacenter/*.caddy
+# Cloudflare's ranges and fail2ban's bans, written on the host (deploy/cloudflare, deploy/fail2ban)
+edge/*.caddy
+edge/*.txt
 
 # The visit notifications' own Discord webhook (deploy/notify)
 deploy/notify/secrets/
