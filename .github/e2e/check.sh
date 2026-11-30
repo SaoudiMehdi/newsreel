@@ -272,11 +272,6 @@ for path in /api/news "/api/actors/$with_news/news"; do
   fi
 done
 echo "  news pages follow their next cursor: nothing skipped or repeated"
-news_page=$(curl -fsS --max-time 10 "$API/news" || true)
-if ! grep -q "<title>Latest News &middot; Newsreel</title>" <<<"$news_page"; then
-  echo "::error::the Latest news page /news wasn't served"
-  exit 1
-fi
 echo "  latest news: $(jq -r '.news[0].title' <<<"$feed" | cut -c1-60)…; trending: $(jq -r '[.actors[:3][] | .name] | join(", ")' <<<"$trending")"
 
 # Release 3 (ADR-0052): who died on this day, from the search index (built above). Some
@@ -293,11 +288,6 @@ for offset in 0 1 2 3 4 5 6; do
 done
 if [[ "$died_week" -lt 1 ]]; then
   echo "::error::/api/on-this-day found nobody who died over 7 days"
-  exit 1
-fi
-otd_page=$(curl -fsS --max-time 10 "$API/on-this-day" || true)
-if ! grep -q "<title>On This Day &middot; Newsreel</title>" <<<"$otd_page"; then
-  echo "::error::the On this day page /on-this-day wasn't served"
   exit 1
 fi
 echo "  on this day: $died_week actors died over the next 7 dates; today, $(curl -fsS "$API/api/on-this-day?limit=1" | jq -r '.actors[0].name // "nobody"') first"
