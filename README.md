@@ -1,7 +1,7 @@
 # Newsreel
 
-[![CI](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml)
-[![End-to-end](https://github.com/SaoudiMehdi/newsreel/actions/workflows/e2e.yml/badge.svg?branch=develop)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/e2e.yml)
+[![CI](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/ci.yml)
+[![End-to-end](https://github.com/SaoudiMehdi/newsreel/actions/workflows/e2e.yml/badge.svg?branch=main)](https://github.com/SaoudiMehdi/newsreel/actions/workflows/e2e.yml)
 
 **Entertainment news, linked to the actors it's about.** Newsreel follows ~74,000 notable
 actors and the news that names them: who was born today, what's new about them, who is
@@ -15,6 +15,11 @@ trending this week, and who died on this day.
   something breaks.
 
 No API key or paid service is needed.
+
+> **About this repository.** This is the public edition of a project I run in production. The code,
+> the tests, the monitoring, the backups and the architecture decisions are all here; the production
+> deployment (reverse proxy, CDN, server hardening, off-site copies), the social-media tooling and the
+> ADRs on legal and operational topics are kept private, so a few links to them do not resolve.
 
 ```
 Wikidata (QLever) ─IndexSync, daily─▶ ActorTopic (compacted) ─▶ ActorConsumer ─▶ actors, actors_by_birthday ─┐
@@ -232,74 +237,6 @@ docker compose run --rm cassandra-backup restore /backups/newsreel-<time>.tar.gz
 **Backups stay on the same disk until you copy them elsewhere**, e.g. with a nightly
 `rclone` to object storage. Actors need no backup: `IndexSync --full` rebuilds them.
 
-### Removals, objections and wrong matches
-
-A person who objects to being listed, an article taken down, a story matched to the wrong
-person, a photo to remove, a publisher who opts out: add a line to
-`exclusions/exclusions.txt` on the server. The read
-API applies it within 30 seconds, everywhere; the pipeline never brings it back
-([ADR-0075](docs/adr/0075-removals-and-publishers-text.md), [ADR-0076](docs/adr/0076-removals-at-once-and-in-full.md)). The format and the step-by-step
-procedure are in [`exclusions/README.md`](exclusions/README.md).
-
-### Replies
-
-A person named on the site can ask for their reply to be published (the right of reply).
-Add `replies/Q123.txt` on the server, with their text word for word: the read API shows it
-on their profile within 30 seconds, without a release
-([ADR-0077](docs/adr/0077-replies-activity-credits-and-polite-feeds.md)). The format and the
-legal limits are in [`replies/README.md`](replies/README.md).
-
-### Off-site copy
-
-In production, `offsite-copy` mirrors the backups, the exclusions, the replies and `.env`
-to an encrypted remote every day ([ADR-0078](docs/adr/0078-council-fixes-before-launch.md)).
-Set it up once with [`deploy/rclone/README.md`](deploy/rclone/README.md); production doesn't
-start without it. A restore keeps each news row's two-year expiry and leaves out removals.
-
-### Voice
-
-`voice` ([`voice/`](voice/server.py)) speaks the website post studio's voice-overs in English
-with Kokoro-82M, on this server: `POST /speak` with `{"text", "voice", "speed"}` answers a
-WAV. Only the studio instance reaches it, as `VOICE_URL`, on an internal network with no way out; it
-has no published port and no Caddy route. The text is the owner's own sentence, never a
-publisher's headline, and is never logged
-([ADR-0092](docs/adr/0092-voice-service-for-the-post-studio.md)). Always on in production;
-locally with `docker compose --profile voice up -d voice`.
-
-### Instagram auto-poster
-
-Every few hours, `autopost` (newsreel-web [`tools/autopost`](../newsreel-web/tools/autopost/README.md))
-makes the next actor reel in `studio`, a second copy of the website with its post studio on
-(`STUDIO=1`; the public `web` answers 404 for `/studio`), sends a preview to the owner's
-Discord channel through the server's existing webhook (send-only, no bot) with a one-time
-approval link, and publishes the reel on Instagram once the owner taps Publish on that page
-(Skip, or no answer in 100 minutes: skipped; "Use my sentence" makes it again with the owner's
-words and sends a new link). The queue is the week's top 10, then the actors born today; no one
-twice in 7 days, never someone who has died, never a publisher's headline. Neither service has
-a published port; Caddy routes only `/_approve/*` to `autopost`, on the `approve` network it
-shares with nothing else, and its access log writes `/_approve/REDACTED` for the token. Dry
-run (nothing sent to Instagram) until the owner turns it off
-([ADR-0093](docs/adr/0093-instagram-auto-poster-with-discord-approval.md)). A Discord bot can
-approve instead (`"approval": "bot"`, the newsreel-web README).
-
-The owner's one-time steps:
-
-1. Instagram: switch the account to a professional account; on developers.facebook.com create
-   an app with **Instagram API with Instagram login**, add the account as an Instagram tester
-   and accept the invitation in the app; generate its long-lived token with
-   `instagram_business_basic` and `instagram_business_content_publish`, and note its user id.
-2. Discord: nothing new. The messages go through `deploy/notify/secrets/visits_webhook_url`
-   (else the alerts' `monitoring/alertmanager/secrets/discord_webhook_url`), mounted read-only.
-3. On the server, install the two helpers (`tr -d '' < deploy/autopost/<name> | sudo tee
-   /usr/local/bin/<name>`, then `chmod 755`), and run `ssh -t newsreel sudo
-   newsreel-autopost-setup`: "Approval: link or bot?" (Enter: link), then each value without
-   showing it; it writes `autopost/autopost.json` (mode 600), dry run on, and lets the
-   container's user (uid 1001) read the webhook's file (an ACL; the `acl` package).
-4. `sudo newsreel-autopost run-now`, open the link on Discord, check `sudo newsreel-autopost logs`.
-5. Run the setup again and answer `no` to dry run. `newsreel-autopost status`, `pause` and
-   `resume` from then on. Start with a post every 6 hours or more: a new account posting
-   many times a day can lose reach.
-
 ### Health and resources
 
 The pipeline services, the read API and the backup service have health checks
@@ -360,16 +297,13 @@ To run a module from an IDE, point it at the Compose stack, which publishes Kafk
 `localhost:9092` and Cassandra on `localhost:9042`.
 
 **CI** ([`.github/workflows`](.github/workflows)): `CI` runs the build, the tests and the
-monitoring config checks. `End-to-end` starts the whole stack after each merge to `develop`,
+monitoring config checks. `End-to-end` starts the whole stack after each merge to `main`,
 every Monday, on demand, and on PRs labelled `e2e`, and checks it in 12 stages, from the index in
 Cassandra to an alert reaching Alertmanager
 ([ADR-0040](docs/adr/0040-end-to-end-checks-in-github-actions.md),
 [ADR-0064](docs/adr/0064-end-to-end-on-merge-and-on-demand.md)).
-`Mirror images` copies the Docker Hub images the stack uses to the repository's GitHub registry,
-which CI reads without Docker Hub's rate limits; local runs still pull from Docker Hub
-([ADR-0062](docs/adr/0062-ci-pulls-images-from-github-registry.md)).
 
-Changes go through pull requests to `develop`, as
+Changes go through pull requests to `main`, as
 [Conventional Commits](https://www.conventionalcommits.org/), and every commit must build.
 Decisions that are expensive to reverse get an ADR; ADRs are never edited, only superseded.
 
@@ -399,8 +333,6 @@ Decisions that are expensive to reverse get an ADR; ADRs are never edited, only 
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Context, containers, components, runtime sequences, data model, delivery semantics, failure modes, scaling |
 | [`docs/adr/`](docs/adr/README.md) | Architecture decision records, and which are in force |
-| [`docs/news-role-comparison.md`](docs/news-role-comparison.md) | Rule-based vs LLM-based relevance labelling, measured on the same articles |
-| [`SECURITY.md`](SECURITY.md) | How to report a vulnerability, and the security model |
 
 ## License
 

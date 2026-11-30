@@ -20,7 +20,7 @@ on:
       - ".github/e2e/**"
       - "monitoring/**"
   push:
-    branches: [develop]
+    branches: [main]
     paths:
       - "**/src/main/**"
       - "**/pom.xml"
@@ -42,11 +42,10 @@ concurrency:
 
 permissions:
   contents: read
-  packages: read   # the GitHub registry's copies of Docker Hub images (ADR-0062)
 
 jobs:
   e2e:
-    # Everything but PRs always runs: merges to develop, the Monday run and manual runs.
+    # Everything but PRs always runs: merges to main, the Monday run and manual runs.
     if: >-
       github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'e2e') &&
@@ -55,32 +54,6 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # ADR-0062: the Docker Hub images come from this repository's GitHub registry, copied by
-      # the mirror-images workflow; GitHub Actions reads it with no rate limit. Only this run's
-      # checkout is changed. An image without a copy yet (e.g. just bumped) still comes from
-      # Docker Hub, anonymously: the Docker Hub token is only given to the mirror-images workflow.
-      - name: Log in to the GitHub registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Use the GitHub registry's copies of Docker Hub images
-        run: |
-          owner=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
-          for image in $(bash .github/mirror/images.sh); do
-            target="ghcr.io/${owner}/newsreel-mirror/${image}"
-            if docker buildx imagetools inspect "$target" >/dev/null 2>&1; then
-              # \Q...\E matches the name literally, and the names travel as variables: no escaping.
-              SRC="$image" DST="$target" perl -pi -e 's/^(# syntax=|FROM\s+)\Q$ENV{SRC}\E(?=\s|$)/$1$ENV{DST}/' Dockerfile
-              SRC="$image" DST="$target" perl -pi -e 's/^(\s*image:\s*)\Q$ENV{SRC}\E(?=\s|$)/$1$ENV{DST}/' docker-compose.yml
-              echo "Using ${target}"
-            else
-              echo "::warning::no GitHub registry copy of ${image} yet: it comes from Docker Hub"
-            fi
-          done
-          grep -nE '^# syntax=|^FROM |^[[:space:]]*image:' Dockerfile docker-compose.yml
-
       # ADR-0066: the images are built with Buildx from the Compose file, with their layers kept
       # in GitHub Actions' cache (free, private to the repository). The Maven dependencies are a
       # layer of their own, so a code change rebuilds only the jars. Nothing is pushed anywhere:

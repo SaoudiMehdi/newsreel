@@ -248,8 +248,6 @@ services:
     build:
       context: .
       target: read-api
-    # The default network (Cassandra, Kafka), and the studio's (ADR-0093) when it runs
-    networks: [default, studio]
     image: newsreel/read-api:dev
     logging: *logging
     mem_limit: 512m
@@ -318,96 +316,6 @@ services:
     restart: unless-stopped
     healthcheck: *metrics-healthcheck
 
-  # English voice-overs for the post studio's videos (ADR-0092): Kokoro-82M on the CPU, behind
-  # POST /speak. Locally only with `docker compose --profile voice up -d voice` (or the
-  # autopost profile); production runs it always (docker-compose.prod.yml) for the studio
-  # instance, as VOICE_URL (ADR-0093). Its network is internal: no published port, no route
-  # out, so the text never leaves the server and the model can't call home. Try it from another container on that network:
-  #   docker run --rm --network newsreel_voice curlimages/curl -s -o - -d '{"text":"Hello"}' \
-  #     http://voice:8000/speak > hello.wav
-  voice:
-    build: ./voice
-    image: newsreel/voice:dev
-    logging: *logging
-    profiles: ["voice", "autopost"]
-    # ~240 MB idle, ~450 MB at most while speaking 400 characters (2026-11-06, two CPUs)
-    mem_limit: 1g
-    cpus: 2
-    pids_limit: 64
-    read_only: true
-    # phonemizer copies espeak-ng's library to a temporary directory and loads it from there,
-    # so /tmp must allow exec. Small, and gone at each restart.
-    tmpfs: ["/tmp:exec,size=16m"]
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    networks: [voice]
-    restart: unless-stopped
-
-  # --- The Instagram auto-poster (ADR-0093): `docker compose --profile autopost up -d` ------
-  # The studio instance: a second copy of the website (newsreel-web, WEB_DIR) with the post
-  # studio on (STUDIO=1) and the voice-overs. Not on the front network, not routed by Caddy,
-  # no published port: only the auto-poster reaches it. It reaches the read API, and Wikimedia
-  # for the reels' photos and facts, on the studio network.
-  studio:
-    profiles: ["autopost"]
-    build:
-      context: ${WEB_DIR:-../newsreel-web}
-    image: newsreel/web:dev
-    logging: *logging
-    # ~150 MB idle; the reels' photos are fetched two at a time
-    mem_limit: 384m
-    pids_limit: 128
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    networks: [voice, studio, autopost]
-    environment:
-      API_URL: http://read-api:8080
-      # Its own address: the voice route only answers pages of the same origin, and the
-      # auto-poster's browser opens it as http://studio:4321
-      SITE_URL: http://studio:4321
-      STUDIO: "1"
-      VOICE_URL: http://voice:8000
-    # Its own disk cache: the reels' Commons photos (a month) and the quiz days
-    volumes:
-      - studio_data:/app/data
-    depends_on:
-      - voice
-      - read-api
-    restart: unless-stopped
-
-  # The auto-poster (newsreel-web tools/autopost): Chromium makes each reel in the studio,
-  # the owner approves it through a one-time link sent on Discord (its approval page, port
-  # 8090, is routed by Caddy in production only: docker-compose.prod.yml), then it is published
-  # on Instagram. daemon.mjs runs a cycle every few hours in the configured window. Settings and
-  # state in ./autopost (mode 600, written by deploy/autopost/newsreel-autopost-setup): tokens
-  # never in .env or git. Its own outbound network for discord.com, graph.instagram.com and
-  # rupload.facebook.com; it reaches nothing else of the stack but the studio.
-  autopost:
-    profiles: ["autopost"]
-    build:
-      context: ${WEB_DIR:-../newsreel-web}/tools/autopost
-    image: newsreel/autopost:dev
-    logging: *logging
-    # Chromium making a 1080x1920 reel frame by frame: ~600 MB at most (2026-11-07)
-    mem_limit: 1g
-    cpus: 2
-    # Chromium's threads count here
-    pids_limit: 1024
-    init: true
-    read_only: true
-    tmpfs: ["/tmp:size=512m"]
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    networks: [autopost, autopost-out]
-    environment:
-      STUDIO_URL: http://studio:4321
-    volumes:
-      - ./autopost:/config
-      - autopost_work:/work
-    depends_on:
-      - studio
-    restart: unless-stopped
-
   # --- Monitoring (ADR-0045): only with `docker compose --profile monitoring up -d` ----------
   # Prometheus scrapes every service, evaluates monitoring/prometheus/alerts.yml and sends
   # alerts to Alertmanager; Grafana shows the provisioned "Pipeline overview" dashboard.
@@ -473,22 +381,7 @@ services:
       - prometheus
     restart: unless-stopped
 
-networks:
-  # The voice service and the studio instance: internal, so nothing on it reaches out
-  voice:
-    internal: true
-  # The studio instance and the read API; not internal: the studio fetches Wikimedia's photos
-  # and facts for the reels (ADR-0093)
-  studio: {}
-  # The auto-poster and the studio instance, and nothing else (ADR-0093)
-  autopost:
-    internal: true
-  # The auto-poster's way out: Discord and Instagram (ADR-0093)
-  autopost-out: {}
-
 volumes:
-  studio_data:
-  autopost_work:
   kafka-data:
   cassandra-data:
   prometheus-data:

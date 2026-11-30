@@ -1,9 +1,9 @@
-# Build and unit tests on every push to develop and every pull request (ADR-0040).
+# Build and unit tests on every push to main and every pull request (ADR-0040).
 name: CI
 
 on:
   push:
-    branches: [develop]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
