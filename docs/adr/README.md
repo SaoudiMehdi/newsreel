@@ -19,6 +19,10 @@ feed into.
 
 ## Status values
 
+
+> Records on legal, social-media and production-operations topics are kept private in this
+> public edition: they stay listed below for numbering, without a link.
+
 | Status | Meaning |
 |---|---|
 | **Accepted** | In force and reflected in the code on `develop` |
@@ -97,7 +101,7 @@ feed into.
 | [0044](0044-dead-letter-topic.md) | Keep unprocessable records in a dead-letter topic, and replay them | **Accepted** — implements 0020 with changes (0020 not edited); amended by [0059](0059-operator-port-for-dead-letters.md): served on the operator port only |
 | [0045](0045-metrics-and-alerting.md) | Measure the pipeline with Micrometer, alert with Prometheus and Alertmanager | **Accepted** — implements 0023 with changes (0023 not edited) |
 | [0046](0046-wikidata-id-as-actor-identity.md) | Identify actors by their Wikidata id, not their IMDb id | **Accepted** — amends 0032 and 0035 (not edited): new key, IMDb id optional |
-| [0047](0047-rename-to-newsreel.md) | Rename the project to Newsreel | **Accepted** — repository, modules, packages, keyspace, groups, images |
+| 0047 | Rename the project to Newsreel | **Accepted** — repository, modules, packages, keyspace, groups, images |
 | [0048](0048-cassandra-driver-4.md) | Move the pipeline to the Cassandra Java driver 4.x | **Accepted** — implements 0030 with changes (0030 not edited) |
 | [0049](0049-daily-news-backup.md) | Back up the news tables daily, and test the restore in CI | **Accepted** — the only data that can't be rebuilt |
 | [0050](0050-actor-search-and-ui-release-1.md) | Search actors from an in-memory index, and add actor, week and about pages | **Accepted** — UI release 1; no pipeline change |
@@ -124,26 +128,26 @@ feed into.
 | [0072](0072-remove-the-read-api-pages.md) | Remove the read API's own pages; newsreel-web is the website | **Accepted** — carries out 0068's removal of the old pages (0068 not edited) |
 | [0073](0073-every-actor-id-for-the-sitemap.md) | Every actor's id, a page at a time, for the site's sitemap | **Accepted** — extends 0050 (not edited) |
 | [0074](0074-actors-by-their-description.md) | An actor is someone whose description is about acting | **Accepted** — narrows 0032's selection (not edited) |
-| [0075](0075-removals-and-publishers-text.md) | Removals that stay removed, and only a standfirst of publishers' text | **Accepted** — extends 0042 and 0061 (not edited); completed by [0076](0076-removals-at-once-and-in-full.md) |
-| [0076](0076-removals-at-once-and-in-full.md) | Removals take effect at once and in full | **Accepted** — completes 0075 (not edited) |
-| [0077](0077-replies-activity-credits-and-polite-feeds.md) | Replies, true activity counts, full photo credits, polite feed reading and two years of news | **Accepted** — extends 0033, 0065 and 0075 (not edited) |
-| [0078](0078-council-fixes-before-launch.md) | Fixes before launch from the second council review | **Accepted** — completes 0071 (updated) and amends 0075 and 0077 (not edited) |
+| 0075 | Removals that stay removed, and only a standfirst of publishers' text | **Accepted** — extends 0042 and 0061 (not edited); completed by 0076 |
+| 0076 | Removals take effect at once and in full | **Accepted** — completes 0075 (not edited) |
+| 0077 | Replies, true activity counts, full photo credits, polite feed reading and two years of news | **Accepted** — extends 0033, 0065 and 0075 (not edited) |
+| 0078 | Fixes before launch from the second council review | **Accepted** — completes 0071 (updated) and amends 0075 and 0077 (not edited) |
 | [0079](0079-the-feed-shows-stories-about-an-actor.md) | The feed shows stories about an actor; a mention stays on the actor's page | **Accepted** — narrows 0051 and 0070 (not edited) |
 | [0080](0080-known-for-awards-and-most-read.md) | What an actor is known for, their awards, and Wikipedia's most read | **Accepted** — extends 0032 and 0051 (not edited) |
-| [0081](0081-legal-review-fixes.md) | Fixes from the pre-launch legal review: sensitive stories, publishers, the bot | **Accepted** — narrows 0070 and 0075 (not edited) |
+| 0081 | Fixes from the pre-launch legal review: sensitive stories, publishers, the bot | **Accepted** — narrows 0070 and 0075 (not edited) |
 | [0082](0082-services-exit-when-a-thread-dies.md) | A service exits when one of its threads dies | **Accepted** |
 | [0083](0083-bbc-news-feed-and-valnet-headline-only.md) | BBC News as a source, and Collider and Screen Rant headline-only | **Accepted** — narrows 0081 (not edited) |
 | [0084](0084-known-for-awards-and-longest-name.md) | What ranks "known for" and awards, and the longest name wins | **Accepted** — refines 0080 (not edited) |
-| [0085](0085-security-hardening-before-launch.md) | Security hardening before launch | **Accepted** — narrows 0071 (not edited) |
-| [0086](0086-production-restart-and-bot-contact.md) | Kafka and Cassandra restart, and production requires the bot's contact | **Accepted** — completes 0071 and 0081 (not edited) |
-| [0087](0087-what-pmc-and-valnet-terms-allow.md) | What PMC's and Valnet's terms allow, read from their own pages | **Accepted** — narrows 0081 and 0083 (not edited) |
+| 0085 | Security hardening before launch | **Accepted** — narrows 0071 (not edited) |
+| 0086 | Kafka and Cassandra restart, and production requires the bot's contact | **Accepted** — completes 0071 and 0081 (not edited) |
+| 0087 | What PMC's and Valnet's terms allow, read from their own pages | **Accepted** — narrows 0081 and 0083 (not edited) |
 | [0088](0088-remembered-in-a-year.md) | "Remembered in" a year, from the same in-memory index | **Accepted** |
 | [0089](0089-the-newsreel-10-archive.md) | The Newsreel 10's archive, recomputed per week, not stored | **Accepted** |
 | [0090](0090-the-newsreel-10-guards.md) | The Newsreel 10's guards: per publisher, repeats, sensitive stories | **Accepted** — amends 0081 and 0055 (not edited) |
-| [0091](0091-no-ai-on-publishers-content.md) | No AI on the publishers' content | **Accepted** — rejects 0038 |
-| [0092](0092-voice-service-for-the-post-studio.md) | Speak the post studio's voice-overs on the server, with Kokoro | **Accepted** |
-| [0093](0093-instagram-auto-poster-with-discord-approval.md) | Post the studio's actor reels to Instagram from the server, after the owner's approval on Discord | **Accepted** |
-| [0094](0094-cloudflare-cdn-in-front-of-the-origin.md) | Put Cloudflare's CDN in front of the server | **Proposed** — prepared, not applied (runbook: docs/runbooks/cloudflare-cutover.md); amends 0071 and 0085 (not edited) |
+| 0091 | No AI on the publishers' content | **Accepted** — rejects 0038 |
+| 0092 | Speak the post studio's voice-overs on the server, with Kokoro | **Accepted** |
+| 0093 | Post the studio's actor reels to Instagram from the server, after the owner's approval on Discord | **Accepted** |
+| 0094 | Put Cloudflare's CDN in front of the server | **Proposed** — prepared, not applied (runbook: docs/runbooks/cloudflare-cutover.md); amends 0071 and 0085 (not edited) |
 
 ### Proposals and how they ended
 

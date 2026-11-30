@@ -15,11 +15,10 @@ secrets.properties
 
 # Claude Code internal directory
 .claude/
+
 # Alertmanager notification secrets (ADR-0045)
 monitoring/alertmanager/secrets/
-# The news check's HTTPS token
-deploy/newscheck/secrets/
-deploy/live/secrets/
+
 # The dashboard rows, rebuilt on the server every 30 minutes
 stats-out/
 
@@ -29,31 +28,3 @@ stats-out/
 
 # Cassandra backups (ADR-0049)
 backups/
-
-
-# ADR-0075: the server's exclusions list (the folder and its README are tracked)
-exclusions/exclusions.txt
-
-# ADR-0077: published replies hold what people sent; they live on the server (the README is tracked)
-replies/*.txt
-
-# The off-site copy's remote and its keys (deploy/rclone/README.md)
-deploy/rclone/rclone.conf
-
-# The news check's log and any labels: never in the repository (ADR-0091)
-exclusions/moderation-log.jsonl
-exclusions/labels.jsonl
-exclusions/*.lock
-
-# The rented-server networks' ranges, generated weekly on the host (deploy/datacenter)
-datacenter/*.caddy
-# Cloudflare's ranges and fail2ban's bans, written on the host (deploy/cloudflare, deploy/fail2ban)
-edge/*.caddy
-edge/*.txt
-
-# The visit notifications' own Discord webhook (deploy/notify)
-deploy/notify/secrets/
-
-# The auto-poster's settings (Instagram and Discord tokens) and state, on the server only (ADR-0093)
-/autopost/
-autopost.json

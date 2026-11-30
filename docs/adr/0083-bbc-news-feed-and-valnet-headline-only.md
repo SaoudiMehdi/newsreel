@@ -4,7 +4,7 @@
 - **Date:** 2026-10-25
 - **Deciders:** Mehdi SAOUDI
 - **Supersedes:** —
-- **Related:** [ADR-0033](0033-news-first-rss-ingestion.md) (the feeds), [ADR-0075](0075-removals-and-publishers-text.md) (headline-only sources), [ADR-0081](0081-legal-review-fixes.md) (publishers' terms)
+- **Related:** [ADR-0033](0033-news-first-rss-ingestion.md) (the feeds), ADR-0075 (headline-only sources), ADR-0081 (publishers' terms)
 
 ## Context
 

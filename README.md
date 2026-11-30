@@ -17,9 +17,10 @@ trending this week, and who died on this day.
 No API key or paid service is needed.
 
 > **About this repository.** This is the public edition of a project I run in production. The code,
-> the tests, the monitoring, the backups and the architecture decisions are all here; the production
-> deployment (reverse proxy, CDN, server hardening, off-site copies), the social-media tooling and the
-> ADRs on legal and operational topics are kept private, so a few links to them do not resolve.
+> the tests, the monitoring, the backups and the architecture decisions are all here. Kept private:
+> the production deployment (reverse proxy, CDN, server hardening, off-site copies), the web front
+> end (Astro, in its own repository), the social-media tooling, and the ADRs on legal and
+> operational topics.
 
 ```
 Wikidata (QLever) ─IndexSync, daily─▶ ActorTopic (compacted) ─▶ ActorConsumer ─▶ actors, actors_by_birthday ─┐
@@ -108,7 +109,7 @@ the summary is `mentioned`. When two matched actors share a name, only the bette
 one is kept. On a labelled sample of real articles, these rules raised precision on "this
 article is about the actor" from 60% to 81%
 ([ADR-0039](docs/adr/0039-free-rule-based-role-classifier.md),
-[measurement](docs/news-role-comparison.md)).
+measurement).
 
 ## Website and API
 
@@ -128,7 +129,7 @@ public page ([ADR-0072](docs/adr/0072-remove-the-read-api-pages.md)); its endpoi
 | `GET /api/actors/{id}` | One actor by Wikidata id (e.g. `Q36301`) |
 | `GET /api/actors/{id}/news?role=subject&limit=20&before=…` | An actor's news, newest first |
 | `GET /api/actors/{id}/related?limit=8` | The actors most often named in the same articles over the last 30 days |
-| `GET /api/actors/{id}/activity?days=30` | The actor's stories per day over the last 1 to 90 days, today last ([ADR-0077](docs/adr/0077-replies-activity-credits-and-polite-feeds.md)) |
+| `GET /api/actors/{id}/activity?days=30` | The actor's stories per day over the last 1 to 90 days, today last (ADR-0077) |
 | `GET /api/most-read?limit=10` | The actors most read about on English Wikipedia yesterday ([ADR-0080](docs/adr/0080-known-for-awards-and-most-read.md)) |
 | `GET /api/actors/{id}/photo` | The actor's photo from Wikimedia Commons, served by Newsreel; its credit (author, licence, source) is in `/api/actors/{id}` under `photo` ([ADR-0065](docs/adr/0065-actor-photos-from-commons.md)). List entries carry `photo` too: its URL, or `null` ([ADR-0067](docs/adr/0067-read-api-hardening-for-the-front-end.md)) |
 | `GET /api/news/{id}` | One article; its summary is the same 240-character standfirst as in lists, or none for a headline-only source (ADR-0075) |
@@ -259,8 +260,8 @@ after it: `kafka.broker` becomes `KAFKA_BROKER`. The read API follows Spring's r
 | `index.minSitelinks` | `5` | Notability threshold: the minimum number of Wikipedia articles about an actor |
 | `index.syncTimeUtc` | `04:00` | Daily refresh time; `index.schedule=false` turns it off |
 | `index.maxRemovalPercent` | `5` | A refresh that would remove more of the index than this withholds the removals |
-| `news.feeds`, `news.pollMinutes` | 6 feeds, `5` | Feeds polled, and how often. ET Online was dropped: its RSS terms forbid this use ([ADR-0081](docs/adr/0081-legal-review-fixes.md)) |
-| `news.headlineOnlySources` (`NEWS_HEADLINEONLYSOURCES`) | PMC's four: `variety.com`, `deadline.com`, `hollywoodreporter.com`, `indiewire.com` | Sources shown as a headline and a link only: no summary is stored or shown, until the publisher agrees in writing. Compose sets it once for the pipeline and the read API ([ADR-0075](docs/adr/0075-removals-and-publishers-text.md), ADR-0081) |
+| `news.feeds`, `news.pollMinutes` | 6 feeds, `5` | Feeds polled, and how often. ET Online was dropped: its RSS terms forbid this use (ADR-0081) |
+| `news.headlineOnlySources` (`NEWS_HEADLINEONLYSOURCES`) | PMC's four: `variety.com`, `deadline.com`, `hollywoodreporter.com`, `indiewire.com` | Sources shown as a headline and a link only: no summary is stored or shown, until the publisher agrees in writing. Compose sets it once for the pipeline and the read API (ADR-0075, ADR-0081) |
 | `BOT_INFO_URL` | unset | The page that explains Newsreel's bot (the website's `/bot`), sent in every User-Agent. Set it before launch: Wikimedia asks for a contact (ADR-0081) |
 | `exclusions.file` (`EXCLUSIONS_FILE`) | unset | The removals, objections and wrong matches list; Compose mounts `exclusions/` (ADR-0075) |
 | `replies.dir` (`REPLIES_DIR`) | unset | The published replies, one file per person; Compose mounts `replies/` (ADR-0077) |

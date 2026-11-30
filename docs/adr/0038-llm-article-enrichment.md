@@ -1,6 +1,6 @@
 # ADR-0038: Enrich matched articles with one structured Claude call
 
-- **Status:** Rejected — see [ADR-0091](0091-no-ai-on-publishers-content.md): the publishers' terms forbid running AI on their content. Never implemented; its `eval/` harness was removed
+- **Status:** Rejected — see ADR-0091: the publishers' terms forbid running AI on their content. Never implemented; its `eval/` harness was removed
 - **Date:** 2026-09-30
 - **Deciders:** Mehdi SAOUDI
 - **Supersedes (on implementation):** — (this is the deferred step of [ADR-0033](0033-news-first-rss-ingestion.md) / [ADR-0036](0036-feedpoller-and-newsmatcher.md); it replaces [ADR-0028](0028-general-news-api-with-inline-relevance-agent.md)'s enrichment design)

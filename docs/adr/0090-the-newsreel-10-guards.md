@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-02
 - **Deciders:** Mehdi SAOUDI
-- **Related:** [ADR-0055](0055-trending-favours-recent-and-unusual-news.md) (the score), [ADR-0081](0081-legal-review-fixes.md) (sensitive stories), [ADR-0089](0089-the-newsreel-10-archive.md) (the archive)
+- **Related:** [ADR-0055](0055-trending-favours-recent-and-unusual-news.md) (the score), ADR-0081 (sensitive stories), [ADR-0089](0089-the-newsreel-10-archive.md) (the archive)
 
 ## Context
 

@@ -566,7 +566,7 @@ graph LR
 |---|---|---|
 | Configuration | `config.properties` per module (Spring's `application.properties` for the read API); every key overridable by environment variable | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0034](adr/0034-docker-compose-kraft-java21.md) |
 | Secrets | The pipeline needs none: every source is public. Alertmanager's notification secrets are read from gitignored files, never from committed config; Grafana has no default password | [ADR-0013](adr/0013-env-vars-for-secrets.md), [ADR-0045](adr/0045-metrics-and-alerting.md) |
-| Security | Every published port bound to `127.0.0.1`; containers run as non-root; the read API sends a strict CSP (`'self'` only, no inline code), `nosniff`, no framing, no referrer; Dependabot updates Maven, Actions (pinned by SHA) and images. The model is in [`SECURITY.md`](../SECURITY.md) | — |
+| Security | Every published port bound to `127.0.0.1`; containers run as non-root; the read API sends a strict CSP (`'self'` only, no inline code), `nosniff`, no framing, no referrer; Dependabot updates Maven, Actions (pinned by SHA) and images. The model is in `SECURITY.md` | — |
 | Serialisation | JSON via `org.json`, one codec in `newsreel-common`; field names pinned by golden tests | [ADR-0005](adr/0005-json-wire-format.md), [ADR-0031](adr/0031-shared-module-owns-wire-codec.md) |
 | Metrics and alerting | Micrometer in every service; Prometheus with 11 unit-tested alert rules (2 on the backup, [ADR-0053](adr/0053-backup-metrics-and-alerts.md)); Alertmanager (Discord optional); a provisioned Grafana dashboard | [ADR-0045](adr/0045-metrics-and-alerting.md) |
 | Logging | SLF4J with Logback, to stdout; read with `docker compose logs`, rotated at 3 × 10 MB per service. No aggregation | — |
@@ -600,7 +600,7 @@ Ordered by impact:
 1. **Matching is name-based.** The `subject` / `mentioned` labels and the namesake rule
    raised precision on "about this actor" from 60% to 81%
    ([ADR-0039](adr/0039-free-rule-based-role-classifier.md),
-   [comparison](news-role-comparison.md)). These are still missed:
+   comparison). These are still missed:
    - subjects named only in the summary;
    - namesakes whose counterpart isn't indexed;
    - other spellings and single-word names.
